@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -456,55 +457,63 @@ func (z *ZoomEye) Search(ctx context.Context, query string, limit int) ([]Host, 
 	if base == "" {
 		base = "https://api.zoomeye.org"
 	}
-	u, err := url.Parse(base + "/host/search")
+	// v1 GET /host/search 已下线（HTTP 410 endpoint_retired），现行接口是
+	// POST /v2/search：查询式放 qbase64，成功码 60000，结果在 data。
+	payload := map[string]any{
+		"qbase64":  base64.StdEncoding.EncodeToString([]byte(query)),
+		"page":     1,
+		"pagesize": min(limit, 100),
+		"sub_type": "all",
+		"fields":   "ip,port,domain,service,title,organization.name,country.name,city.name,update_time",
+	}
+	buf, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, base+"/v2/search", strings.NewReader(string(buf)))
 	if err != nil {
 		return nil, err
 	}
-	q := u.Query()
-	q.Set("query", query)
-	q.Set("page", "1")
-	u.RawQuery = q.Encode()
-	req, err := http.NewRequest(http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, err
-	}
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("API-KEY", z.O.Key)
 	c, err := client(z.O)
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		Matches []struct {
-			IP       string `json:"ip"`
-			Portinfo struct {
-				Port    int    `json:"port"`
-				Service string `json:"service"`
-			} `json:"portinfo"`
-			Hostname string `json:"hostname"`
-			Title    string `json:"title"`
-			Org      string `json:"organization"`
-			Location struct {
-				Country string `json:"country"`
-				City    string `json:"city"`
-			} `json:"geolocation"`
-			UpdatedAt string `json:"updated_at"`
-		} `json:"matches"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+		Data    []struct {
+			IP         string   `json:"ip"`
+			Port       int      `json:"port"`
+			Domain     string   `json:"domain"`
+			Service    string   `json:"service"`
+			Title      []string `json:"title"`
+			Org        string   `json:"organization.name"`
+			Country    string   `json:"country.name"`
+			City       string   `json:"city.name"`
+			UpdateTime string   `json:"update_time"`
+		} `json:"data"`
 	}
 	if err := getJSON(ctx, c, req, &out); err != nil {
 		return nil, err
 	}
-	hosts := make([]Host, 0, len(out.Matches))
-	for _, r := range out.Matches {
+	if out.Code != 60000 {
+		return nil, fmt.Errorf("ZoomEye：%s（code %d）", out.Message, out.Code)
+	}
+	hosts := make([]Host, 0, len(out.Data))
+	for _, r := range out.Data {
+		title := ""
+		if len(r.Title) > 0 {
+			title = html.UnescapeString(r.Title[0])
+		}
 		hosts = append(hosts, Host{
 			IP:        r.IP,
-			Port:      fmt.Sprint(r.Portinfo.Port),
-			Protocol:  r.Portinfo.Service,
-			Domain:    r.Hostname,
-			Title:     r.Title,
+			Port:      fmt.Sprint(r.Port),
+			Protocol:  r.Service,
+			Domain:    r.Domain,
+			Title:     title,
 			Org:       r.Org,
-			Country:   r.Location.Country,
-			City:      r.Location.City,
-			UpdatedAt: r.UpdatedAt,
+			Country:   r.Country,
+			City:      r.City,
+			UpdatedAt: r.UpdateTime,
 		})
 	}
 	return hosts, nil
