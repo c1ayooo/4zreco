@@ -10,6 +10,7 @@ import { Bell, ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 import { SearchDialog } from "@/app/(main)/_components/sidebar/search-dialog";
 import { ThemeMenu } from "@/app/(main)/_components/sidebar/theme-menu";
 import { UpdateBadge } from "@/app/(main)/_components/update-badge";
+import { Brand } from "@/components/brand";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -128,7 +129,7 @@ export function ConsoleTopbar() {
     <header className="c-topbar">
       <div className="c-crumbs">
         <span className="c-crumb-app">
-          POJUN
+          <Brand width={52} label="Pojun" />
           <ChevronRight className="c-sep size-3" aria-hidden />
         </span>
         <DropdownMenu>
