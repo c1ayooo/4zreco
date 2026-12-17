@@ -15,7 +15,7 @@ import { useNavLabels } from "./use-nav-labels";
 export function ConsoleRail() {
   const pathname = usePathname();
   const { domainLabel } = useNavLabels();
-  const { t, tf } = useT();
+  const { tf } = useT();
   const activeId = domainForPath(pathname).domain.id;
   const [workers, setWorkers] = React.useState<number | null>(null);
 
@@ -42,10 +42,6 @@ export function ConsoleRail() {
       <Link prefetch={false} href="/dashboard" className="c-brand" aria-label="Pojun">
         {/* 品牌字标：CSS mask + --primary 着色，随主题/系列走；资产模块导入防枚举 */}
         <Brand width={44} />
-        {/* 发行版角标：Logo 下方（内部版同位放「内部版」，公开版为「公开版」） */}
-        <span className="c-brand-tag" title={t("shell.edition")}>
-          {t("shell.edition")}
-        </span>
       </Link>
 
       <nav className="c-nav">

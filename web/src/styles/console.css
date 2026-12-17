@@ -44,54 +44,6 @@
   height: 30px;
 }
 
-/* 发行版角标：Logo 下方，小号胶囊（不抢品牌标视觉）；title 给全称。 */
-.c-brand-tag {
-  max-width: 52px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 1px 5px;
-  border: 1px solid color-mix(in oklab, var(--primary) 32%, var(--hairline));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--primary) 8%, transparent);
-  color: color-mix(in oklab, var(--primary) 80%, var(--ink-2));
-  font-size: 9px;
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-/* 状态栏左上角的发行版标识：≤900px（rail 隐藏）时出现，桌面端由 rail 承担。 */
-.c-status-edition {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  min-width: 46px;
-  max-width: 72px;
-  padding: 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  height: 17px;
-  flex: 0 0 auto;
-  border: 1px solid color-mix(in oklab, var(--primary) 45%, var(--hairline));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--primary) 12%, transparent);
-  color: color-mix(in oklab, var(--primary) 85%, var(--ink-1));
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-@media (max-width: 900px) {
-  /* 侧栏在窄屏隐藏，发行版标识改由状态栏左上角承担。 */
-  .c-status-edition {
-    display: inline-flex;
-  }
-}
-
 .c-nav {
   display: flex;
   flex-direction: column;

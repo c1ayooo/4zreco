@@ -96,11 +96,6 @@ export function StatusBar() {
       role="status"
       aria-live="off"
     >
-      {/* 窄屏（≤900px rail 隐藏）时发行版标识由状态栏承担，桌面端 rail 角标可见 */}
-      <span className="c-status-edition" title={t("shell.edition")}>
-        {t("shell.edition")}
-      </span>
-      <span aria-hidden className="h-3 w-px shrink-0 bg-border" />
       <span className={cn("tabular-nums", hot(cpu) && "font-medium text-destructive")}>
         {t("shell.status.cpu")} {pct(cpu)}
       </span>

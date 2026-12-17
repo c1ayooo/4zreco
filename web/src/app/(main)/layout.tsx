@@ -9,6 +9,7 @@ import { auth } from "@/lib/auth";
 import { ConsoleShell } from "@/components/console/console-shell";
 import { EgressBanner } from "@/components/egress-banner";
 import { StatusBar } from "@/components/status-bar";
+import { ProjectStoreProvider } from "@/stores/project/project-provider";
 
 import { MainContent } from "./_components/main-content";
 
@@ -43,10 +44,12 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
   }
 
   return (
-    <ConsoleShell>
-      <StatusBar />
-      <EgressBanner />
-      <MainContent>{children}</MainContent>
-    </ConsoleShell>
+    <ProjectStoreProvider>
+      <ConsoleShell>
+        <StatusBar />
+        <EgressBanner />
+        <MainContent>{children}</MainContent>
+      </ConsoleShell>
+    </ProjectStoreProvider>
   );
 }
