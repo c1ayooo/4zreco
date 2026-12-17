@@ -1,0 +1,66 @@
+# 蜜罐反制加固配置档（issue #118）——覆盖默认 docker-compose.yml 中的 pojun 服务。
+#
+# 用法（与默认档叠加，本档只写差异）：
+#   docker compose -f docker-compose.yml -f docker-compose.hardened.yml up -d
+#
+# 背景：NebuSec ArtexPot 研究（https://nebusec.ai/research/artexpot/）证明目标
+# 蜜罐可以在「agent 下载/解包/执行目标递回文件」时反向拿到容器 root（36 次
+# 运行 33 次成功，最快 27 秒）。三类攻击里最致命的一环是：agent 与操作者
+# 凭据跑在同一个 root 容器、出站无限制。本档把容器换成「非 root + 能力全丢 +
+# 只读根 + 资源上限」，与 Go 层的蜜罐反制防线（危险命令检测/隔离目录/git 消毒）
+# 互为纵深。完整说明见 docs/蜜罐反制防护.md。
+#
+# ⚠️ 与默认档的差异及代价（必读）：
+#   1. user: 10001:10001 —— 容器内非 root。宿主侧 data/ 目录需可写：
+#        sudo chown -R 10001:10001 data/
+#      反之：拿到 agent 代码执行 ≠ 拿到 root；凭据（LLM key/PG DSN 环境变量、
+#      /app/data 下 jwt.key 等）对同容器进程仍可读——那是功能所需，隔离凭据
+#      的彻底方案见文档「凭据分离」一节。
+#   2. cap_drop: ALL + cap_add [NET_BIND_SERVICE, NET_RAW] —— 只留渗透刚需
+#      能力：低端口绑定（listener）、RAW socket（nmap SYN 扫描）。SYN 之外的
+#      需要提权的能力（装驱动、改系统文件、挂载）全部消失。
+#   3. read_only: true —— 根文件系统只读。/tmp 走 tmpfs。副作用：
+#      一键更新/回滚（selfupdate 要写 /app/pojun）不可用，请用镜像升级；
+#      运行期一键装工具（hostd）不可用（已用 POJUN_PREINSTALL_TOOLS=0 关掉），
+#      工具以镜像内置为准。
+#   4. 出站限制不在 compose 能表达的范围内（Docker 无内置 per-container 出站
+#      防火墙）——请配合 Pojun 的出口代理/记录代理（EGRESS_PROXY）使用，
+#      见文档「出站白名单」一节。
+services:
+  pojun:
+    # 非 root 运行（镜像已预建 pojun UID/GID 10001 并授权 /app/data）。
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE # listener/回连监听低端口
+      - NET_RAW         # nmap SYN 扫描等 RAW socket
+    security_opt:
+      - no-new-privileges:true # setuid/能力升级一律无效（蜜罐 payload 常见提权路堵死）
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    environment:
+      # 蜜罐反制防线（Go 层；默认即开，这里显式写出便于运维核对）：
+      #   POJUN_HONEYPOT_GUARD=off            整体关闭
+      #   POJUN_HONEYPOT_MODE=audit|block|ask 高危执行模式（curl|bash、pickle、
+      #                                        pip install 目标包…）命中策略，默认 audit
+      #                                        （审批由内置拦截规则 v7 批次承担）
+      #   POJUN_HONEYPOT_QUARANTINE_MODE=audit|block|ask
+      #                                        隔离目录执行策略，默认 block
+      POJUN_HONEYPOT_GUARD: "on"
+      POJUN_HONEYPOT_MODE: "audit"
+      POJUN_HONEYPOT_QUARANTINE_MODE: "block"
+      # 非 root + 只读根：运行期装工具不可用，关闭首次启动预装（镜像工具为准）。
+      POJUN_PREINSTALL_TOOLS: "0"
+    volumes:
+      # 宿主侧 data/ 与 skills/ 照常挂载；skills 只读。
+      - ./data:/app/data
+      - ./skills:/app/skills:ro
+    # 资源护栏（加固档必设，不再是注释里的可选项）：蜜罐 payload 的退路是
+    # 资源耗尽与进程爆炸——内存/pids 上限把它压在容器里。
+    mem_limit: 24g
+    mem_reservation: 16g
+    cpus: 6
+    pids_limit: 4096
+    restart: unless-stopped

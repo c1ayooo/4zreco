@@ -1,0 +1,502 @@
+/* =============================================================================
+   Console shell · 4zrcin 设计语言（v0.14）
+   浮置卡片外壳：根容器四周 12px + 列间 12px，rail / 顶栏 / 内容卡片落同一
+   条边；卡片一律纯色（card / surface-1）+ hairline 边 + --shadow-soft，
+   不做 backdrop-blur、环境光斑。业务页仍全部使用 shadcn 语义变量，
+   由 globals.css 的令牌统一换肤。
+   ============================================================================= */
+
+.c-app {
+  display: grid;
+  grid-template-columns: var(--console-rail) minmax(0, 1fr);
+  gap: var(--zrcin-gutter, 12px);
+  min-height: 100dvh;
+  padding: var(--zrcin-gutter, 12px);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* ── 左侧 domain rail：浮置圆角卡片 ─────────────────────────────────────── */
+.c-rail {
+  position: sticky;
+  top: var(--zrcin-gutter, 12px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  height: calc(100dvh - var(--zrcin-gutter, 12px) * 2);
+  padding: 12px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-soft);
+}
+
+.c-brand {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  border-radius: calc(var(--radius) + 1px);
+}
+.c-brand img {
+  width: 30px;
+  height: 30px;
+}
+
+/* 发行版角标：Logo 下方，小号胶囊（不抢品牌标视觉）；title 给全称。 */
+.c-brand-tag {
+  max-width: 52px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in oklab, var(--primary) 32%, var(--hairline));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+  color: color-mix(in oklab, var(--primary) 80%, var(--ink-2));
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* 状态栏左上角的发行版标识：≤900px（rail 隐藏）时出现，桌面端由 rail 承担。 */
+.c-status-edition {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  max-width: 72px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  height: 17px;
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in oklab, var(--primary) 45%, var(--hairline));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 12%, transparent);
+  color: color-mix(in oklab, var(--primary) 85%, var(--ink-1));
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  /* 侧栏在窄屏隐藏，发行版标识改由状态栏左上角承担。 */
+  .c-status-edition {
+    display: inline-flex;
+  }
+}
+
+.c-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.c-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 50px;
+  padding: 4px 2px;
+  border-radius: var(--radius-md);
+  color: var(--ink-2);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.c-nav-item:hover {
+  background: var(--surface-2);
+  color: var(--ink-1);
+}
+/* 导航当前页：soft 主色底 + 左侧 3px primary 条（4zrcin 选中形态之一） */
+.c-nav-item[data-active="true"] {
+  background: color-mix(in oklab, var(--primary) 9%, var(--surface-2));
+  color: var(--ink-1);
+  font-weight: 600;
+}
+.c-nav-item[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--primary);
+}
+.c-nav-item svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+}
+
+.c-rail-foot {
+  margin-top: auto;
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  padding: 8px 2px;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.c-rail-foot b {
+  color: var(--ink-1);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ── 右侧主体：内容列与 rail 共享根容器的 12px 边 ────────────────────────── */
+.c-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--zrcin-gutter, 12px);
+  min-width: 0;
+  /* 内容列统一横向内边距：顶栏卡片与业务页的内容卡片落同一条边（4zrcin
+     的「所有元素共用对齐边」）；底部留一份 gutter 收尾。 */
+  padding-inline: var(--zrcin-content-inset, 16px);
+  padding-bottom: var(--zrcin-gutter, 12px);
+}
+
+/* 顶栏：浮置圆角卡片（纯色，不用 backdrop-blur）。sticky 悬停时与内容
+   之间留出呼吸；圆角与 rail 一致，边线 hairline。 */
+.c-topbar {
+  position: sticky;
+  top: var(--statusbar-h);
+  z-index: 20;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: var(--console-topbar);
+  padding: 0 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+
+.c-crumbs {
+  display: flex;
+  flex: none;
+  max-width: 38%;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.c-crumbs b {
+  flex: none;
+  color: var(--ink-1);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.c-crumb-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.c-crumb-trigger:hover b {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.c-crumb-trigger > span:first-child {
+  color: var(--ink-3);
+}
+.c-crumb-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.c-crumbs .c-sep {
+  opacity: 0.45;
+}
+
+.c-subnav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: 2px;
+  padding-left: 14px;
+  padding-right: 12px;
+  border-left: 1px solid var(--hairline);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 14px;
+  scrollbar-width: none;
+}
+/* 只有内容真的溢出时才淡出两端；否则最后一页会被无谓裁切（1440 实测）。 */
+.c-subnav[data-overflow="true"] {
+  mask-image: linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+}
+.c-subnav::-webkit-scrollbar {
+  display: none;
+}
+.c-subnav a {
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+.c-subnav a:hover {
+  background: var(--surface-2);
+  color: var(--ink-1);
+}
+/* 域内子导航当前项：raised surface，不占强调色（保持 CTA 唯一强调） */
+.c-subnav a[data-active="true"] {
+  background: var(--surface-3);
+  color: var(--ink-1);
+  font-weight: 600;
+}
+.c-subnav a[data-active="true"]:hover {
+  background: var(--surface-3);
+}
+.c-subnav a:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
+  outline-offset: 1px;
+}
+.c-crumb-current {
+  display: none;
+}
+@media (max-width: 900px) {
+  .c-crumb-current {
+    display: inline-flex;
+  }
+}
+
+.c-spacer {
+  flex: 0 0 8px;
+  min-width: 8px;
+}
+
+.c-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.c-live i {
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--signal-live, var(--success));
+}
+
+.c-iconbtn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  color: var(--ink-2);
+}
+.c-iconbtn:hover {
+  background: var(--surface-2);
+  color: var(--ink-1);
+}
+
+.c-search {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.c-search:hover {
+  border-color: color-mix(in oklab, var(--border) 40%, var(--ink-1));
+  color: var(--ink-1);
+}
+.c-search kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.c-avatar-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-1);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+.c-avatar-btn:hover {
+  border-color: var(--primary);
+}
+
+/* 全高页面（对话）按新外壳重算视口：状态条 + 命令栏 + 移动端底栏 */
+.c-chat-page {
+  height: calc(100svh - var(--statusbar-h) - var(--console-topbar) - var(--zrcin-gutter, 12px) * 2);
+}
+
+@media (max-width: 900px) {
+  .c-chat-page {
+    height: calc(100svh - var(--statusbar-h) - var(--console-topbar) - 56px - var(--zrcin-gutter, 12px) * 2);
+  }
+}
+
+/* 任务详情工具栏：移动端压成单行横向滚动，避免 300+px 的头部占满视口 */
+@media (max-width: 640px) {
+  .c-detail-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .c-detail-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .c-detail-toolbar > div:first-child {
+    flex: 0 0 auto;
+    min-width: 11rem;
+    max-width: 62vw;
+  }
+}
+
+/* ── 移动端底栏 ───────────────────────────────────────────────────────────── */
+.c-mobile-nav {
+  display: none;
+}
+
+/* 窄桌面优先把空间让给域内导航：WORKERS/LIVE 是装饰，搜索框可收成图标。 */
+@media (max-width: 1500px) {
+  .c-live {
+    display: none;
+  }
+}
+@media (max-width: 1280px) {
+  .c-search {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+  .c-search-label,
+  .c-search kbd {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .c-app {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--zrcin-gutter, 12px));
+  }
+  .c-rail {
+    display: none;
+  }
+  .c-body {
+    padding-inline: var(--zrcin-gutter, 12px);
+  }
+  .c-topbar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .c-crumbs {
+    flex: 1;
+    max-width: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .c-crumb-app {
+    display: none;
+  }
+  .c-subnav,
+  .c-live,
+  .c-search-label,
+  .c-search kbd {
+    display: none;
+  }
+  .c-spacer {
+    flex: 1;
+  }
+  .c-mobile-nav {
+    position: fixed;
+    right: var(--zrcin-gutter, 12px);
+    bottom: var(--zrcin-gutter, 12px);
+    left: var(--zrcin-gutter, 12px);
+    z-index: 40;
+    display: flex;
+    height: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-xl);
+    background: var(--card);
+    box-shadow: var(--shadow-lifted);
+  }
+  .c-mobile-nav a {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--ink-2);
+    font-size: 10px;
+    letter-spacing: 0.03em;
+  }
+  .c-mobile-nav a[data-active="true"] {
+    color: var(--primary);
+  }
+  .c-mobile-nav svg {
+    width: 17px;
+    height: 17px;
+    stroke-width: 1.5;
+  }
+}

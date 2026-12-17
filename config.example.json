@@ -1,0 +1,45 @@
+{
+  "_comment": "复制为 config.json（或用环境变量 POJUN_CONFIG 指定其它路径）。本文件仅含 database 与 skill_dir 两项；LLM 等其余配置走环境变量或应用内设置，不在此文件。",
+
+  "_comment_database": "PostgreSQL 连接。优先级：环境变量 POJUN_PG_DSN > 本文件 database。两种写法二选一：(A) 填下面的分字段；(B) 只填 database.dsn 一个完整连接串。",
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5433,
+    "user": "pojun",
+    "password": "",
+    "dbname": "pojun",
+    "sslmode": "disable"
+  },
+
+  "_comment_database_dsn": "写法 (B)：删掉上面的 database，改用完整 DSN。dsn 非空时会忽略分字段。",
+  "_example_database_dsn": {
+    "database": {
+      "dsn": "postgres://user:pass@db.example.com:5432/pojun?sslmode=require"
+    }
+  },
+
+  "_comment_skill_dir": "skill 根目录（每个子目录一个 skill，含 SKILL.md）。优先级：环境变量 POJUN_SKILL_DIR > 本字段 > 默认（可执行文件同级的 skills/）。留空或删除本字段即用默认。相对路径相对当前工作目录解析。",
+  "skill_dir": "/opt/pojun/skills",
+
+  "_comment_oast": "带外回调检测（OAST，HTTP-only）：agent 用 oast_token 铸造带 token 的回调地址注入 payload，目标回连即证明盲 SSRF/XXE/无回显注入成立。监听器【只绑 loopback】——listen_addr 填非回环地址会直接拒绝启动；目标要能回连，由操作员用隧道/端口转发打通，把公网入口填进 external_base（监听器本身永不绑公网）。enabled=false 时 oast_token/oast_poll 工具调用会返回未启用。",
+  "oast": {
+    "enabled": true,
+    "listen_addr": "127.0.0.1:16515",
+    "external_base": "",
+    "zone": ""
+  },
+  "_comment_egress_transparent": "透明代理转发（出站身份隐藏核心）。开启后：① 本地 SOCKS5 服务器承接工具代理流量（socks5h 语义，域名全部远端解析）；② Linux 下 iptables REDIRECT 把裸 TCP（nmap 半连接等不认代理环境变量的 socket）强截进透明 TCP 监听，SO_ORIGINAL_DST 还原原始目标后经上游代理链拨出；③ 53/udp DNS 查询被 REDIRECT 进本地 DNS 转发器，经链用 TCP DNS 转发到远端解析。上游指向用户代理池入口：mihomo 本机 mixed-port（可填 \"mihomo\" 由平台解析当前端口）或外部 socks5。透明 TCP 与 iptables 仅 Linux：Windows/macOS 自动退化为 SOCKS5+DNS 模式（裸 socket 无法强制拦截）。开启失败时 fail-closed（目标请求失败，绝不回退直连）。自测方法见 docs/透明代理转发.md。",
+  "egress": {
+    "transparent": {
+      "enabled": false,
+      "listen_socks5": "127.0.0.1:1080",
+      "listen_tcp": "127.0.0.1:1081",
+      "listen_dns": "127.0.0.1:1053",
+      "upstream": "mihomo",
+      "remote_dns": "1.1.1.1:53",
+      "netns": "",
+      "apply_iptables": false,
+      "exclude_cidrs": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
+    }
+  }
+}

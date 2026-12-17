@@ -1,0 +1,966 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* 字体（OFL 许可，本地打包，运行时不拉远端）：
+   JetBrains Mono 负责拉丁与数字（400/500/700/800）；
+   Noto Sans SC Variable 负责中文，100-900 可变字重轴按 unicode-range 切片。 */
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-700.css";
+@import "@fontsource/jetbrains-mono/latin-800.css";
+@import "@fontsource-variable/noto-sans-sc/wght.css";
+
+/* v0.14：设计语言对齐 4zrcin（安全运营面板）。
+   - 两轴主题：明/暗各一套完整令牌 × 十套系列（只换强调色身份）；
+   - 字体全量本地打包：JetBrains Mono（拉丁与数字）+ Noto Sans SC Variable（中文）；
+   - shadcn 语义变量名保留，值来自 4zrcin 令牌，存量页面自动换皮。 */
+
+/* v0.13 console shell（A · 战情指挥台）——外壳阶段重做前的过渡保留 */
+@import "../styles/console.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-solid: var(--primary-solid);
+  --color-primary-solid-hover: var(--primary-solid-hover);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-hairline: var(--hairline);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ink: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-caution: var(--caution);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-review: var(--review);
+  --color-ai: var(--ai);
+  --color-stopped: var(--stopped);
+  --color-signal-attention: var(--signal-attention);
+  --color-signal-live: var(--signal-live);
+  --color-sev-low: var(--sev-low);
+  --color-sev-medium: var(--sev-medium);
+  --color-sev-high: var(--sev-high);
+  --color-sev-critical: var(--sev-critical);
+  --color-actor-1: var(--actor-1);
+  --color-actor-2: var(--actor-2);
+  --color-actor-3: var(--actor-3);
+  --color-actor-4: var(--actor-4);
+  --color-actor-5: var(--actor-5);
+  --color-actor-6: var(--actor-6);
+  --color-actor-7: var(--actor-7);
+  --color-actor-8: var(--actor-8);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --shadow-soft: var(--shadow-soft);
+  --shadow-elevated: var(--shadow-elevated);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/*
+ * 令牌真值（来自 4zrcin web/src/app.css，明暗两套完整定义）。
+ * 颜色预算 60-30-10：60% 画布 --background，30% 容器/surface + 细线，
+ * 10% 品牌强调 --primary（CTA、激活标记、焦点环）。
+ * 文本只用四级 ink；层级来自 ink + 字重 + 字号，不靠单一灰。
+ * 卡片分离靠 tint + hairline 边框，不靠堆叠阴影。
+ */
+:root {
+  --radius: 6px;
+  /* 顶部状态栏高度（StatusBar 与页面级 sticky 头部共用，改一处全生效） */
+  --statusbar-h: 2rem;
+  /* 控制台外壳尺寸（rail / 命令栏） */
+  --console-rail: 4.375rem;
+  --console-topbar: 3rem;
+
+  /* 全站一套字面（4zrcin 同款）：JetBrains Mono 负责拉丁与数字，
+     打包的 Noto Sans SC Variable 负责中文；离线与内网同一字形。 */
+  --font-sans: "JetBrains Mono", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC",
+    "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC",
+    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 亮色是冷白纸面：每个中性档都带一点冷蓝，与暗色冷画布同一气质 */
+  --background: #f2f5f9;
+  --foreground: #101822;
+
+  --surface-1: #e9eef4; /* rail / 内嵌条 */
+  --surface-2: #f6f9fc; /* 内嵌块、hover 底 */
+  --surface-3: #dde6ef; /* 选中 / 按压底 */
+
+  --card: #ffffff;
+  --card-foreground: #101822;
+  --popover: #ffffff;
+  --popover-foreground: #101822;
+
+  --primary: #0b5f8a;
+  --primary-foreground: #ffffff;
+  --primary-solid: #0b5f8a;
+  --primary-solid-hover: #084b6e;
+
+  --secondary: #eef2f7;
+  --secondary-foreground: #1b2530;
+  --muted: #edf1f6;
+  --muted-foreground: #55606d;
+  --accent: #e4ebf2;
+  --accent-foreground: #101822;
+
+  --destructive: #b44a3f;
+  --destructive-foreground: #ffffff;
+
+  --border: #d3dce5;
+  --hairline: #e4eaf1;
+  --input: #bcc9d6;
+  --ring: #0b5f8a;
+
+  --ink-1: #101822;
+  --ink-2: #46525f;
+  --ink-3: #5c6875;
+
+  --success: #126b4a;
+  --success-foreground: #ffffff;
+  --warning: #8a5600;
+  --warning-foreground: #ffffff;
+  --caution: #b3562f;
+  --info: #5a55d6;
+  --info-foreground: #ffffff;
+  --review: #9a4b78;
+  --ai: #6b6a1f;
+  --stopped: #b44a3f;
+
+  /* 漏洞日历热力图红阶：同一红色相，等级越高越红；只表达强度不表达判定 */
+  --sev-low: #f6d3cd;
+  --sev-medium: #eb9f95;
+  --sev-high: #cf5c50;
+  --sev-critical: #a12b24;
+
+  /* 阴影三档：亮色靛灰低透明，暗色深染读作深度而非光晕 */
+  --shadow-soft: 0 1px 2px rgb(15 23 42 / 0.07);
+  --shadow-lifted: 0 8px 24px -8px rgb(15 23 42 / 0.18), 0 1px 2px rgb(15 23 42 / 0.08);
+  --shadow-elevated: 0 20px 48px -12px rgb(15 23 42 / 0.22), 0 2px 6px rgb(15 23 42 / 0.1);
+
+  /* 执行者标识色（表达「是谁」，不表达判定） */
+  --actor-1: #237a63;
+  --actor-2: #2f6cab;
+  --actor-3: #9a6a1e;
+  --actor-4: #a34f78;
+  --actor-5: #2f8b88;
+  --actor-6: #6a55b5;
+  --actor-7: #6b7a20;
+  --actor-8: #b0563f;
+
+  /* 大屏的 hot/ok， daylight 档：「此刻/需注意」与「在线/已接入」 */
+  --signal-attention: #8a5600;
+  --signal-live: #126b4a;
+
+  /* 图表分类色沿用执行者标识（身份编码，不用状态语义） */
+  --chart-1: #237a63;
+  --chart-2: #2f6cab;
+  --chart-3: #9a6a1e;
+  --chart-4: #a34f78;
+  --chart-5: #6a55b5;
+
+  /* rail 独立一套令牌（surface-1 底 + hairline 边） */
+  --sidebar: #e9eef4;
+  --sidebar-foreground: #101822;
+  --sidebar-primary: #0b5f8a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #dde6ef;
+  --sidebar-accent-foreground: #101822;
+  --sidebar-border: #e4eaf1;
+  --sidebar-ring: #0b5f8a;
+}
+
+.dark {
+  /* 暗色是深空画布：卡片离开画布一档，面板再离开卡片一档；
+     分离靠 hairline，不靠阴影堆叠 */
+  --background: #05070a;
+  --foreground: #d8e0ea;
+
+  --surface-1: #070a0f; /* rail、chrome 条 */
+  --surface-2: #0c1118; /* 内嵌块、行 hover */
+  --surface-3: #141b24; /* 按压 / 选中底 */
+
+  --card: #080b10;
+  --card-foreground: #d8e0ea;
+  --popover: #0b1118;
+  --popover-foreground: #dfe6ee;
+
+  --primary: #9cd0ff;
+  --primary-foreground: #04121d;
+  --primary-solid: #9cd0ff;
+  --primary-solid-hover: #b8ddff;
+
+  --secondary: #101823;
+  --secondary-foreground: #c6d1dd;
+  --muted: #0b1118;
+  --muted-foreground: #8b97a6;
+  --accent: #121a25;
+  --accent-foreground: #e2e9f1;
+
+  --destructive: #ff9f8c;
+  --destructive-foreground: #1a0708;
+
+  --border: #1a2331;
+  --hairline: #111823;
+  --input: #222f3f;
+  --ring: #9cd0ff;
+
+  --ink-1: #d8e0ea;
+  --ink-2: #97a3b2;
+  --ink-3: #6f7b8a;
+
+  --success: #86e3b6;
+  --success-foreground: #04160e;
+  --warning: #ffad5e;
+  --warning-foreground: #1a1200;
+  --caution: #ff9f8c;
+  --info: #b9a6ff;
+  --info-foreground: #060a24;
+  --review: #f0a6c4;
+  --ai: #d6df7c;
+  --stopped: #ff9f8c;
+
+  --sev-low: #521f24;
+  --sev-medium: #8f2f2e;
+  --sev-high: #cf4b3f;
+  --sev-critical: #ff5f52;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.32);
+  --shadow-lifted: 0 8px 24px -8px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-elevated: 0 20px 48px -12px rgb(0 0 0 / 0.65), 0 2px 6px rgb(0 0 0 / 0.35);
+
+  --actor-1: #8fe3b9;
+  --actor-2: #8cc8ff;
+  --actor-3: #f2b872;
+  --actor-4: #f0a6c4;
+  --actor-5: #72d4d0;
+  --actor-6: #b9a6ff;
+  --actor-7: #d6df7c;
+  --actor-8: #ff9f8c;
+
+  --signal-attention: #ffad5e;
+  --signal-live: #86e3b6;
+
+  --chart-1: #8fe3b9;
+  --chart-2: #8cc8ff;
+  --chart-3: #f2b872;
+  --chart-4: #f0a6c4;
+  --chart-5: #b9a6ff;
+
+  --sidebar: #070a0f;
+  --sidebar-foreground: #d8e0ea;
+  --sidebar-primary: #9cd0ff;
+  --sidebar-primary-foreground: #04121d;
+  --sidebar-accent: #141b24;
+  --sidebar-accent-foreground: #d8e0ea;
+  --sidebar-border: #111823;
+  --sidebar-ring: #9cd0ff;
+}
+
+/*
+ * 系列身份：十套来自 4zrcin 大屏原型的配色，只换强调色梯
+ * （标记 ink、CTA 实心、hover、焦点环、菜单色块）。
+ * 明暗两套值各自成对，任意「明/暗 × 系列」组合都成立；forge 是默认。
+ * 系列不改语义色、信号色与 ink 阶梯。
+ */
+[data-series="ops"] {
+  --primary: #151515;
+  --primary-solid: #151515;
+  --primary-solid-hover: #303030;
+  --ring: #151515;
+  --series-swatch: #151515;
+  --sidebar-primary: #151515;
+  --sidebar-ring: #151515;
+}
+[data-series="spider"] {
+  --primary: #b3237f;
+  --primary-solid: #a01d70;
+  --primary-solid-hover: #8a185f;
+  --ring: #b3237f;
+  --series-swatch: #ec4fae;
+  --sidebar-primary: #a01d70;
+  --sidebar-ring: #b3237f;
+}
+[data-series="neural"] {
+  --primary: #3f6fb5;
+  --primary-solid: #33609f;
+  --primary-solid-hover: #2a5187;
+  --ring: #3f6fb5;
+  --series-swatch: #a9c7ff;
+  --sidebar-primary: #33609f;
+  --sidebar-ring: #3f6fb5;
+}
+[data-series="factory"] {
+  --primary: #8a5a00;
+  --primary-solid: #7a4f00;
+  --primary-solid-hover: #653f00;
+  --ring: #8a5a00;
+  --series-swatch: #ffc21a;
+  --sidebar-primary: #7a4f00;
+  --sidebar-ring: #8a5a00;
+}
+[data-series="nebula"] {
+  --primary: #5a4bb8;
+  --primary-solid: #4d3fa3;
+  --primary-solid-hover: #41358b;
+  --ring: #5a4bb8;
+  --series-swatch: #b9a6ff;
+  --sidebar-primary: #4d3fa3;
+  --sidebar-ring: #5a4bb8;
+}
+[data-series="forge"] {
+  --primary: #0b5f8a;
+  --primary-solid: #0b5f8a;
+  --primary-solid-hover: #084b6e;
+  --ring: #0b5f8a;
+  --series-swatch: #9cd0ff;
+  --sidebar-primary: #0b5f8a;
+  --sidebar-ring: #0b5f8a;
+}
+[data-series="works"] {
+  --primary: #8a4b1f;
+  --primary-solid: #7a3f17;
+  --primary-solid-hover: #653312;
+  --ring: #8a4b1f;
+  --series-swatch: #ffc46b;
+  --sidebar-primary: #7a3f17;
+  --sidebar-ring: #8a4b1f;
+}
+[data-series="ion"] {
+  --primary: #b3301a;
+  --primary-solid: #9c2915;
+  --primary-solid-hover: #842210;
+  --ring: #b3301a;
+  --series-swatch: #ff5a3c;
+  --sidebar-primary: #9c2915;
+  --sidebar-ring: #b3301a;
+}
+[data-series="park"] {
+  --primary: #3f6b2c;
+  --primary-solid: #365c25;
+  --primary-solid-hover: #2c4c1e;
+  --ring: #3f6b2c;
+  --series-swatch: #5e9a45;
+  --sidebar-primary: #365c25;
+  --sidebar-ring: #3f6b2c;
+}
+[data-series="hq"] {
+  --primary: #8a5a00;
+  --primary-solid: #7a4f00;
+  --primary-solid-hover: #653f00;
+  --ring: #8a5a00;
+  --series-swatch: #ffb547;
+  --sidebar-primary: #7a4f00;
+  --sidebar-ring: #8a5a00;
+}
+
+html.dark[data-series="ops"],
+html.dark [data-series="ops"] {
+  --primary: #e8e6e0;
+  --primary-solid: #e8e6e0;
+  --primary-solid-hover: #f4f2ec;
+  --ring: #e8e6e0;
+  --series-swatch: #e8e6e0;
+  --sidebar-primary: #e8e6e0;
+  --sidebar-ring: #e8e6e0;
+}
+html.dark[data-series="spider"],
+html.dark [data-series="spider"] {
+  --primary: #ff8ac8;
+  --primary-solid: #ff8ac8;
+  --primary-solid-hover: #ffa6d6;
+  --ring: #ff8ac8;
+  --series-swatch: #ec4fae;
+  --sidebar-primary: #ff8ac8;
+  --sidebar-ring: #ff8ac8;
+}
+html.dark[data-series="neural"],
+html.dark [data-series="neural"] {
+  --primary: #a9c7ff;
+  --primary-solid: #a9c7ff;
+  --primary-solid-hover: #c4d9ff;
+  --ring: #a9c7ff;
+  --series-swatch: #a9c7ff;
+  --sidebar-primary: #a9c7ff;
+  --sidebar-ring: #a9c7ff;
+}
+html.dark[data-series="factory"],
+html.dark [data-series="factory"] {
+  --primary: #ffc21a;
+  --primary-solid: #ffc21a;
+  --primary-solid-hover: #ffd15c;
+  --ring: #ffc21a;
+  --series-swatch: #ffc21a;
+  --sidebar-primary: #ffc21a;
+  --sidebar-ring: #ffc21a;
+}
+html.dark[data-series="nebula"],
+html.dark [data-series="nebula"] {
+  --primary: #c9b8ff;
+  --primary-solid: #c9b8ff;
+  --primary-solid-hover: #dcd1ff;
+  --ring: #c9b8ff;
+  --series-swatch: #b9a6ff;
+  --sidebar-primary: #c9b8ff;
+  --sidebar-ring: #c9b8ff;
+}
+html.dark[data-series="forge"],
+html.dark [data-series="forge"] {
+  --primary: #9cd0ff;
+  --primary-solid: #9cd0ff;
+  --primary-solid-hover: #b8ddff;
+  --ring: #9cd0ff;
+  --series-swatch: #9cd0ff;
+  --sidebar-primary: #9cd0ff;
+  --sidebar-ring: #9cd0ff;
+}
+html.dark[data-series="works"],
+html.dark [data-series="works"] {
+  --primary: #ffcf9e;
+  --primary-solid: #ffcf9e;
+  --primary-solid-hover: #ffe0c2;
+  --ring: #ffcf9e;
+  --series-swatch: #ffc46b;
+  --sidebar-primary: #ffcf9e;
+  --sidebar-ring: #ffcf9e;
+}
+html.dark[data-series="ion"],
+html.dark [data-series="ion"] {
+  --primary: #ff7a5c;
+  --primary-solid: #ff7a5c;
+  --primary-solid-hover: #ff9b84;
+  --ring: #ff7a5c;
+  --series-swatch: #ff5a3c;
+  --sidebar-primary: #ff7a5c;
+  --sidebar-ring: #ff7a5c;
+}
+html.dark[data-series="park"],
+html.dark [data-series="park"] {
+  --primary: #9fd88a;
+  --primary-solid: #9fd88a;
+  --primary-solid-hover: #b8e6a8;
+  --ring: #9fd88a;
+  --series-swatch: #5e9a45;
+  --sidebar-primary: #9fd88a;
+  --sidebar-ring: #9fd88a;
+}
+html.dark[data-series="hq"],
+html.dark [data-series="hq"] {
+  --primary: #ffc46b;
+  --primary-solid: #ffc46b;
+  --primary-solid-hover: #ffd79b;
+  --ring: #ffc46b;
+  --series-swatch: #ffb547;
+  --sidebar-primary: #ffc46b;
+  --sidebar-ring: #ffc46b;
+}
+
+.zrcin-series-dot {
+  display: inline-block;
+  inline-size: 10px;
+  block-size: 10px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--series-swatch, #9cd0ff);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  html {
+    @apply font-sans;
+  }
+
+  /* 图标线宽统一到 1.5：14px 图标配 2px 线比 13-15px 的文字重一档 */
+  svg.lucide {
+    stroke-width: 1.5;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 30%, transparent);
+  }
+
+  ::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
+
+  /* 键盘用户全局一个可见环；鼠标不显示 */
+  :where(a, button, [role="button"], [role="tab"], summary):focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  button {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in oklab, var(--ink-3) 30%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--ink-3) 55%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+@layer utilities {
+  button:not(:disabled) {
+    cursor: pointer;
+    transition:
+      color 120ms ease,
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 120ms ease,
+      opacity 120ms ease,
+      scale 100ms ease-out;
+  }
+  button:not(:disabled):active {
+    scale: 0.985;
+  }
+
+  /* ------------------------------------------------ 4zrcin 卡片与面板配方 */
+  /* 数字列必须对齐 */
+  .zrcin-nums {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+  .zrcin-mono {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+
+  /* 唯一卡片配方：hairline 边 + card 底 + 1px 柔影；不卡中卡 */
+  .zrcin-panel {
+    background: var(--card);
+    border: 1px solid color-mix(in oklab, var(--border) 63%, var(--hairline));
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.07);
+  }
+  .dark .zrcin-panel {
+    box-shadow: var(--shadow-soft, 0 1px 2px rgb(0 0 0 / 0.32));
+  }
+  .zrcin-panel-header {
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
+    background: color-mix(in oklab, var(--surface-2) 42%, var(--card));
+  }
+
+  /* 卡片内的凹陷块（指标条、日志井、列表） */
+  .zrcin-inset {
+    background: color-mix(in oklab, var(--surface-2) 72%, transparent);
+    border: 1px solid var(--hairline);
+  }
+
+  .zrcin-metric-grid {
+    display: grid;
+    gap: 1px;
+    background: var(--hairline);
+  }
+  .zrcin-metric-grid > * {
+    background: var(--card);
+    padding: var(--zrcin-space-4, 16px) var(--zrcin-space-3, 12px);
+  }
+  .zrcin-metric-grid > * > .zrcin-nums {
+    font-size: 1.3125rem;
+    line-height: 1.08;
+  }
+  .zrcin-metric-cards {
+    gap: var(--zrcin-space-3, 12px);
+    background: transparent;
+  }
+  .zrcin-metric-cards > * {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card);
+  }
+
+  .zrcin-project-card:hover,
+  .zrcin-project-card:focus-within {
+    border-color: color-mix(in oklab, var(--ink-3) 46%, var(--border));
+  }
+
+  /* ------------------------------------------------------------ 文字角色 */
+  .zrcin-mono {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+  /* 数字列必须对齐 */
+  .zrcin-nums {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+  /* 眉题：11px/500/字距，CJK 保留原样 */
+  .zrcin-eyebrow {
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+  }
+  .zrcin-section-title {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--ink-1);
+  }
+  /* 长证据名 / 工具输出不得撑宽布局 */
+  .zrcin-break {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* ---------------------------------------------------------- 行为与反馈 */
+  .zrcin-hover-row {
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+  .zrcin-hover-row:hover {
+    background: color-mix(in oklab, var(--surface-2) 80%, transparent);
+  }
+
+  /* 列表选中标记：2px inset 品牌色左缘 */
+  .zrcin-selected {
+    box-shadow: inset 2px 0 0 var(--primary);
+  }
+  .zrcin-selected-info {
+    box-shadow: inset 2px 0 0 var(--info);
+  }
+
+  /* 可增长滚动区：预留滚动条槽位，滚动不外链 */
+  .zrcin-scroll {
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  /* tab 滑动胶囊与卡片 hover 反馈（禁 glassmorphism：无 blur、无光斑） */
+  .zrcin-tab-glide {
+    position: absolute;
+    inset-block: 4px;
+    inset-inline-start: 0;
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--primary) 9%, var(--surface-3));
+    pointer-events: none;
+    transition:
+      transform 160ms ease-out,
+      width 160ms ease-out;
+  }
+  .zrcin-card-touch {
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+  .zrcin-card-touch:hover {
+    background: color-mix(in oklab, var(--surface-2) 55%, var(--card));
+    border-color: var(--border);
+  }
+
+  /* 执行者身份色的 DOM 用法：行内写 --zrcin-actor: var(--actor-N) 后消费 */
+  .zrcin-actor-dot {
+    background: var(--zrcin-actor, var(--ink-3));
+  }
+  .zrcin-actor-edge {
+    box-shadow: inset 2px 0 0 var(--zrcin-actor, var(--ink-3));
+  }
+  .zrcin-actor-text {
+    color: var(--zrcin-actor, var(--ink-2));
+  }
+
+  /* shell 的第一个 tab 停靠点：聚焦前离屏，聚焦后是真实控件 */
+  .zrcin-skip-link {
+    position: fixed;
+    left: max(0.75rem, env(safe-area-inset-left, 0px));
+    top: -100vh;
+    z-index: 100;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius, 0.5rem);
+    background: var(--popover);
+    color: var(--ink-1);
+    padding: 0.5rem 0.75rem;
+    font-size: 13px;
+    line-height: 20px;
+    box-shadow:
+      0 20px 48px -12px rgb(0 0 0 / 0.65),
+      0 2px 6px rgb(0 0 0 / 0.35);
+  }
+  .zrcin-skip-link:focus {
+    top: max(0.75rem, env(safe-area-inset-top, 0px));
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-2xs {
+    box-shadow: var(--shadow-2xs);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-xs {
+    box-shadow: var(--shadow-xs);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-sm {
+    box-shadow: var(--shadow-sm);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow {
+    box-shadow: var(--shadow);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-md {
+    box-shadow: var(--shadow-md);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-lg {
+    box-shadow: var(--shadow-lg);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-xl {
+    box-shadow: var(--shadow-xl);
+  }
+
+  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-2xl {
+    box-shadow: var(--shadow-2xl);
+  }
+
+  html[data-font="inter"] body {
+    --font-sans: var(--font-inter);
+  }
+  html[data-font="notoSans"] body {
+    --font-sans: var(--font-noto-sans);
+  }
+  html[data-font="nunitoSans"] body {
+    --font-sans: var(--font-nunito-sans);
+  }
+  html[data-font="figtree"] body {
+    --font-sans: var(--font-figtree);
+  }
+  html[data-font="roboto"] body {
+    --font-sans: var(--font-roboto);
+  }
+  html[data-font="raleway"] body {
+    --font-sans: var(--font-raleway);
+  }
+  html[data-font="dmSans"] body {
+    --font-sans: var(--font-dm-sans);
+  }
+  html[data-font="publicSans"] body {
+    --font-sans: var(--font-public-sans);
+  }
+  html[data-font="outfit"] body {
+    --font-sans: var(--font-outfit);
+  }
+  html[data-font="geistPixelSquare"] body {
+    --font-sans: var(--font-geist-pixel-square);
+  }
+  html[data-font="jetBrainsMono"] body {
+    --font-sans: var(--font-jetbrains-mono);
+  }
+  html[data-font="notoSerif"] body {
+    --font-sans: var(--font-noto-serif);
+  }
+  html[data-font="robotoSlab"] body {
+    --font-sans: var(--font-roboto-slab);
+  }
+  html[data-font="merriweather"] body {
+    --font-sans: var(--font-merriweather);
+  }
+  html[data-font="lora"] body {
+    --font-sans: var(--font-lora);
+  }
+  html[data-font="playfairDisplay"] body {
+    --font-sans: var(--font-playfair-display);
+  }
+  /* 默认字体 = 4zrcin 同款字面（JetBrains Mono + Noto Sans SC Variable），
+     data-font="geist" 不再覆盖到旧 Geist，直接落基础栈。 */
+}
+
+html {
+  overscroll-behavior: none;
+}
+
+/* 视图切换只让新挂载的工作区 140ms 淡入：不碰布局，不新增 keyframe */
+.zrcin-view-enter {
+  opacity: 1;
+  transition: opacity 140ms ease-out;
+}
+@starting-style {
+  .zrcin-view-enter {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zrcin-view-enter {
+    transition: none;
+  }
+  .zrcin-tab-glide,
+  .zrcin-card-touch {
+    transition: none;
+  }
+}
+
+.disable-transitions * {
+  transition: none !important;
+}
+
+[data-print-root] {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: Letter;
+    margin: 0;
+  }
+
+  html,
+  body {
+    width: 8.5in !important;
+    height: 11in !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body > *:not([data-print-root]) {
+    display: none !important;
+  }
+
+  [data-print-root] {
+    display: block !important;
+    width: 8.5in !important;
+    height: 11in !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    background: white !important;
+  }
+
+  [data-print-root] [data-print-paper] {
+    width: 8.5in !important;
+    height: 11in !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  [data-print-root] [data-print-paper],
+  [data-print-root] [data-print-paper] * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+/* ── 界面偏好：缩放 / 圆角 / 动效 ── */
+:root[data-ui-scale="90"] {
+  font-size: 90%;
+}
+:root[data-ui-scale="100"] {
+  font-size: 100%;
+}
+:root[data-ui-scale="110"] {
+  font-size: 110%;
+}
+:root[data-ui-scale="120"] {
+  font-size: 120%;
+}
+
+/* auto = 跟随主题自带的 --radius（6px，4zrcin 档）；显式选择时覆盖。 */
+:root[data-radius="sharp"] {
+  --radius: 0rem;
+}
+:root[data-radius="small"] {
+  --radius: 0.375rem;
+}
+:root[data-radius="medium"] {
+  --radius: 0.625rem;
+}
+:root[data-radius="large"] {
+  --radius: 0.875rem;
+}
+
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* 「跟随系统」也要真正跟随 prefers-reduced-motion；reduced 是显式强制减弱。 */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-motion="auto"] *,
+  :root[data-motion="auto"] *::before,
+  :root[data-motion="auto"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* 持续型循环动画全局压成 1 次：颜色与透明度反馈保留 */
+  * {
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,0 +1,2262 @@
+#!/usr/bin/env bash
+# POJUN 安装 / 部署脚本（唯一入口）
+#
+# 运行后选择部署形态，再走对应流程；也可用 --mode 直接指定。
+#
+#   sudo ./install.sh                     交互选择（二进制 / Docker）
+#   sudo ./install.sh --mode=binary       二进制：单文件 + systemd + 系统 PostgreSQL
+#                                         （macOS 上自动走 launchd + Homebrew PostgreSQL，
+#                                          不需要 sudo：brew 与用户级 launchd 都是当前用户）
+#   sudo ./install.sh --mode=docker       Docker Compose：容器 + 容器内 PostgreSQL
+#   sudo ./install.sh --mode=binary --with-tools
+#
+#   curl -fsSL .../install.sh | sudo bash    # 一条命令，交互式（模式/代理均可在 /dev/tty 里选）
+#
+# 幂等：重复执行 = 升级程序，保留数据（config.json / jwt.key / data / 数据库 / .env）。
+#
+# 卸载：二进制 systemctl disable --now pojun && rm -rf /opt/pojun
+#       Docker   cd /opt/pojun && docker compose down -v && rm -rf /opt/pojun
+set -euo pipefail
+
+# git 消毒（蜜罐反制，issue #118）：本脚本 clone 的都是固定官方源（SecLists 等），
+# 关掉仓库 config 的外部程序执行面（filter/ext/fsmonitor/hooks）防供应链投毒。
+# 保留用户全局 config（代理等可能写在那里），不设 GIT_CONFIG_GLOBAL。
+export GIT_CONFIG_NOSYSTEM=1 GIT_PROTOCOL_FROM_USER=0 GIT_TERMINAL_PROMPT=0
+
+REPO="chu0119/Pojun"
+INSTALL_DIR="/opt/pojun"
+SERVICE="pojun"
+RUN_USER="pojun"
+VERSION="latest"
+MODE="${MODE:-}"
+WITH_TOOLS=0
+# 监听地址。默认仅本机（控制台能执行命令，暴露必须是显式选择）。
+# 环境变量 LISTEN_ADDR 与 --listen 都视为显式；归一化在 normalize_listen。
+LISTEN_EXPLICIT=0
+if [ -n "${LISTEN_ADDR:-}" ]; then LISTEN_EXPLICIT=1; fi
+LISTEN_ADDR="${LISTEN_ADDR:-127.0.0.1:8787}"
+PROXY_ADDR="${PROXY_ADDR:-127.0.0.1:8788}"
+PG_SUPER="${PG_SUPER:-postgres}"
+# 安装期出网代理（apt / curl / go 下载走它）。留空 = 直连。
+# 只作用于「装东西」，与运行期 Agent 的目标代理、LLM 代理互不相干。
+INSTALL_PROXY="${INSTALL_PROXY:-${HTTPS_PROXY:-}}"
+# GitHub 加速镜像前缀候选（逗号/分号分隔，形如 https://gh-proxy.com）。
+# 留空 = 只试内置候选与官方源。镜像只加速大体积 zip；SHA256SUMS 恒走官方源
+# （镜像内容必须通过官方校验和才会落盘，供应链锚点不弱化）。
+MIRROR="${POJUN_MIRROR:-}"
+# macOS 自带 bash 3.2（不支持 ${var,,} 小写展开），用 tr 做兼容
+IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+# 工具链安装分组开关（choose_tool_groups 交互改写；ASSUME_YES/默认=全量）
+TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=1; TOOLS_GITHUB=1; TOOLS_CATALOG=1
+TOOLS_CHOSEN=0
+ASSUME_YES=0
+UI_LANG=""   # 空=自动从 $LANG 探测；ask=交互提示；zh-CN/en/ru/ja/ko=显式指定
+# 是否安装特权助手 pojun-hostd(提供「系统 → 宿主环境」页的一键安装)。
+# 默认装;不想让 Web 端具备装包能力时用 --no-installer 关掉。
+WITH_INSTALLER=1
+
+# 管道执行（curl ... | sudo bash）时 stdin 是脚本本身，不能用来读输入。
+# 只要 /dev/tty 可读，就仍可交互提问（宝塔式一键安装的关键）。
+CAN_PROMPT=0
+if [ -r /dev/tty ]; then CAN_PROMPT=1; fi
+
+info(){ printf '\033[36m[*]\033[0m %s\n' "$*"; }
+ok(){   printf '\033[32m[+]\033[0m %s\n' "$*"; }
+warn(){ printf '\033[33m[!]\033[0m %s\n' "$*"; }
+die(){  printf '\033[31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
+
+usage(){
+  cat <<EOF
+POJUN 安装脚本
+
+用法: $0 [选项]
+
+系统建议: Debian 12 / Ubuntu 22.04+ LTS（稳定）；Kali 适合开箱全套工具（滚动更新有风险）
+          最低 2C4G/20G，推荐 4C8G/60G（含工具、字典与浏览器）
+
+部署形态:
+  --mode=binary|docker   二进制（默认，推荐）或 Docker。不给则交互选择
+                         （管道执行 curl ... | bash 时同样会从 /dev/tty 交互）
+  --with-tools           顺装常用渗透工具（Docker 形态下工具随镜像固定，见说明）
+
+通用:
+  --version=VER          版本，默认 latest（如 v0.3.20）
+  --dir=PATH             安装目录（默认 /opt/pojun）
+  --listen=ADDR          监听地址（默认 127.0.0.1:8787，仅本机；0.0.0.0:8787 放开所有接口；
+                         Docker 形态为宿主发布地址；仅写端口等价 127.0.0.1:端口）
+  --proxy=ADDR           流量记录代理地址（默认 127.0.0.1:8788）
+  --install-proxy=URL    安装期出网代理，如 http://10.0.0.14:7897（默认取 \$HTTPS_PROXY）
+  -y, --yes              非交互，全部用默认值
+  -h, --help             显示帮助
+
+二进制形态专用:
+  --user=NAME            运行用户（默认 pojun）
+  --pg-super=NAME        PostgreSQL 超级用户（默认 postgres）
+  --no-installer         不安装特权助手 pojun-hostd（关掉 Web 端的一键安装能力）
+
+资源护栏（环境变量，仅二进制/systemd 生效；程序内的自动计划另由设置页开关）:
+  POJUN_RESOURCE_LIMITS=0   关闭 install.sh 写入的 systemd 资源指令
+  POJUN_MEM_HIGH=16G        内存软限（默认物理内存 65%）
+  POJUN_MEM_MAX=24G         内存硬限（默认物理内存 80%；到顶 OOM 只杀本服务）
+  POJUN_CPU_QUOTA=6         6 核 → 600%（也可写 600%）；默认 CPU 核数 ×80%
+  POJUN_TASKS_MAX=4096      进程/线程上限；0/off = 不限制（默认 4096）
+  例: sudo POJUN_MEM_MAX=24G POJUN_CPU_QUOTA=600% ./install.sh --mode=binary
+
+Docker 形态专用:
+  --image=REF            镜像名（默认 $IMAGE）
+
+示例:
+  sudo ./install.sh --mode=binary --with-tools
+  sudo ./install.sh --mode=docker --version=v0.3.20
+  sudo ./install.sh --mode=binary --install-proxy=http://10.0.0.14:7897 --with-tools
+EOF
+}
+
+# ── 参数 ─────────────────────────────────────────
+for arg in "$@"; do
+  case "$arg" in
+    --mode=*)          MODE="${arg#--mode=}" ;;
+    --lang=*)          UI_LANG="${arg#--lang=}"; LANG_EXPLICIT=1 ;;
+    --lang)            UI_LANG="ask" ;;
+    --with-tools)      WITH_TOOLS=1 ;;
+    --version=*)       VERSION="${arg#--version=}" ;;
+    --dir=*)           INSTALL_DIR="${arg#--dir=}"; DIR_EXPLICIT=1 ;;
+    --listen=*)        LISTEN_ADDR="${arg#--listen=}"; LISTEN_EXPLICIT=1 ;;
+    --proxy=*)         PROXY_ADDR="${arg#--proxy=}" ;;
+    --install-proxy=*) INSTALL_PROXY="${arg#--install-proxy=}" ;;
+    --user=*)          RUN_USER="${arg#--user=}" ;;
+    --pg-super=*)      PG_SUPER="${arg#--pg-super=}" ;;
+    --image=*)         IMAGE="${arg#--image=}" ;;
+    --no-installer)    WITH_INSTALLER=0 ;;
+    -y|--yes)          ASSUME_YES=1 ;;
+    -h|--help)         usage; exit 0 ;;
+    *) die "未知参数: $arg（用 --help 查看帮助）" ;;
+  esac
+done
+
+# ── 前置检查 ─────────────────────────────────────
+DIR_EXPLICIT="${DIR_EXPLICIT:-0}"
+LANG_EXPLICIT="${LANG_EXPLICIT:-0}"
+IS_MAC=0
+case "$(uname -s)" in
+  Linux)  : ;;
+  Darwin) IS_MAC=1 ;;
+  *) die "仅支持 Linux / macOS" ;;
+esac
+
+ARCH="$(uname -m)"
+if [ "$IS_MAC" = "1" ]; then
+  # macOS：brew 与用户级 launchd 都是当前用户体系，全程不需要 sudo。
+  # 显式用 sudo 反而坏事：root 的 brew/HOME 与用户不一致，服务会落在 root 的
+  # LaunchAgents 里起不来。目录默认也放 $HOME/pojun（/opt 需要特权）。
+  [ "$(id -u)" = "0" ] && die "macOS 请直接运行本脚本（不要加 sudo）"
+  case "$ARCH" in
+    arm64)  PKG_ARCH="darwin-arm64" ;;
+    x86_64) PKG_ARCH="darwin-amd64" ;;
+    *) die "不支持的 Mac 架构: $ARCH（支持 arm64/x86_64）" ;;
+  esac
+  # /opt 在 macOS 需要特权；默认装到家目录，显式 --dir 优先
+  if [ "$DIR_EXPLICIT" != "1" ]; then
+    INSTALL_DIR="$HOME/pojun"
+  fi
+else
+  [ "$(id -u)" = "0" ] || die "请用 root/sudo 运行"
+  case "$ARCH" in
+    x86_64)  PKG_ARCH="linux-amd64" ;;
+    aarch64) PKG_ARCH="linux-arm64" ;;
+    *) die "不支持的架构: $ARCH（支持 x86_64/aarch64）" ;;
+  esac
+fi
+
+# curl 是两种形态的公共依赖
+if ! command -v curl >/dev/null 2>&1; then
+  command -v apt-get >/dev/null 2>&1 && { apt-get update -qq || true; apt-get install -y curl >/dev/null || true; }
+  command -v dnf >/dev/null 2>&1 && dnf install -y curl >/dev/null || true
+fi
+command -v curl >/dev/null 2>&1 || die "curl 安装失败，请手动安装"
+
+# CA 证书是后续全部 HTTPS 的前提。极简系统（比如用 --no-install-recommends
+# 装的 curl 不会带入 Recommends 的 ca-certificates）会出现 curl: (77)
+# "error setting certificate file"，所有 HTTPS 请求全挂且报错指不到真因。
+# 两大发行版的 CA 包位置都判一下，缺哪个补哪个；装不上也不阻断（真实新
+# 机器几乎都自带，这里只兜极端裁剪过的系统）。
+# macOS 的系统证书在 /etc/ssl/cert.pem（随系统自带），Linux 才需要下面的兜底安装
+if [ "$IS_MAC" != "1" ] && \
+   [ ! -e /etc/ssl/certs/ca-certificates.crt ] && [ ! -e /etc/pki/tls/certs/ca-bundle.crt ]; then
+  info "未检测到 CA 证书包，尝试安装 ca-certificates..."
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq >/dev/null 2>&1 || true
+    apt-get install -y ca-certificates >/dev/null 2>&1 || true
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y ca-certificates >/dev/null 2>&1 || true
+  fi
+  [ -e /etc/ssl/certs/ca-certificates.crt ] || [ -e /etc/pki/tls/certs/ca-bundle.crt ] \
+    || die "CA 证书包缺失且自动安装失败，请手动安装 ca-certificates 后重试"
+  ok "CA 证书包就绪"
+fi
+
+# ── 资源前置检查（只提醒不阻断）────────────────────
+mem_kb="$(awk '/MemTotal/{print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+if [ "${mem_kb:-0}" -gt 0 ] && [ "$mem_kb" -lt 3800000 ]; then
+  warn "内存 < 4G：多 worker 并发 + 压缩器会吃紧（建议 4C8G 起）"
+fi
+disk_avail="$(df -Pk / 2>/dev/null | awk 'NR==2{print $4}')"
+if [ -n "${disk_avail:-}" ] && [ "$disk_avail" -lt 10485760 ]; then
+  warn "根分区可用 < 10G：装工具/SecLists(约2.5G)/nuclei 模板/chromium 可能不够（建议 ≥40G）"
+fi
+if command -v python3 >/dev/null 2>&1; then
+  pyver="$(python3 -c 'import sys;print("%d.%d"%sys.version_info[:2])' 2>/dev/null || echo "0.0")"
+  case "$pyver" in
+    3.10|3.11|3.12|3.13|3.14) ;;
+    *) warn "python3 版本 ${pyver}：内置 FOFA MCP 需要 ≥3.10（不影响主服务）" ;;
+  esac
+else
+  warn "未检测到 python3：内置 FOFA MCP 需要 Python ≥3.10（不影响主服务）"
+fi
+
+# ── 出网代理：交互式配置 + 自动验证 ────────────────
+#
+# 为什么交互式：装机最常卡住的就是「这台机器连不上 GitHub / apt 源」。
+# 让用户现场填一个标准格式的代理（http / https / socks5 / socks5h），
+# 脚本自己验证通不通，验证过了再走流程——比让人事后自己去翻日志找
+# "curl: (7) Failed to connect" 快得多。
+#
+# 填了代理后所有出网路径统一走它：apt / curl / npm / git / pip / go install。
+# 验证不过时可以选择重填或跳过（跳过=直连，后面该失败的会失败）。
+normalize_proxy(){
+  local p="$1"
+  p="$(printf '%s' "$p" | tr -d ' \t"'"'"'' | sed 's|/*$||')"
+  [ -z "$p" ] && return 0
+  # 裸 host:port → 默认按 http 处理（绝大多数本地代理是 http 混合端口）
+  case "$p" in
+    *://*) : ;;
+    *) p="http://$p" ;;
+  esac
+  printf '%s' "$p"
+}
+
+# proxy_scheme_ok 校验协议：只有 http/https/socks5/socks5h 有效。
+proxy_scheme_ok(){
+  case "$1" in
+    http://*|https://*|socks5://*|socks5h://*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# proxy_has_hostport 校验 host:port 齐全。
+proxy_has_hostport(){
+  local rest="${1#*://}"
+  rest="${rest%%/*}"
+  case "$rest" in
+    *@*) rest="${rest#*@}" ;;
+  esac
+  case "$rest" in
+    *:*) [ -n "${rest%%:*}" ] && [ -n "${rest##*:}" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# proxy_curl_args 按协议拼出 curl 的代理参数。
+# socks5:// 这种 URL 形式 curl 的 -x 不认（会报 "unsupported protocol
+# scheme"），它要的是 --socks5-hostname host:port。硬塞 URL 的表现是
+# 「填了 socks 代理但所有下载都失败」，而报错完全指不到真因。
+#
+# --socks5-hostname vs --socks5：前者把域名也交给代理解析（= socks5h），
+# 后者在本地解析 DNS。国内环境里本地 DNS 常常解析不了境外域名，所以用前者。
+proxy_curl_args(){
+  local p="$1"
+  case "$p" in
+    socks5://*|socks5h://*)
+      local _p="${p#*://}" _auth=""
+      case "$_p" in
+        *@*) _auth="${_p%%@*}"; _p="${_p#*@}" ;;
+      esac
+      _p="${_p%%/*}"
+      printf '%s\n' --socks5-hostname "$_p"
+      [ -n "$_auth" ] && printf '%s\n' --socks5-basic -U "$_auth"
+      ;;
+    *)
+      printf '%s\n' -x "$p"
+      ;;
+  esac
+}
+
+# verify_proxy 拿代理真的发一个请求验证可用性。
+# 用 GitHub API 做靶子：装机流程本来就要访问它，验证与用途一致。
+verify_proxy(){
+  local p="$1"
+  local -a pargs=()
+  while IFS= read -r line; do pargs+=("$line"); done < <(proxy_curl_args "$p")
+  local code
+  code="$(curl -fsSL "${pargs[@]}" -o /dev/null -w '%{http_code}' \
+        --connect-timeout 8 --max-time 20 \
+        https://api.github.com/repos/projectdiscovery/nuclei/releases/latest 2>/dev/null)" || code="000"
+  case "$code" in
+    200|301|302|403) return 0 ;;   # 403 = GitHub 限流，链路是通的
+    *) return 1 ;;
+  esac
+}
+
+# configure_proxy 交互式询问 + 规范化。
+# 只做「问」与「格式校验」，验证单独放在 CURL 构造之后（verify_proxy 需要
+# 按协议拼 curl 参数，而那依赖 INSTALL_PROXY 已定型）。
+#
+# 显式给了 --install-proxy 也走同一套校验：填错协议/端口是最常见的失败原因。
+configure_proxy(){
+  if [ -n "$INSTALL_PROXY" ]; then
+    INSTALL_PROXY="$(normalize_proxy "$INSTALL_PROXY")"
+    if ! proxy_scheme_ok "$INSTALL_PROXY"; then
+      die "代理协议不支持: $INSTALL_PROXY（支持 http/https/socks5/socks5h）"
+    fi
+    if ! proxy_has_hostport "$INSTALL_PROXY"; then
+      die "代理缺少 host:port: $INSTALL_PROXY"
+    fi
+    return 0
+  fi
+
+  # 非交互场景不打扰：直连。
+  [ "$ASSUME_YES" = "1" ] && return 0
+  [ "$CAN_PROMPT" = "0" ] && return 0
+
+  t proxy.title
+  t proxy.explain
+  t proxy.format
+  t proxy.auth
+  printf '%s' "$(t proxy.prompt)"
+  local ans=""
+  read -r ans </dev/tty || ans=""
+  ans="$(printf '%s' "$ans" | tr -d ' \t"'"'"'')"
+  [ -z "$ans" ] && { info "$(t proxy.direct)"; return 0; }
+
+  ans="$(normalize_proxy "$ans")"
+  if ! proxy_scheme_ok "$ans"; then
+    warn "$(printf "$(t proxy.bad)" "$ans")"
+    return 0
+  fi
+  if ! proxy_has_hostport "$ans"; then
+    warn "缺少 host:port: $ans"
+    return 0
+  fi
+  INSTALL_PROXY="$ans"
+  return 0
+}
+
+
+
+# ── 装机预检（宝塔式：先把环境摸清楚，问题前置暴露）────────────
+# 在选模式之前跑一遍：系统/内存/磁盘/systemd/网络可达性/端口占用。
+# 绝大多数是「报告 + 建议」；只有二进制模式下缺 systemd 会直接终止（硬前置）。
+
+# ── 界面语言 / Interface language ──
+# UI_LANG 空=从 $LANG 探测；ask=交互提示；zh-CN/en/ru/ja/ko 直接采用。
+if [ -z "$UI_LANG" ]; then
+  case "${LANG:-}" in
+    en*)     UI_LANG="en" ;;
+    ru*)     UI_LANG="ru" ;;
+    ja*)     UI_LANG="ja" ;;
+    ko*)     UI_LANG="ko" ;;
+    *)       UI_LANG="zh-CN" ;;
+  esac
+fi
+# ==================================================
+# 安装脚本五语消息层：选完语言后按所选语言输出交互菜单/关键里程碑
+# t <key> — 按 UI_LANG 输出；缺键回退中文。兼容 bash 3.2（纯 case）。
+# ==================================================
+t(){
+  local key="$1"; shift
+  case "${UI_LANG}:${key}" in
+    zh-CN:lang.prompt) printf '选择 [1-5, 默认=1]: ' ;;
+    en:lang.prompt) printf 'Choose [1-5, default=1]: ' ;;
+    ru:lang.prompt) printf 'Выберите [1-5, по умолчанию 1]: ' ;;
+    ja:lang.prompt) printf '選択 [1-5, 既定=1]: ' ;;
+    ko:lang.prompt) printf '선택 [1-5, 기본값=1]: ' ;;
+    ask:lang.prompt) printf '选择 / Choose [1-5, default=1]: ' ;;
+    zh-CN:mode.title) printf '\n请选择部署形态：\n' ;;
+    en:mode.title) printf '\nChoose deployment mode:\n' ;;
+    ru:mode.title) printf '\nВыберите способ развертывания:\n' ;;
+    ja:mode.title) printf '\nデプロイ方式を選択：\n' ;;
+    ko:mode.title) printf '\n배포 방식 선택:\n' ;;
+    zh-CN:mode.opt1) printf '  1) 二进制部署（推荐）  单文件 + systemd + 系统 PostgreSQL，运行时零依赖\n' ;;
+    en:mode.opt1) printf '  1) Binary (recommended)  single file + systemd + system PostgreSQL, zero runtime deps\n' ;;
+    ru:mode.opt1) printf '  1) Бинарная установка (рекомендуется)  один файл + systemd + системный PostgreSQL\n' ;;
+    ja:mode.opt1) printf '  1) バイナリ（推奨）  単一ファイル + systemd + システム PostgreSQL\n' ;;
+    ko:mode.opt1) printf '  1) 바이너리(권장)  단일 파일 + systemd + 시스템 PostgreSQL\n' ;;
+    zh-CN:mode.opt2) printf '  2) Docker 部署         容器编排，工具随镜像固定\n' ;;
+    en:mode.opt2) printf '  2) Docker                containerized, toolchain fixed in image\n' ;;
+    ru:mode.opt2) printf '  2) Docker  контейнеры, инструменты зафиксированы в образе\n' ;;
+    ja:mode.opt2) printf '  2) Docker  コンテナ構成、ツールはイメージ内\n' ;;
+    ko:mode.opt2) printf '  2) Docker  컨테이너 구성, 도구는 이미지에 포함\n' ;;
+    zh-CN:mode.prompt) printf '选择 [1]: ' ;;
+    en:mode.prompt) printf 'Choose [1]: ' ;;
+    ru:mode.prompt) printf 'Выберите [1]: ' ;;
+    ja:mode.prompt) printf '選択 [1]: ' ;;
+    ko:mode.prompt) printf '선택 [1]: ' ;;
+    zh-CN:noninteractive) printf '非交互模式，默认使用二进制部署（--mode 可显式指定）\n' ;;
+    en:noninteractive) printf 'Non-interactive mode: binary deployment by default (--mode to override)\n' ;;
+    ru:noninteractive) printf 'Неинтерактивный режим: бинарная установка по умолчанию (--mode чтобы изменить)\n' ;;
+    ja:noninteractive) printf '非対話モード：バイナリ配備が既定（--mode で変更可）\n' ;;
+    ko:noninteractive) printf '비대화형 모드: 바이너리 배포 기본(--mode로 변경 가능)\n' ;;
+    zh-CN:proxy.title) printf '\n是否配置出网代理？\n' ;;
+    en:proxy.title) printf '\nConfigure an outbound proxy?\n' ;;
+    ru:proxy.title) printf '\nНастроить исходящий прокси?\n' ;;
+    ja:proxy.title) printf '\nアウトバウンドプロキシを設定しますか？\n' ;;
+    ko:proxy.title) printf '\n아웃바운드 프록시를 설정하시겠습니까?\n' ;;
+    zh-CN:proxy.explain) printf '  装机要访问 apt 源 / GitHub / npm / pypi；直连不通时在这里填一个代理最省事。\n' ;;
+    en:proxy.explain) printf '  The installer reaches apt repos / GitHub / npm / pypi; a proxy here saves time when direct access is blocked.\n' ;;
+    ru:proxy.explain) printf '  Установщику нужны apt-репозитории / GitHub / npm / pypi; прокси экономит время при заблокированном прямом доступе.\n' ;;
+    ja:proxy.explain) printf '  インストールには apt リポジトリ / GitHub / npm / pypi へのアクセスが必要です。直接接続できない場合はプロキシを入力。\n' ;;
+    ko:proxy.explain) printf '  설치 중 apt 저장소 / GitHub / npm / pypi 접근이 필요합니다. 직접 연결이 막힌 경우 프록시를 입력하세요.\n' ;;
+    zh-CN:proxy.format) printf '  支持格式：http://host:port 、https://host:port 、socks5://host:port 、socks5h://host:port\n' ;;
+    en:proxy.format) printf '  Formats: http://host:port , https://host:port , socks5://host:port , socks5h://host:port\n' ;;
+    ru:proxy.format) printf '  Форматы: http://host:port , https://host:port , socks5://host:port , socks5h://host:port\n' ;;
+    ja:proxy.format) printf '  書式：http://host:port 、https://host:port 、socks5://host:port 、socks5h://host:port\n' ;;
+    ko:proxy.format) printf '  형식: http://host:port , https://host:port , socks5://host:port , socks5h://host:port\n' ;;
+    zh-CN:proxy.auth) printf '  带认证：http://user:pass@host:port ；留空 = 直连\n' ;;
+    en:proxy.auth) printf '  With auth: http://user:pass@host:port ; empty = direct\n' ;;
+    ru:proxy.auth) printf '  С авторизацией: http://user:pass@host:port ; пусто = напрямую\n' ;;
+    ja:proxy.auth) printf '  認証付き：http://user:pass@host:port ；空 = 直接接続\n' ;;
+    ko:proxy.auth) printf '  인증 포함: http://user:pass@host:port ; 비우면 직접 연결\n' ;;
+    zh-CN:proxy.prompt) printf '代理地址（留空直连）: ' ;;
+    en:proxy.prompt) printf 'Proxy address (empty = direct): ' ;;
+    ru:proxy.prompt) printf 'Адрес прокси (пусто = напрямую): ' ;;
+    ja:proxy.prompt) printf 'プロキシアドレス（空 = 直接接続）: ' ;;
+    ko:proxy.prompt) printf '프록시 주소(비우면 직접 연결): ' ;;
+    zh-CN:proxy.direct) printf '使用直连\n' ;;
+    en:proxy.direct) printf 'Using direct connection\n' ;;
+    ru:proxy.direct) printf 'Используется прямое соединение\n' ;;
+    ja:proxy.direct) printf '直接接続を使用\n' ;;
+    ko:proxy.direct) printf '직접 연결 사용\n' ;;
+    zh-CN:proxy.bad) printf '协议不支持: %s\n' ;;
+    en:proxy.bad) printf 'Unsupported scheme: %s\n' ;;
+    ru:proxy.bad) printf 'Схема не поддерживается: %s\n' ;;
+    ja:proxy.bad) printf '未対応のスキーム: %s\n' ;;
+    ko:proxy.bad) printf '지원하지 않는 스킴: %s\n' ;;
+    zh-CN:proxy.retry) printf '验证失败，仍使用该代理继续？(y/N) ' ;;
+    en:proxy.retry) printf 'Verification failed; keep this proxy and continue? (y/N) ' ;;
+    ru:proxy.retry) printf 'Проверка не удалась; всё равно использовать этот прокси? (y/N) ' ;;
+    ja:proxy.retry) printf '検証失敗。このプロキシのまま続行しますか？(y/N) ' ;;
+    ko:proxy.retry) printf '검증 실패. 이 프록시를 그대로 사용할까요? (y/N) ' ;;
+    zh-CN:tools.title) printf '渗透工具链安装方式：\n' ;;
+    en:tools.title) printf 'Penetration toolchain installation:\n' ;;
+    ru:tools.title) printf 'Установка набора пентест-инструментов:\n' ;;
+    ja:tools.title) printf 'ペネトレ工具チェーンの導入：\n' ;;
+    ko:tools.title) printf '침투 도구 체인 설치 방식:\n' ;;
+    zh-CN:tools.opt1) printf '  1) 全量安装（基础 + 渗透工具 + 文档渲染 + GitHub 系 + catalog 预装）\n' ;;
+    en:tools.opt1) printf '  1) Full install (base + pentest tools + document rendering + GitHub suites + catalog)\n' ;;
+    ru:tools.opt1) printf '  1) Полная установка (база + пентест-инструменты + рендеринг документов + GitHub + каталог)\n' ;;
+    ja:tools.opt1) printf '  1) フルインストール（基本 + ペネトレ工具 + ドキュメント描画 + GitHub 系 + catalog）\n' ;;
+    ko:tools.opt1) printf '  1) 전체 설치(기본 + 침투 도구 + 문서 렌더링 + GitHub 계열 + catalog)\n' ;;
+    zh-CN:tools.opt1d) printf '     最完整；弱网下约 30 分钟～2 小时，失败项自动三轮重试\n' ;;
+    en:tools.opt1d) printf '     Most complete; ~30min-2h on slow links, three automatic retries per item\n' ;;
+    ru:tools.opt1d) printf '     Самая полная; 30 мин-2 ч на медленных каналах, три автоповтора на сбой\n' ;;
+    ja:tools.opt1d) printf '     最も完全。低速回線で 30 分〜2 時間、失敗は 3 回自動リトライ\n' ;;
+    ko:tools.opt1d) printf '     가장 완전. 느린 망에서 30분~2시간, 실패 항목 3회 자동 재시도\n' ;;
+    zh-CN:tools.opt2) printf '  2) 精简安装（基础 + 渗透工具组）\n' ;;
+    en:tools.opt2) printf '  2) Lean install (base + pentest tools)\n' ;;
+    ru:tools.opt2) printf '  2) Компактная (база + пентест-инструменты)\n' ;;
+    ja:tools.opt2) printf '  2) 最小インストール（基本 + ペネトレ工具）\n' ;;
+    ko:tools.opt2) printf '  2) 경량 설치(기본 + 침투 도구)\n' ;;
+    zh-CN:tools.opt2d) printf '     约 5～15 分钟；文档渲染/GitHub 系/catalog 随后在 Web「宿主环境」页按需补\n' ;;
+    en:tools.opt2d) printf '     ~5-15min; document rendering / GitHub suites / catalog installed later from the web UI\n' ;;
+    ru:tools.opt2d) printf '     5-15 мин; остальное доустанавливается из веб-интерфейса\n' ;;
+    ja:tools.opt2d) printf '     5〜15 分。描画/GitHub 系/catalog は後から Web UI で導入\n' ;;
+    ko:tools.opt2d) printf '     5~15분. 문서 렌더링/GitHub 계열/catalog는 웹 UI에서 추가\n' ;;
+    zh-CN:tools.opt3) printf '  3) 暂不安装（只装平台本体）\n' ;;
+    en:tools.opt3) printf '  3) Skip for now (platform only)\n' ;;
+    ru:tools.opt3) printf '  3) Пока не устанавливать (только платформа)\n' ;;
+    ja:tools.opt3) printf '  3) 今は導入しない（プラットフォームのみ）\n' ;;
+    ko:tools.opt3) printf '  3) 지금 설치하지 않음(플랫폼만)\n' ;;
+    zh-CN:tools.opt3d) printf '     最快跑起来；工具全部在 Web「宿主环境」页按需一键安装\n' ;;
+    en:tools.opt3d) printf '     Fastest path to running; all tools installable on-demand from the web UI\n' ;;
+    ru:tools.opt3d) printf '     Быстрейший запуск; инструменты доустанавливаются из веб-интерфейса\n' ;;
+    ja:tools.opt3d) printf '     最速で起動。ツールは Web UI から必要に応じて導入\n' ;;
+    ko:tools.opt3d) printf '     가장 빠르게 기동. 도구는 웹 UI에서 필요 시 설치\n' ;;
+    zh-CN:apt.switch) printf '是否切换 apt 源到清华镜像并重试？（原源自动备份）[y/N]: ' ;;
+    en:apt.switch) printf 'Switch apt sources to the Tsinghua mirror and retry? (original backed up) [y/N]: ' ;;
+    ru:apt.switch) printf 'Переключить apt на зеркало Tsinghua и повторить? (старые источники сохранены) [y/N]: ' ;;
+    ja:apt.switch) printf 'apt 소스를 清華 미러로 전환 후 재시도합니다까？（기존 자동 백업）[y/N]: ' ;;
+    ko:apt.switch) printf 'apt 소스를 칭화 미러로 전환 후 재시도할까요？（기존 소스 자동 백업）[y/N]: ' ;;
+    zh-CN:port.busy) printf '端口 %s 已被占用：若为旧版 Pojun 服务，安装会自动接管；否则请调整 --listen\n' ;;
+    en:port.busy) printf 'Port %s is already in use: an existing Pojun install will take it over; otherwise adjust --listen\n' ;;
+    ru:port.busy) printf 'Порт %s занят: существующая установка Pojun перехватит его; иначе измените --listen\n' ;;
+    ja:port.busy) printf 'ポート %s は使用中：旧 Pojun ならインストールが引き継ぎます。それ以外は --listen を調整\n' ;;
+    ko:port.busy) printf '포트 %s 사용 중: 기존 Pojun 설치가 인수합니다. 그 외에는 --listen 조정\n' ;;
+    zh-CN:ready) printf '服务已就绪 → http://%s:%s（首次访问设置管理员密码）\n' ;;
+    en:ready) printf 'Service is ready → http://%s:%s (set the admin password on first visit)\n' ;;
+    ru:ready) printf 'Сервис готов → http://%s:%s (задайте пароль администратора при первом входе)\n' ;;
+    ja:ready) printf 'サービス準備完了 → http://%s:%s（初回アクセスで管理者パスワードを設定）\n' ;;
+    ko:ready) printf '서비스 준비 완료 → http://%s:%s(첫 접속 시 관리자 비밀번호 설정)\n' ;;
+    zh-CN:next.steps) printf '下一步：①设置管理员密码 ②「LLM 配置」配通道 ③「系统→MCP」用预设接入 FOFA/Playwright ④建任务可套用内置 Playbook\n' ;;
+    en:next.steps) printf 'Next steps: 1) set the admin password 2) configure LLM channels 3) connect MCP presets (FOFA/Playwright) 4) create a task from a built-in playbook\n' ;;
+    ru:next.steps) printf 'Далее: 1) задайте пароль администратора 2) настройте LLM-каналы 3) подключите MCP-пресеты (FOFA/Playwright) 4) создайте задачу из встроенного плейбука\n' ;;
+    ja:next.steps) printf '次のステップ：①管理者パスワード設定 ②「LLM 設定」でチャネル構成 ③「システム→MCP」でプリセット接続（FOFA/Playwright） ④内蔵プレイブックでタスク作成\n' ;;
+    ko:next.steps) printf '다음 단계: ①관리자 비밀번호 설정 ②「LLM 구성」에서 채널 구성 ③「시스템→MCP」프리셋 연결(FOFA/Playwright) ④내장 플레이북으로 작업 생성\n' ;;
+    *) ;;
+  esac
+}
+# 交互模式下语言菜单永远出现（检测值只作默认项，回车即默认）；
+# 显式 --lang=<x> 或非交互（-y / 无 TTY）才跳过。
+if [ "$LANG_EXPLICIT" != "1" ] && [ "$ASSUME_YES" != "1" ] && [ "$CAN_PROMPT" = "1" ]; then
+  echo "── 界面语言 / Interface language ──"
+  echo "  1) 中文 (默认)"
+  echo "  2) English"
+  echo "  3) Русский"
+  echo "  4) 日本語"
+  echo "  5) 한국어"
+  printf "%s" "$(t lang.prompt)"
+  read -r lang_ans </dev/tty || lang_ans=""
+  case "$lang_ans" in
+    1) UI_LANG="zh-CN" ;;
+    2) UI_LANG="en" ;;
+    3) UI_LANG="ru" ;;
+    4) UI_LANG="ja" ;;
+    5) UI_LANG="ko" ;;
+    "") : ;;
+    *) UI_LANG="zh-CN" ;;
+  esac
+fi
+case "$UI_LANG" in
+  en|ru|ja|ko|zh-CN) ;;
+  *) UI_LANG="zh-CN" ;;
+esac
+UI_JSON=''
+if [ "$UI_LANG" != "zh-CN" ]; then
+  UI_JSON=',
+  "ui": { "locale": "'"$UI_LANG"'" }'
+fi
+ok "界面语言 / UI language: $UI_LANG"
+
+configure_proxy  # 语言定稿后再问代理：提示语跟随所选语言
+preflight(){
+  info "── 装机预检 ──"
+  # 预检在 set -e + pipefail 下运行：每一条探测都必须容错（|| true），
+  # 否则 macOS df 不认 -PBG 这类平台差异会让脚本静默死亡（CI 实测）。
+  # 1) 系统与架构
+  local os_pretty=""
+  if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    os_pretty="$(. /etc/os-release 2>/dev/null; printf %s "${PRETTY_NAME:-}")" || true
+  fi
+  [ -n "$os_pretty" ] || os_pretty="$(uname -s) $(uname -r)"
+  info "系统: ${os_pretty} · 架构: $(uname -m)"
+  # 2) 内存与磁盘（阈值只是提醒；低于 1G 内存提示 swap）
+  local mem_mb disk_free_gb
+  if [ -r /proc/meminfo ]; then
+    mem_mb="$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo)" || true
+    if [ -n "$mem_mb" ] && [ "$mem_mb" -lt 1500 ] 2>/dev/null; then
+      warn "内存 ${mem_mb}MB 偏小：建议 ≥2G（含 swap 也可运行，但 LLM 任务并发建议 4G+）"
+    else
+      info "内存: ${mem_mb:-?}MB"
+    fi
+  fi
+  local df_path="."
+  [ -w /var/tmp ] && df_path=/var/tmp || true
+  if command -v df >/dev/null 2>&1; then
+    # 可移植口径：df -k -P（GNU/BSD 都支持）以 1K 块取 Available，换算 GB。
+    disk_free_gb="$( { df -k -P "$df_path" 2>/dev/null || true; } | awk 'NR==2{printf "%.0f", $4/1048576}')"
+    if [ -n "$disk_free_gb" ] && [ "$disk_free_gb" -lt 8 ] 2>/dev/null; then
+      warn "磁盘剩余 ${disk_free_gb}G 偏小：平台本体约 400MB；渗透工具链 + 文档渲染（LibreOffice）+ 任务数据建议 ≥10G"
+    else
+      info "磁盘（${df_path}）: 剩余 ${disk_free_gb:-?}G"
+    fi
+  fi
+  # 3) 二进制模式硬前置：systemd（macOS 走 launchd 分支，不在本检查）
+  if [ "$IS_MAC" != "1" ]; then
+    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+      info "systemd: 可用"
+    elif [ "$MODE" = "docker" ]; then
+      info "systemd: 不可用（Docker 模式不需要）"
+    elif [ "$MODE" = "binary" ]; then
+      die "未检测到 systemd（/run/systemd/system 不存在）：二进制部署以 systemd 管理服务。
+  容器/WSL 环境（无 systemd）请用 --mode=docker；确要在无 systemd 机器跑，见 docs/部署手册.md 手工章节。"
+    else
+      # MODE 尚未选择：不阻断，后续 choose_mode 选了 docker 则放过，选 binary
+      # 时 deploy_binary 自己还有一道 systemctl 检查兜底。
+      warn "systemd: 不可用——若接着选择二进制部署会在服务安装阶段失败；Docker 部署不受影响"
+    fi
+  fi
+  # 4) 网络可达性探测（GitHub API + GitHub 主页；6 秒超时，只报告不阻断）
+  local gh_api_ok=0 gh_web_ok=0
+  local P=()
+  [ -n "$INSTALL_PROXY" ] && P=$(proxy_curl_args "$INSTALL_PROXY") && P=($P)
+  if "${CURL[@]:-curl}" -o /dev/null -m 6 -fsI https://api.github.com >/dev/null 2>&1; then gh_api_ok=1; fi
+  if "${CURL[@]:-curl}" -o /dev/null -m 6 -fsI https://github.com >/dev/null 2>&1; then gh_web_ok=1; fi
+  if [ "$gh_api_ok" = "1" ] && [ "$gh_web_ok" = "1" ]; then
+    info "GitHub 直连: 可达"
+  elif [ "$gh_api_ok" = "1" ] || [ "$gh_web_ok" = "1" ]; then
+    warn "GitHub 部分可达（API=$gh_api_ok 主页=$gh_web_ok）：弱网环境下下载会走镜像候选与断点续传兜底"
+  else
+    warn "GitHub 直连不可达：下载将走内置镜像候选 + 断点续传；apt/pip 源建议用国内镜像（交互处会问）"
+    warn "若机器本身有代理，现在 Ctrl+C 退出并用 --install-proxy=<代理> 重跑是最稳的选择"
+  fi
+  # 5) 端口占用预检（二进制模式且未显式跳过）
+  # LISTEN_PORT 由 choose_mode/normalize_listen 在预检之后赋值——预检阶段
+  # 尚未确定（set -u 下未绑定引用会终止脚本，Kali 实测）。端口占用检查挪到
+  # normalize_listen 之后单独跑，这里跳过。
+  :
+  ok "预检完成"
+}
+
+# ── 工具链安装分组交互（宝塔式：让用户知道装什么、要多久）────────
+# 默认全装（与历史行为一致）；弱网/想先跑起来的用户可选精简，
+# 精简项随时可在 Web「系统 → 宿主环境」逐项/批量补装。
+choose_tool_groups(){
+  [ "$MODE" = "docker" ] && return 0
+  [ "$ASSUME_YES" = "1" ] && return 0
+  [ "$CAN_PROMPT" = "0" ] && return 0
+  [ "$TOOLS_CHOSEN" = "1" ] && return 0
+  [ "$WITH_TOOLS" = "1" ] && return 0   # --with-tools = 已选定全量，不再问
+  printf '\n'
+  t tools.title
+  t tools.opt1
+  t tools.opt1d
+  t tools.opt2
+  t tools.opt2d
+  t tools.opt3
+  t tools.opt3d
+  local ans=""
+  read -r ans </dev/tty || ans=""
+  case "$ans" in
+    2) TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=0; TOOLS_GITHUB=0; TOOLS_CATALOG=0; WITH_TOOLS=1;;
+    3) TOOLS_BASE=0; TOOLS_PENTEST=0; TOOLS_DOCS=0; TOOLS_GITHUB=0; TOOLS_CATALOG=0; WITH_TOOLS=0;;
+    *) TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=1; TOOLS_GITHUB=1; TOOLS_CATALOG=1; WITH_TOOLS=1;;
+  esac
+  TOOLS_CHOSEN=1
+}
+
+# ── apt 源故障切换（失败超阈值时提议切换国内镜像并重试一次）────
+# 逻辑：关键基础包组逐包失败 >2 个时视为「源不可用/极慢」，交互提议切换
+# 清华镜像（备份原 sources.list；非交互场景只打印手工命令）。
+APT_MIRROR_TRIED=0
+apt_mirror_failover_offer(){
+  [ "$APT_MIRROR_TRIED" = "1" ] && return 1
+  [ "$IS_MAC" = "1" ] && return 1
+  command -v apt-get >/dev/null 2>&1 || return 1
+  APT_MIRROR_TRIED=1
+  warn "apt 关键包连续失败，疑似系统源不可用/极慢（国内环境常见）"
+  local switched=0
+  if [ "$ASSUME_YES" != "1" ] && [ "$CAN_PROMPT" = "1" ]; then
+    printf '%s' "$(t apt.switch)"
+    local ans=""
+    read -r ans </dev/tty || ans=""
+    case "$ans" in y|Y|yes) switched=1;; esac
+  fi
+  [ "$switched" = "1" ] || {
+    warn "手工切换命令（供参考）："
+    warn "  sudo cp -r /etc/apt/sources.list.d /tmp/apt-backup-d 2>/dev/null; sudo cp /etc/apt/sources.list /etc/apt/sources.list.pojun-backup"
+    warn "  sudo sed -i -E 's#https?://(archive|security|cn)\.ubuntu\.com#https://mirrors.tuna.tsinghua.edu.cn#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null"
+    warn "  sudo apt-get update && 重跑本安装脚本"
+    return 1
+  }
+  local ts="https://mirrors.tuna.tsinghua.edu.cn/ubuntu/"
+  if [ -f /etc/apt/sources.list ]; then
+    cp /etc/apt/sources.list /etc/apt/sources.list.pojun-backup 2>/dev/null || true
+    sed -i -E 's#https?://(archive|security|cn)\.ubuntu\.com#'"$ts"'#g' /etc/apt/sources.list 2>/dev/null || true
+  fi
+  for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] || continue
+    cp "$f" "$f.pojun-backup" 2>/dev/null || true
+    sed -i -E 's#https?://(archive|security|cn)\.ubuntu\.com#'"$ts"'#g' "$f" 2>/dev/null || true
+  done
+  local PP=()
+  [ -n "$INSTALL_PROXY" ] && PP=(-o "Acquire::http::Proxy=$INSTALL_PROXY" -o "Acquire::https::Proxy=$INSTALL_PROXY")
+  apt-get "${PP[@]}" update -qq 2>/dev/null || true
+  ok "apt 源已切换清华镜像（原源备份为 *.pojun-backup）"
+  return 0
+}
+
+# ── curl 的代理参数：按协议分发 ───────────────────
+#
+# curl 不接受 socks5:// 这种 URL 形式的 -x（会报 "unsupported protocol
+# scheme"），它要的是 --socks5-hostname host:port。照 URL 形式硬塞进去的
+# 表现是「填了 socks 代理但所有下载都失败」，而报错完全指不到真因。
+#
+# --socks5-hostname vs --socks5：前者把域名也交给代理解析（= socks5h），
+# 后者在本地解析 DNS。国内环境里本地 DNS 常常解析不了境外域名，所以用前者。
+# --retry-all-errors：不加它，curl 的 --retry **只重试瞬时错误**（超时/429/5xx），
+# SSL 中断（SSL_read: unexpected eof）这类传输错误直接失败——实测 2026-10-22
+# 在一台真实服务器上经代理下载 17MB 发行包时，连接被切断后 curl 立刻放弃，
+# 重试参数形同虚设。
+#
+# --retry-delay：重试之间退避，避免连着打同一个不稳的出口。
+CURL=(curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --retry-max-time 1800)
+if [ -n "$INSTALL_PROXY" ]; then
+  while IFS= read -r _parg; do
+    [ -n "$_parg" ] && CURL+=("$_parg")
+  done < <(proxy_curl_args "$INSTALL_PROXY")
+  info "安装期使用代理: $INSTALL_PROXY"
+
+  # 代理必须验证过才能往下走：装机流程后面全靠它拉 GitHub 资产，
+  # 代理不通时每一处下载都会失败并刷一堆看不懂的报错。
+  printf '验证代理 ... '
+  if verify_proxy "$INSTALL_PROXY"; then
+    ok "代理可用"
+  else
+    printf '\n'
+    warn "代理验证失败（GitHub API 不可达）"
+    if [ "$ASSUME_YES" = "1" ] || [ "$CAN_PROMPT" = "0" ]; then
+      die "代理不可用，中止安装（用 --install-proxy= 修正，或不传该参数走直连）"
+    fi
+    printf '%s' "$(t proxy.retry)"
+    local _ans=""; read -r _ans </dev/tty || _ans=""
+    case "$_ans" in
+      y|Y|yes|YES) : ;;
+      *) die "已中止" ;;
+    esac
+  fi
+fi
+
+# 统一代理环境：git / npm / go / pip 这类工具只认 HTTP_PROXY/HTTPS_PROXY/
+# ALL_PROXY，不认 curl 的 -x。导出后它们自动走同一个代理。
+# socks5 用 ALL_PROXY（curl 那条路已单独处理，ALL_PROXY 给 git/npm 用）。
+if [ -n "$INSTALL_PROXY" ]; then
+  case "$INSTALL_PROXY" in
+    socks5://*|socks5h://*)
+      export ALL_PROXY="$INSTALL_PROXY"
+      export all_proxy="$INSTALL_PROXY"
+      ;;
+    *)
+      export HTTP_PROXY="$INSTALL_PROXY"  HTTPS_PROXY="$INSTALL_PROXY"
+      export http_proxy="$INSTALL_PROXY"  https_proxy="$INSTALL_PROXY"
+      ;;
+  esac
+  export NO_PROXY="localhost,127.0.0.1,::1"
+  export no_proxy="$NO_PROXY"
+fi
+
+# systemd 单元里的代理环境行。hostd 是独立进程，不共享主服务环境，
+# 所以主服务与 hostd 两个单元都要带这一行。
+INSTALL_PROXY_ENV=""
+if [ -n "$INSTALL_PROXY" ]; then
+  case "$INSTALL_PROXY" in
+    socks5://*|socks5h://*)
+      INSTALL_PROXY_ENV="Environment=ALL_PROXY=${INSTALL_PROXY}"
+      ;;
+    *)
+      INSTALL_PROXY_ENV="Environment=HTTP_PROXY=${INSTALL_PROXY}
+Environment=HTTPS_PROXY=${INSTALL_PROXY}"
+      ;;
+  esac
+fi
+
+# ── 监听地址归一 ─────────────────────────────────
+# 三层地址模型必须分开：
+#   1. 进程绑定（唯一真值）：systemd ExecStart / launchd plist 的 -addr；
+#   2. 容器内绑定：镜像 CMD 固定 :8787（0.0.0.0），改回环会让 published port 不可达；
+#   3. 宿主发布：compose 的 ports 左侧，只在这里决定暴露面。
+# 本函数只归一化用户输入，输出 LISTEN_ADDR / LISTEN_PORT / PROBE_HOST / PUBLISH_HOST。
+# bash 3.2 兼容：不用 ${var,,}、不用关联数组。
+# >>> LISTEN_HELPERS（scripts/install_listen_test.sh 抽取本段做回归，勿删标记）
+is_ipv4(){
+  local ip="$1" o
+  case "$ip" in
+    *[!0-9.]*|.*|*.) return 1 ;;
+  esac
+  local IFS='.'
+  local parts=($ip)
+  [ "${#parts[@]}" -eq 4 ] || return 1
+  for o in "${parts[@]}"; do
+    [ -n "$o" ] || return 1
+    [ "$o" -le 255 ] 2>/dev/null || return 1
+  done
+  return 0
+}
+
+# -addr 的 host 段是否仅本机。支持 "127.0.0.1:8787"、"[::1]:8787"、
+# "localhost:8787"；":8787"（空 host = 所有接口）与具体网卡 IP 都算非回环。
+addr_is_loopback(){
+  local a="$1" h
+  case "$a" in
+    \[*\]:*) h="${a#\[}"; h="${h%%]*}" ;;
+    :*)      return 1 ;;   # 空 host 即所有接口
+    *:*)     h="${a%:*}" ;;
+    *)       return 1 ;;   # 没有地址，只有端口 → 所有接口
+  esac
+  case "$h" in
+    127.*|localhost|::1) return 0 ;;
+  esac
+  return 1
+}
+
+# 从 systemd unit 提取 -addr 的值（兼容 "-addr :8787" 与 "-addr=:8787"）。
+unit_addr_value(){
+  sed -nE 's/.*-addr(=|[[:space:]])+([^[:space:]]+).*/\2/p' "$1" 2>/dev/null | head -n1
+}
+
+# 从 launchd plist 的 ProgramArguments 里取 -addr 之后的那一项。
+plist_addr_value(){
+  awk '/<string>-addr<\/string>/{getline; sub(/^.*<string>/,""); sub(/<\/string>.*$/,""); gsub(/^[ \t]+|[ \t]+$/,""); print; exit}' "$1" 2>/dev/null
+}
+
+# compose 端口映射的宿主地址是否对外开放（识别旧版生成的暴露映射）。
+# 输入形如 "8787:8787" / "0.0.0.0:8787:8787" / "[::1]:8787:8787"。
+compose_host_exposed(){
+  local m="$1" h
+  case "$m" in
+    \[*\]:*:8787) h="${m#\[}"; h="${h%%]*}" ;;
+    *:*:8787)     h="${m%%:*}" ;;
+    *:8787)       return 0 ;;   # 无 host 前缀 = 所有接口
+    *)            return 0 ;;
+  esac
+  case "$h" in
+    127.*|localhost|::1) return 1 ;;
+  esac
+  return 0
+}
+
+# 生成 compose 的宿主端口映射（deploy_docker 与回归测试共用）。
+compose_portmap(){
+  local port="$1" publish="$2"
+  if [ -n "$publish" ]; then
+    printf '%s:%s:8787' "$publish" "$port"
+  else
+    printf '%s:8787' "$port"
+  fi
+}
+
+normalize_listen(){
+  local raw="$LISTEN_ADDR"
+  if [ -z "$raw" ]; then
+    # 显式传了 --listen= 但值为空 → 报错；未设置则用默认
+    [ "$LISTEN_EXPLICIT" = "1" ] && die "监听地址不能为空"
+    raw="127.0.0.1:8787"
+  fi
+
+  local host port bracket_v6=0
+  case "$raw" in
+    \[*\]:*)
+      bracket_v6=1
+      local rest="${raw#\[}"
+      host="${rest%%]*}"
+      port="${rest#*]}"
+      port="${port#:}"
+      ;;
+    *:*)
+      host="${raw%:*}"
+      port="${raw##*:}"
+      case "$host" in
+        *:*) die "--listen 的 IPv6 地址必须写成 [地址]:端口，如 [::1]:8787" ;;
+      esac
+      ;;
+    *)
+      host="127.0.0.1"
+      port="$raw"
+      ;;
+  esac
+
+  case "$port" in
+    ''|*[!0-9]*) die "监听端口不合法: '$port'（应为 1-65535）" ;;
+  esac
+  [ "${#port}" -le 5 ] || die "监听端口越界: $port（应为 1-65535）"
+  local pnum=$((10#$port))
+  if [ "$pnum" -lt 1 ] || [ "$pnum" -gt 65535 ]; then
+    die "监听端口越界: $port（应为 1-65535）"
+  fi
+  port="$pnum"
+
+  case "$host" in
+    *%*) die "监听地址不支持 IPv6 zone（'%'）: $host" ;;
+  esac
+  if [ "$bracket_v6" = "1" ] && [ -z "$host" ]; then
+    die "非法的 IPv6 地址: []"
+  fi
+
+  if [ "$host" = "localhost" ]; then
+    host="127.0.0.1"
+  elif [ -n "$host" ] && [ "$bracket_v6" = "1" ]; then
+    case "$host" in
+      *[!0-9a-fA-F:.]*) die "非法的 IPv6 地址: $host" ;;
+    esac
+    case "$host" in
+      *:*) : ;;
+      *) die "非法的 IPv6 地址: $host" ;;
+    esac
+  elif [ -n "$host" ] && ! is_ipv4 "$host"; then
+    # 主机名会让「绑定」与「探测」的解析结果不一致，直接拒绝。
+    # 纯数字点号（如 1.2.3.400）是地址非法，而不是「不支持的主机名」。
+    case "$host" in
+      *[!0-9.]*) die "不支持的主机名: $host（仅接受 IP、localhost 或空 host）" ;;
+      *)         die "非法的 IPv4 地址: $host（每段应为 0-255）" ;;
+    esac
+  fi
+
+  if [ -z "$host" ]; then
+    LISTEN_ADDR=":${port}"
+    PROBE_HOST="127.0.0.1"
+    PUBLISH_HOST=""
+  elif [ "$host" = "0.0.0.0" ]; then
+    LISTEN_ADDR="0.0.0.0:${port}"
+    PROBE_HOST="127.0.0.1"
+    PUBLISH_HOST="0.0.0.0"
+  elif [ "$bracket_v6" = "1" ]; then
+    LISTEN_ADDR="[${host}]:${port}"
+    case "$host" in
+      ::|::1) PROBE_HOST="[::1]" ;;
+      *)      PROBE_HOST="[${host}]" ;;
+    esac
+    PUBLISH_HOST="[${host}]"
+  else
+    LISTEN_ADDR="${host}:${port}"
+    PROBE_HOST="${host}"
+    PUBLISH_HOST="${host}"
+  fi
+  LISTEN_PORT="$port"
+
+  if [ "$MODE" = "docker" ] && [ "$bracket_v6" = "1" ]; then
+    die "Docker 发布不支持 IPv6 宿主地址（$LISTEN_ADDR）；请改用 IPv4 或空 host"
+  fi
+
+  if [ "$LISTEN_EXPLICIT" = "1" ]; then
+    case "$host" in
+      ''|0.0.0.0|::) warn "绑定所有接口（$LISTEN_ADDR）；仅本机请用 127.0.0.1:${port}" ;;
+    esac
+  fi
+  if [ "$IS_MAC" = "1" ] && [ "$port" -lt 1024 ]; then
+    warn "端口 ${port} < 1024：launchd 用户级代理无法绑定低位端口（需 root 或改用高位端口）"
+  fi
+}
+# <<< LISTEN_HELPERS
+
+# ── 资源护栏参数归一（systemd） ───────────────────
+# 程序自己会按 cgroup/物理容量推导计划；这里再给 systemd 单元加一道系统级
+# 兜底。参数只接受明确的白名单格式，非法值直接报错而不是把坏值写进 unit
+# （systemd 对坏值常常只是静默忽略，事后很难发现护栏没生效）。
+#
+#   POJUN_RESOURCE_LIMITS=0     完全关闭（不加任何资源指令）
+#   POJUN_MEM_HIGH=16G          内存软限（支持 K/M/G/T，大小写与 B 后缀都接受）
+#   POJUN_MEM_MAX=24G           内存硬限（到顶 OOM 只杀本服务）
+#   POJUN_CPU_QUOTA=6           6 核 → 600%；也可直接写 600%
+#   POJUN_TASKS_MAX=4096        进程/线程上限；0/off/infinity = 不限制
+# >>> RESOURCE_HELPERS
+# normalize_mem_limit: 归一为 systemd 接受的大小（如 16G）；空=未设置；1=非法。
+normalize_mem_limit(){
+  local v num suffix
+  v=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+  [ -z "$v" ] && { printf ''; return 0; }
+  case "$v" in *%*) return 1 ;; esac
+  case "$v" in *B) v="${v%B}" ;; esac
+  num="${v%%[KMGTP]*}"
+  suffix="${v#"$num"}"
+  case "$num" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$num" -gt 0 ] 2>/dev/null || return 1
+  case "$suffix" in ''|K|M|G|T) printf '%s%s' "$num" "$suffix" ;; *) return 1 ;; esac
+}
+
+# normalize_cpu_quota: 归一为 CPUQuota 百分比。带 % 原样；不带 % 时 <=256 视为
+# 核数（6 → 600%），>256 视为已经是百分比（600 → 600%）——兼容两种常见写法。
+normalize_cpu_quota(){
+  local v n
+  v=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+  [ -z "$v" ] && { printf ''; return 0; }
+  case "$v" in
+    *%)
+      n="${v%\%}"
+      case "$n" in ''|*[!0-9]*) return 1 ;; esac
+      [ "$n" -gt 0 ] 2>/dev/null || return 1
+      printf '%s%%' "$n"
+      ;;
+    *)
+      case "$v" in ''|*[!0-9]*) return 1 ;; esac
+      [ "$v" -gt 0 ] 2>/dev/null || return 1
+      if [ "$v" -le 256 ]; then
+        printf '%s%%' "$((v * 100))"
+      else
+        printf '%s%%' "$v"
+      fi
+      ;;
+  esac
+}
+
+# normalize_tasks_max: 正整数；0/off/no/false/infinity/unlimited = 不写该指令。
+normalize_tasks_max(){
+  local v
+  v=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+  [ -z "$v" ] && { printf ''; return 0; }
+  case "$v" in
+    0|OFF|NO|FALSE|INFINITY|UNLIMITED) printf ''; return 0 ;;
+  esac
+  case "$v" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s' "$v"
+}
+
+# build_resource_limits MEM_TOTAL_MB CPU_CORES
+# 输出可直接插进 [Service] 的指令块；参数/环境变量非法时返回 1（调用方 die）。
+build_resource_limits(){
+  local mem_total_mb="${1:-}" cpu_cores="${2:-}"
+  local enabled
+  enabled=$(printf '%s' "${POJUN_RESOURCE_LIMITS:-1}" | tr '[:lower:]' '[:upper:]')
+  case "$enabled" in
+    0|OFF|NO|FALSE) printf ''; return 0 ;;
+  esac
+
+  local mem_high mem_max cpu_quota tasks_max
+  if ! mem_high=$(normalize_mem_limit "${POJUN_MEM_HIGH:-}"); then
+    printf 'POJUN_MEM_HIGH 格式非法（示例 16G / 16384M）\n' >&2
+    return 1
+  fi
+  if ! mem_max=$(normalize_mem_limit "${POJUN_MEM_MAX:-}"); then
+    printf 'POJUN_MEM_MAX 格式非法（示例 24G / 24576M）\n' >&2
+    return 1
+  fi
+  if ! cpu_quota=$(normalize_cpu_quota "${POJUN_CPU_QUOTA:-}"); then
+    printf 'POJUN_CPU_QUOTA 格式非法（示例 6 或 600%%）\n' >&2
+    return 1
+  fi
+  if ! tasks_max=$(normalize_tasks_max "${POJUN_TASKS_MAX:-4096}"); then
+    printf 'POJUN_TASKS_MAX 格式非法（正整数，0/off=不限制）\n' >&2
+    return 1
+  fi
+
+  if [ -z "$mem_high" ] && [ -n "$mem_total_mb" ] && [ "$mem_total_mb" -ge 1024 ] 2>/dev/null; then
+    mem_high="$((mem_total_mb * 65 / 100))M"
+  fi
+  if [ -z "$mem_max" ] && [ -n "$mem_total_mb" ] && [ "$mem_total_mb" -ge 1024 ] 2>/dev/null; then
+    mem_max="$((mem_total_mb * 80 / 100))M"
+  fi
+  if [ -z "$cpu_quota" ] && [ -n "$cpu_cores" ] && [ "$cpu_cores" -ge 1 ] 2>/dev/null; then
+    cpu_quota="$((cpu_cores * 80))%"
+  fi
+
+  printf 'MemoryAccounting=yes\nCPUAccounting=yes\nIOAccounting=yes\nIOWeight=100\n'
+  [ -n "$tasks_max" ] && printf 'TasksMax=%s\n' "$tasks_max"
+  [ -n "$mem_high" ] && printf 'MemoryHigh=%s\n' "$mem_high"
+  [ -n "$mem_max" ] && printf 'MemoryMax=%s\n' "$mem_max"
+  [ -n "$cpu_quota" ] && printf 'CPUQuota=%s\n' "$cpu_quota"
+  return 0
+}
+# <<< RESOURCE_HELPERS
+
+# 升级安全：旧版的 unit/plist/compose 都默认监听所有接口，而下面三处写文件
+# 都是无条件重写并重启。覆盖前检测旧值并明确告知「会收回 loopback」。
+# 不做自动继承——保留旧暴露面必须显式 --listen=0.0.0.0:PORT。
+warn_legacy_exposure(){
+  [ "$LISTEN_EXPLICIT" = "1" ] && return 0
+  local legacy=0
+  case "$MODE" in
+    binary)
+      if [ "$IS_MAC" = "1" ]; then
+        local plist="$HOME/Library/LaunchAgents/com.pojun.plist"
+        [ -f "$plist" ] || return 0
+        # 旧 plist 不传 -addr，start.sh 于是吃到旧二进制默认的 :8787。
+        # 有 -addr 时也要判断地址本身，不能只看到关键字就算「已收敛」。
+        local paddr
+        paddr="$(plist_addr_value "$plist")"
+        if [ -z "$paddr" ]; then
+          legacy=1; LEGACY_LISTEN_ADDR=":8787"  # 旧 plist 无 -addr = 默认 :8787
+        elif ! addr_is_loopback "$paddr"; then
+          legacy=1; LEGACY_LISTEN_ADDR="$paddr"
+        fi
+      else
+        local unit="/etc/systemd/system/${SERVICE}.service"
+        [ -f "$unit" ] || return 0
+        # 不能只认默认端口 8787：旧安装用 --listen=:9000 / <网卡IP>:8787 时同样
+        # 是跨机可达，漏检会让升级后静默失联。
+        local uaddr
+        uaddr="$(unit_addr_value "$unit")"
+        if [ -z "$uaddr" ]; then
+          legacy=1; LEGACY_LISTEN_ADDR=":8787"  # 旧 unit 无 -addr = 默认 :8787
+        elif ! addr_is_loopback "$uaddr"; then
+          legacy=1; LEGACY_LISTEN_ADDR="$uaddr"
+        fi
+      fi
+      ;;
+    docker)
+      local compose="$INSTALL_DIR/docker-compose.yml"
+      [ -f "$compose" ] || return 0
+      # 不只认裸 "8787:8787"：安装器会生成 "0.0.0.0:8787:8787" /
+      # "<网卡IP>:8787:8787" / "<端口>:8787"，这些同样是跨机可达。
+      local m
+      for m in $(grep -oE '"[^"]*:8787"' "$compose" | tr -d '"'); do
+        case "$m" in *'${'*) continue ;; esac
+        if compose_host_exposed "$m"; then legacy=1; break; fi
+      done
+      ;;
+  esac
+  [ "$legacy" = "1" ] || return 0
+  # 升级不改访问路径（#130 实测教训：操作者从局域网访问 Kali 控制台，升级后
+  # 静默收回 loopback = 控制台失联）。既有非 loopback 监听在未显式指定
+  # --listen 时**原样保留**；全新安装仍默认 127.0.0.1（安全收口不变）。
+  if [ "${LISTEN_EXPLICIT:-0}" != "1" ] && [ -n "${LEGACY_LISTEN_ADDR:-}" ]; then
+    LISTEN_ADDR="$LEGACY_LISTEN_ADDR"
+    normalize_listen  # 重新推导 PROBE_HOST/PUBLISH_HOST/规范形式
+    warn "保留既有监听地址 ${LISTEN_ADDR}（升级不改变访问路径）。"
+    warn "如需收紧到仅本机：重跑时加 --listen=127.0.0.1:${LISTEN_PORT}，或改用反向代理（推荐）。"
+    return 0
+  fi
+  warn "检测到既有安装监听所有接口（旧 unit/plist/compose）。"
+  warn "本次会重写配置并重启服务，控制台将收回 127.0.0.1:${LISTEN_PORT}（仅本机）。"
+  warn "如需保留局域网/公网直连：重跑时加 --listen=0.0.0.0:${LISTEN_PORT}，或改用反向代理（推荐）。"
+}
+
+# ── 选择部署形态 ─────────────────────────────────
+choose_mode(){
+  if [ -n "$MODE" ]; then
+    case "$MODE" in binary|docker) return ;; *) die "--mode 只能是 binary 或 docker"; esac
+  fi
+  if [ "$ASSUME_YES" = "1" ] || [ "$CAN_PROMPT" = "0" ]; then
+    MODE="binary"
+    info "$(t noninteractive)"
+    return
+  fi
+  t mode.title
+  t mode.opt1
+  t mode.opt2
+  printf '%s' "$(t mode.prompt)"
+  local pick=""
+  read -r -t 60 pick </dev/tty || true
+  case "${pick:-1}" in
+    2|docker|D) MODE="docker" ;;
+    *)          MODE="binary" ;;
+  esac
+  printf '\n'
+}
+
+preflight
+
+choose_mode
+normalize_listen
+
+# ── 端口占用预检（normalize_listen 之后：LISTEN_PORT 此刻才确定）─────────
+if command -v ss >/dev/null 2>&1 && [ -n "${LISTEN_PORT:-}" ]; then
+    if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${LISTEN_PORT}$"; then
+      warn "$(printf "$(t port.busy)" "${LISTEN_PORT}")"
+    fi
+fi
+ok "部署形态: $MODE  目标目录: $INSTALL_DIR  监听: $LISTEN_ADDR"
+
+# ── 解析版本 ─────────────────────────────────────
+resolve_version(){
+  # 注意：这里不能写成 `[ "$VERSION" = latest ] || return`——测试为假时 return 会带着
+  # 测试的退出码 1 返回，set -e 会当场终止脚本。显式指定 --version 的调用必踩。
+  if [ "$VERSION" != "latest" ]; then
+    return 0
+  fi
+  VERSION="$("${CURL[@]}" "https://api.github.com/repos/$REPO/releases/latest" \
+    | grep -oE '"tag_name": *"[^"]+"' | head -1 | cut -d'"' -f4)" || VERSION=""
+  [ -n "$VERSION" ] || die "无法获取最新版本号（检查网络或用 --install-proxy 指定代理）"
+}
+
+# ── 下载并校验 Release 包（两种形态都要：二进制用程序，Docker 用 skills）──
+# 固定临时目录（不再是 mktemp 随机目录）：断点续传要跨「重跑脚本」生效——
+# 17MB 包在弱网下经常一次装不完，重跑时从上次断点继续。启动时清理 7 天前的
+# 残留；装完在收尾处删除。
+TMP="/var/tmp/pojun-install-${PKG_ARCH}"
+mkdir -p "$TMP" 2>/dev/null || TMP="$(mktemp -d)"
+find /var/tmp -maxdepth 1 -name 'pojun-install-*' -mtime +7 -exec rm -rf {} \; 2>/dev/null || true
+
+# mirror_candidates 把 MIRROR（逗号/分号分隔）+ 内置候选整理成换行分隔清单。
+mirror_candidates(){
+  printf '%s' "$MIRROR" | tr ';,,' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d'
+  printf '%s\n' "https://gh-proxy.com" "https://ghproxy.net"
+}
+
+# fetch_asset 走「健康镜像优先 + 官方兜底」下载一个 Release 资产到 $TMP/<name>。
+# 只有 zip 走镜像；SHA256SUMS 恒走官方（供应链锚点）。
+fetch_asset(){
+  local name="$1"
+  local url="https://github.com/$REPO/releases/download/$VERSION/$name"
+  local candidates=""
+  local m
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    candidates="$candidates $m/$url"
+  done <<MIRRORS
+$(mirror_candidates)
+MIRRORS
+  candidates="$candidates $url" # 官方源兜底
+  local base try
+  for base in $candidates; do
+    if "${CURL[@]}" "$base" -C - -o "$TMP/$name" 2>/dev/null && [ -s "$TMP/$name" ]; then
+      [ "$base" = "$url" ] || info "镜像生效: ${base%%/https://github.com}"
+      return 0
+    fi
+    try="${base%%/https://github.com}"
+    info "下载源失败，换下一个: $try"
+  done
+  return 1
+}
+
+fetch_release(){
+  resolve_version
+  ok "目标版本: $VERSION"
+  local zip="pojun-${VERSION#v}-${PKG_ARCH}.zip"
+  info "下载 $zip"
+  # 用原名落盘：SHA256SUMS 里写的就是这个名字，改名保存会让 sha256sum -c 找不到文件。
+  #
+  # -C - 是断点续传：17MB 的包经不稳的出口传输时断线是常态，续传比重下省时间
+  # （实测一次安装因 SSL 中断白等了 40 分钟）。固定 TMP 让续传跨重跑生效。
+  #
+  # 下载失败必须在这里 die：原来不判就往下走，最后报「解压失败（需要 unzip）」
+  # ——把网络问题误导成包损坏，用户会去查错方向。
+  fetch_asset "$zip" \
+    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理、POJUN_MIRROR 指定镜像；已下载的部分保留在 $TMP，重跑本脚本从断点继续）"
+
+  # SHA256SUMS 是供应链校验的凭据：取不到就**没有校验**，此时继续装等于
+  # 接受未经校验的二进制。原来只 warn 然后跳过校验——那是硬伤。
+  # 恒走官方源：镜像只加速大文件，校验清单不接受镜像路径。
+  "${CURL[@]}" "https://github.com/$REPO/releases/download/$VERSION/SHA256SUMS" -o "$TMP/SHA256SUMS" \
+    || die "取不到 SHA256SUMS，无法校验 $zip（拒绝安装未经校验的二进制；可重试或用 --install-proxy 换出口）"
+  # tr -d '\r'：镜像/代理偶发把清单转成 CRLF（自建镜像实测踩过），会让 grep 的
+  # 行尾锚匹配不上而误报校验失败；官方源恒为 LF，此管道对两种情况都成立。
+  ( cd "$TMP" && grep " $zip\$" SHA256SUMS | tr -d '\r' | sha256sum -c - ) || die "SHA256 校验失败"
+  ok "SHA256 校验通过"
+
+  unzip -oq "$TMP/$zip" -d "$TMP/unpack" || die "解压失败（需要 unzip）"
+}
+
+# ══════════════════════════════════════════════════
+# 二进制部署
+# ══════════════════════════════════════════════════
+deploy_binary(){
+  if [ "$IS_MAC" = "1" ]; then deploy_binary_darwin; return; fi
+  command -v systemctl >/dev/null 2>&1 || die "未检测到 systemd"
+  command -v unzip   >/dev/null 2>&1 || { apt-get install -y unzip >/dev/null 2>&1 || dnf install -y unzip >/dev/null 2>&1 || die "需要 unzip"; }
+
+  fetch_release
+  local src="$TMP/unpack/pojun-${VERSION#v}-${PKG_ARCH}"
+  [ -d "$src" ] || die "发行包结构异常: 找不到 $src"
+
+  mkdir -p "$INSTALL_DIR"
+  # 程序/skills 覆盖；config.json / jwt.key / data 不在 zip 里，天然不被动
+  # 二进制不能直接 cp 覆盖正在运行的进程（Linux 报 ETXTBSY "Text file busy"），
+  # 先落到同目录临时名再 rename——rename 对运行中的可执行文件是合法的。
+  # 这一步之前漏了，导致「重跑 install.sh 即升级」在服务运行状态下必然失败。
+  for b in pojun pojun-hostd pojun-maint; do
+    [ -f "$src/$b" ] || continue
+    cp "$src/$b" "$INSTALL_DIR/.$b.new"
+    chmod +x "$INSTALL_DIR/.$b.new"
+    mv -f "$INSTALL_DIR/.$b.new" "$INSTALL_DIR/$b"
+  done
+  # 其余文件（skills / README / start.sh / config.example.json）直接覆盖
+  for f in "$src"/*; do
+    base="$(basename "$f")"
+    case "$base" in pojun|pojun-hostd|pojun-maint) continue ;; esac
+    cp -r "$f" "$INSTALL_DIR/"
+  done
+  chmod +x "$INSTALL_DIR/start.sh"
+  ok "程序就绪: $INSTALL_DIR/pojun"
+
+  # 运行用户
+  if ! id "$RUN_USER" >/dev/null 2>&1; then
+    useradd --system --home "$INSTALL_DIR" --shell /usr/sbin/nologin "$RUN_USER"
+    ok "已创建系统用户 $RUN_USER"
+  fi
+  chown -R "$RUN_USER:$RUN_USER" "$INSTALL_DIR"
+
+  # PostgreSQL + config.json（仅首次）
+  if [ ! -f "$INSTALL_DIR/config.json" ]; then
+    info "配置 PostgreSQL..."
+    if ! command -v psql >/dev/null 2>&1; then
+      # 这处 apt 必须走代理：apt 源在国内机器上常常要代理才拉得到，
+      # 而 postgres 是硬依赖，装不上整条流程就断了。
+      if command -v apt-get >/dev/null 2>&1; then
+        local PP=()
+        [ -n "$INSTALL_PROXY" ] && PP=(-o "Acquire::http::Proxy=$INSTALL_PROXY" -o "Acquire::https::Proxy=$INSTALL_PROXY")
+        apt-get "${PP[@]}" update -qq && apt-get "${PP[@]}" install -y postgresql
+      elif command -v dnf >/dev/null 2>&1; then
+        # dnf --setopt=proxy="" 会被当成"代理指向空地址"而不是"不设代理"，
+        # 所以只在确实有代理时才加这个参数。
+        local DP=()
+        [ -n "$INSTALL_PROXY" ] && DP=(--setopt=proxy="$INSTALL_PROXY")
+        dnf "${DP[@]}" install -y postgresql-server && postgresql-setup --initdb
+      else
+        die "未识别的包管理器，请手动安装 PostgreSQL"
+      fi
+      systemctl enable --now postgresql
+    fi
+    systemctl is-active --quiet postgresql || systemctl start postgresql
+    local DB_PASS
+    DB_PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+    # 角色已存在时**必须同步密码**，不能只跳过。
+    #
+    # 踩过的坑（2026-10-22 真实安装）：机器上残留了旧的 pojun 角色（重装 /
+    # 换端口 / 忘了删角色），脚本走「角色已存在 → 跳过创建」这条分支，
+    # 于是 config.json 里写的是**新生成**的密码，而库里的角色还是**旧密码**
+    # → 服务起来就反复 SASL 认证失败退出，而报错完全指不到真因。
+    #
+    # 同步密码是安全的：config.json 由本脚本独占写入（不覆盖已有安装），
+    # 密码以它为准。角色已存在但 config.json 也在时，install.sh 根本不会
+    # 走到这里（见上面的「仅首次」判断），所以不会误改既有安装的密码。
+    if sudo -u "$PG_SUPER" psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='pojun'" | grep -q 1; then
+      info "数据库角色 pojun 已存在，同步密码"
+      sudo -u "$PG_SUPER" psql -c "ALTER ROLE pojun LOGIN PASSWORD '$DB_PASS'" >/dev/null
+    else
+      sudo -u "$PG_SUPER" psql -c "CREATE ROLE pojun LOGIN PASSWORD '$DB_PASS'"
+    fi
+    sudo -u "$PG_SUPER" psql -tAc "SELECT 1 FROM pg_database WHERE datname='pojun'" | grep -q 1 \
+      || sudo -u "$PG_SUPER" createdb -O pojun pojun
+    cat > "$INSTALL_DIR/config.json" <<JSON
+{
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "user": "pojun",
+    "password": "$DB_PASS",
+    "dbname": "pojun",
+    "sslmode": "disable"
+  }$UI_JSON
+}
+JSON
+    chown "$RUN_USER:$RUN_USER" "$INSTALL_DIR/config.json"
+    chmod 600 "$INSTALL_DIR/config.json"
+    ok "数据库 pojun 就绪（密码已写入 config.json，权限 600）"
+  else
+    ok "沿用既有 config.json（升级不覆盖）"
+  fi
+
+  # systemd 单元（加固版：够安全，但不再打断渗透工具）
+  #
+  # ProtectSystem=strict 必须配 ReadWritePaths，否则整个文件系统只读、服务写不了自己的
+  # data 目录：流量索引(SQLite)、任务产物、证据、transcripts 会全部静默失败（日志刷
+  # "attempt to write a readonly database"），页面「一键更新」也换不动二进制。
+  #
+  # 下面这组指令是逐条实测出来的，改动前请先读注释——这里踩过的坑都是"配上了但工具跑不了"：
+  #   - MemoryDenyWriteExecute=true 会让 nuclei 启动即 panic（Go 的 sonic 加载器要做
+  #     mprotect(PROT_EXEC)）。硬化收益远小于"扫描器不能用"，故不设。
+  #   - 缺 CAP_NET_RAW 时 masscan 报 "PF_PACKET sockets not supported"、nmap -sS 报
+  #     "requires root privileges"，agent 只能退回 -sT connect 扫描；RestrictAddressFamilies
+  #     里也必须放行 AF_PACKET，否则连 raw socket 都建不出来。
+  #   - 指令名是 SystemCallErrorNumber。写成不存在的 SystemCallErrorAction 时 systemd
+  #     只会静默忽略（日志一行 "Unknown key ... ignoring"），超纲系统调用走默认动作
+  #     SIGSYS 直接杀进程，而不是这里要的"干净拒绝"。
+  #   - Environment=HOME 指到安装目录：ProtectHome + 家目录不可写会让 nuclei 的模板/缓存
+  #     目录(~/nuclei-templates 等)写不进去。
+  # 注：--dir 若指向 /home 或 /root 底下，ProtectHome=true 会把它整个藏起来，需自行去掉该项。
+  #
+  # 资源护栏（系统级兜底；程序内还有设置页可开关的自动计划）：按物理内存 65%/80%、
+  # CPU 80% 写 MemoryHigh/MemoryMax/CPUQuota/TasksMax，给同机 PG/扫描器留余量。
+  # 环境变量可覆盖或整体关闭，非法值直接 die（systemd 会静默忽略坏值，事后很难发现）。
+  RES_MEM_TOTAL_MB=$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || true)
+  RES_CPU_CORES=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+  if ! RESOURCE_LIMITS=$(build_resource_limits "$RES_MEM_TOTAL_MB" "$RES_CPU_CORES"); then
+    die "资源护栏参数非法：请检查 POJUN_MEM_HIGH / POJUN_MEM_MAX / POJUN_CPU_QUOTA / POJUN_TASKS_MAX"
+  fi
+  # 覆盖前先看旧 unit 是不是全接口：重写+重启会收回 loopback，必须让用户看见
+  warn_legacy_exposure
+  cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
+[Unit]
+Description=POJUN - AI Autonomous Penetration Testing System
+Documentation=https://github.com/${REPO}
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+# 反复失败要能被 systemd 判为 failed，而不是无限重启。
+#
+# start.sh 自己也有崩溃次数上限（连续 5 次异常退出就放弃自拉起并非 0 退出），
+# 但那只是第一道防线：systemd 的 Restart=always 会立刻再拉起 start.sh，
+# 于是又变成「status 显示 active (running)、实际全挂」的状态（start.sh 活着，
+# pojun 本体在崩）。这里的 StartLimit 是第二道：达到上限后单元真正进入
+# failed，运维一眼能看出服务是坏的，而不是被「running」骗过去。
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=${RUN_USER}
+WorkingDirectory=${INSTALL_DIR}
+Environment=HOME=${INSTALL_DIR}
+ExecStart=${INSTALL_DIR}/start.sh -addr ${LISTEN_ADDR} -proxy ${PROXY_ADDR}
+# 装机代理：宿主环境页的「一键安装」和后台情报同步用。hostd 是独立进程，
+# 不共享主服务环境，所以它自己的单元也要带（见下方 hostd 单元）。
+${INSTALL_PROXY_ENV}
+Restart=always
+RestartSec=5
+# 资源护栏（见上方变量；MemoryHigh 触发回收，MemoryMax 到顶 OOM 杀的是本服务而不是整机）
+${RESOURCE_LIMITS}
+# 安全加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=${INSTALL_DIR}
+ProtectHome=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+# AF_PACKET/AF_NETLINK：masscan 与 nmap 的原始套接字要它们
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_PACKET AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# 不是 root，但给足原始套接字能力：masscan / ping / AF_PACKET 直接用；nmap 按 euid 判断，
+# 特权扫描需 --privileged（提示词里已写明）。CAP_NET_BIND_SERVICE 供 --listen 用低位端口。
+# 注：加了能力就不该再加 NoNewPrivileges 之外的提权面；这三项是渗透扫描的最小集。
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable "$SERVICE" 2>/dev/null || true
+  # 升级场景下服务可能已经在跑：enable --now 不会重启它，必须显式 restart
+  # 才会用上新换的二进制。
+  systemctl restart "$SERVICE"
+  ok "systemd 服务已启动（${SERVICE}）"
+
+  # 内置 MCP 服务器随包落地（FOFA 资产测绘），并把 uv 备好，预设开箱即用。
+  if [ -d "$INSTALL_DIR/mcp-servers/fofa" ]; then
+    ok "内置 MCP 服务器已安装（$INSTALL_DIR/mcp-servers/fofa）"
+  fi
+  ensure_uv
+
+  if [ "$WITH_INSTALLER" = "1" ]; then install_hostd; fi
+}
+
+# ── 把代理写进运行期设置 ─────────────────────────
+# 装机时代理只作用于脚本自身；Web「系统 → 宿主环境」页的「一键安装」和
+# 后台的情报同步走的是数据库里的 install_proxy 设置。两者不联动的话，
+# 用户装完机器后还得再手填一遍代理——正是用户说的「所有该走代理的就走代理」。
+#
+# 走数据库而不是 HTTP API：设置接口要 JWT，而管理员密码是用户首次访问
+# 时自己设的，install.sh 拿不到。settings 表结构简单（key/value），
+# 直接 UPSERT 最省事。
+# ══════════════════════════════════════════════════
+# 二进制部署 · macOS（launchd + Homebrew PostgreSQL）
+# ══════════════════════════════════════════════════
+# 与 Linux 版的差异（其余流程——下载/校验/解压/config.json/一键更新——完全复用）：
+#   - 包管理器 apt/dnf → Homebrew；PostgreSQL 走 postgresql@16 formula，
+#     superuser 就是当前用户（brew 不建 postgres 系统用户），psql 直连即可；
+#   - 服务化 systemd → launchd：LaunchAgents plist 拉 start.sh（KeepAlive）。
+#     start.sh 本身就是守护脚本（崩溃退避重拉 + 一键更新换装都在里面），
+#     launchd 只负责「开机自启 + 意外退出拉起」，不重复实现守护逻辑；
+#   - 不装 pojun-hostd（apt 体系工具安装不可用），不建系统用户；
+#   - 全程当前用户，不需要 sudo（sudo 反而会破坏 brew/launchd 的一致性）。
+deploy_binary_darwin(){
+  # Homebrew：没有就装（官方安装器，需要交互确认一次密码给 /usr/local 写权限的
+  # Intel 机器；Apple Silicon 装到 /opt/homebrew 不需要密码）
+  if ! command -v brew >/dev/null 2>&1; then
+    warn "未检测到 Homebrew，先安装它（可能要求输入密码/回车确认）..."
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"       || die "Homebrew 安装失败；也可手动安装后重跑本脚本"
+    eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)"
+    eval "$(/usr/local/bin/brew shellenv 2>/dev/null || true)"
+  fi
+  command -v brew >/dev/null 2>&1 || die "brew 不可用（PATH 未包含？）"
+  local BREW_PREFIX
+  BREW_PREFIX="$(brew --prefix)"
+  export PATH="$BREW_PREFIX/bin:$BREW_PREFIX/opt/postgresql@16/bin:$PATH"
+
+  command -v unzip >/dev/null 2>&1 || brew install unzip >/dev/null 2>&1 || die "需要 unzip"
+
+  # PostgreSQL 16（硬依赖）。按 formula 是否安装来判断，而不是 command -v psql：
+  # 机器上可能有别的 psql（旧版 formula / 系统 CLI），会让我们误以为 @16 已就位。
+  if ! brew list --formula 2>/dev/null | grep -q "^postgresql@16$"; then
+    info "安装 PostgreSQL 16（brew，首次几分钟）..."
+    brew install postgresql@16 || die "postgresql@16 安装失败"
+  fi
+  export PATH="$BREW_PREFIX/opt/postgresql@16/bin:$PATH"
+  command -v psql >/dev/null 2>&1 || die "psql 不在 PATH（postgresql@16 是 keg-only，脚本已显式加 PATH，不应走到这）"
+  if ! brew services list 2>/dev/null | grep -q "postgresql@16.*started"; then
+    info "启动 PostgreSQL 服务（brew services = launchd）..."
+    brew services start postgresql@16 || die "启动 PostgreSQL 失败"
+  fi
+  local i
+  for i in $(seq 1 30); do pg_isready -q >/dev/null 2>&1 && break; sleep 2; done
+  pg_isready -q >/dev/null 2>&1 || die "PostgreSQL 60s 内未就绪（brew services list 看状态）"
+  ok "PostgreSQL 就绪"
+  # psql 不带 -d 时默认连「与当前用户同名」的库（通常不存在）——显式钉到 postgres
+  export PGDATABASE=postgres
+
+  fetch_release
+  local src="$TMP/unpack/pojun-${VERSION#v}-${PKG_ARCH}"
+  [ -d "$src" ] || die "发行包结构异常: 找不到 $src"
+
+  mkdir -p "$INSTALL_DIR"
+  for b in pojun pojun-hostd pojun-maint; do
+    [ -f "$src/$b" ] || continue
+    cp "$src/$b" "$INSTALL_DIR/.$b.new"
+    chmod +x "$INSTALL_DIR/.$b.new"
+    mv -f "$INSTALL_DIR/.$b.new" "$INSTALL_DIR/$b"
+  done
+  local f base
+  for f in "$src"/*; do
+    base="$(basename "$f")"
+    case "$base" in pojun|pojun-hostd|pojun-maint) continue ;; esac
+    cp -r "$f" "$INSTALL_DIR/"
+  done
+  chmod +x "$INSTALL_DIR/start.sh"
+  ok "程序就绪: $INSTALL_DIR/pojun"
+
+  # config.json（仅首次；升级不覆盖）
+  if [ ! -f "$INSTALL_DIR/config.json" ]; then
+    local DB_PASS
+    DB_PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+    # brew 的 PostgreSQL superuser 就是当前用户，无需 sudo -u postgres
+    if psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='pojun'" 2>/dev/null | grep -q 1; then
+      info "数据库角色 pojun 已存在，同步密码"
+      psql -c "ALTER ROLE pojun LOGIN PASSWORD '$DB_PASS'" >/dev/null
+    else
+      psql -c "CREATE ROLE pojun LOGIN PASSWORD '$DB_PASS'" >/dev/null
+    fi
+    psql -tAc "SELECT 1 FROM pg_database WHERE datname='pojun'" 2>/dev/null | grep -q 1       || createdb -O pojun pojun
+    cat > "$INSTALL_DIR/config.json" <<JSON
+{
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "user": "pojun",
+    "password": "$DB_PASS",
+    "dbname": "pojun",
+    "sslmode": "disable"
+  }$UI_JSON
+}
+JSON
+    chmod 600 "$INSTALL_DIR/config.json"
+    ok "数据库 pojun 就绪（密码已写入 config.json，权限 600）"
+  else
+    ok "沿用既有 config.json（升级不覆盖）"
+  fi
+
+  # launchd 用户级服务（开机自启 + KeepAlive 崩溃拉起）
+  # 拆开声明：local 是命令，同一行 `local A=1 B=$A` 的 $A 在 A 赋值前展开，
+  # set -u 下直接报 unbound variable
+  local PLIST_LABEL="com.pojun"
+  local PLIST_DIR="$HOME/Library/LaunchAgents"
+  local PLIST="$PLIST_DIR/$PLIST_LABEL.plist"
+  mkdir -p "$PLIST_DIR"
+  # 覆盖前检测旧 plist（旧版不含 -addr，等于默认 :8787）
+  warn_legacy_exposure
+  cat > "$PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$PLIST_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>$INSTALL_DIR/start.sh</string>
+    <string>-addr</string>
+    <string>$LISTEN_ADDR</string>
+    <string>-proxy</string>
+    <string>$PROXY_ADDR</string>
+  </array>
+  <key>WorkingDirectory</key><string>$INSTALL_DIR</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$INSTALL_DIR/pojun.launchd.log</string>
+  <key>StandardErrorPath</key><string>$INSTALL_DIR/pojun.launchd.log</string>
+</dict>
+</plist>
+PLIST
+  launchctl bootout "gui/$(id -u)/$PLIST_LABEL" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchd 注册失败（$PLIST）"
+  ok "launchd 服务已注册（开机自启，崩溃自动拉起）"
+
+  info "可选依赖（按需自装，不影响核心功能）："
+  info "  brew install libreoffice --cask   # Word/证据渲染（装完 ln -sf "/Applications/LibreOffice.app/Contents/MacOS/soffice" "$BREW_PREFIX/bin/soffice"）"
+  info "  brew install poppler imagemagick  # PDF/图片预览"
+  info "  brew install nmap sqlmap nuclei ffuf ...  # 渗透工具按需装，缺失项在「宿主环境」页如实显示"
+}
+
+persist_install_proxy(){
+  [ -n "$INSTALL_PROXY" ] || return 0
+  [ -f "$INSTALL_DIR/config.json" ] || { warn "找不到 config.json，跳过写入运行期代理"; return 0; }
+  command -v psql >/dev/null 2>&1 || { warn "没有 psql，跳过写入运行期代理"; return 0; }
+
+  # 整个写入过程交给 Python 完成——不用 bash 变量在中间传递连接参数。
+  #
+  # 之前拆成两步（bash eval 读 config.json → 再传给 psql）踩了两个坑：
+  #   1. `eval "$(python3 ... <<'HEREDOC' ... HEREDOC
+  #      )"` 这种「heredoc 套在 $() 里」的写法，heredoc 体与命令替换的边界
+  #      在 bash 里很难伺候——实测 eval 静默失败、db_pass 变空串，于是
+  #      psql 连不上、整个写入失败而外层只看到「写入失败」。
+  #   2. psql 的 `:'proxy'` 变量替换在 `-c` 参数里**不生效**（那是 -f 读文件
+  #      或交互式会话才有的路径），会报 "syntax error at or near :"。
+  # 现在：Python 读 config.json 取连接参数、拼好并转义 SQL、调用 psql。
+  if python3 - "$INSTALL_DIR/config.json" "$INSTALL_PROXY" <<'PYEOF'
+import json, os, subprocess, sys
+
+cfg_path, proxy = sys.argv[1], sys.argv[2]
+try:
+    d = json.load(open(cfg_path)).get("database", {}) or {}
+except Exception:
+    d = {}
+host = str(d.get("host") or "127.0.0.1")
+port = str(d.get("port") or 5432)
+user = str(d.get("user") or "pojun")
+dbname = str(d.get("dbname") or "pojun")
+password = str(d.get("password") or "")
+
+# SQL 字符串字面量转义:单引号翻倍。代理地址已过 URL 校验(仅 http/https/socks5
+# 且必须带 host:port),不含控制字符。
+lit = "'" + proxy.replace("'", "''") + "'"
+sql = ("INSERT INTO settings(key, value) VALUES ('install_proxy', %s) "
+       "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()" % lit)
+
+env = dict(os.environ)
+if password:
+    env["PGPASSWORD"] = password
+p = subprocess.run(
+    ["psql", "-h", host, "-p", port, "-U", user, "-d", dbname,
+     "-v", "ON_ERROR_STOP=1", "-c", sql],
+    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+)
+sys.exit(p.returncode)
+PYEOF
+  then
+    ok "运行期装机代理已写入（宿主环境页的一键安装会沿用）"
+  else
+    warn "写入运行期装机代理失败，可在 Web「系统 → 宿主环境」页手动填一次"
+  fi
+}
+
+# ── 特权安装助手 pojun-hostd ─────────────────────
+# 主服务单元带 NoNewPrivileges + ProtectSystem=strict,进程无法提权、/usr 只读,
+# 所以「一键安装」做不了——必须在外面用一个 root 助手。它只监听一个 Unix socket,
+# 且只认 hosttools 里的白名单工具 id,不接受自由命令。
+install_hostd(){
+  if [ ! -f "$INSTALL_DIR/pojun-hostd" ]; then
+    warn "发行包里没有 pojun-hostd（旧版本包），跳过；体检仍可用，一键安装不可用"
+    return 0
+  fi
+  # 同上：目标可能是正在运行的助手，先落临时名再 rename 避免 ETXTBSY。
+  install -m 0755 "$INSTALL_DIR/pojun-hostd" /usr/local/bin/.pojun-hostd.new
+  mv -f /usr/local/bin/.pojun-hostd.new /usr/local/bin/pojun-hostd
+  cat > "/etc/systemd/system/${SERVICE}-hostd.service" <<UNIT
+[Unit]
+Description=POJUN host tool installer (privileged helper)
+Documentation=https://github.com/${REPO}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/pojun-hostd -socket /run/pojun/hostd.sock -socket-group ${RUN_USER}
+${INSTALL_PROXY_ENV}
+Restart=always
+RestartSec=5
+# /run/pojun 由 systemd 建好并随停止清理;socket 本身被助手下调成 0660 root:${RUN_USER}
+RuntimeDirectory=pojun
+RuntimeDirectoryMode=0755
+# ACME 临时放行的 lease 需要跨 hostd 重启保留（见 hostd/firewall.go 的 recover）。
+StateDirectory=pojun-hostd
+StateDirectoryMode=0700
+# 助手要调 apt/dnf、写 /usr/local/bin,所以不能像主服务那样把根挂成只读。
+#
+# 这里**刻意不设 NoNewPrivileges**:实测它会连带把 CAP_SETUID/CAP_SETGID 从进程的
+# 有效能力集里摘掉(CapEff 末位由 ff 变 7f),而 apt 下载时要降权到 _apt 用户,
+# 于是必然报 "seteuid 42 failed - Operation not permitted",所有 apt 类工具都装不上。
+# 助手的真实安全边界是「socket 权限 + 代码里的工具白名单」,不是这条开关。
+#
+# CapabilityBoundingSet 显式列出 apt/dpkg/维护脚本需要的项(顺带挡掉 CAP_SYS_ADMIN、
+# CAP_SYS_PTRACE 等安装用不到的)。CAP_NET_ADMIN 只用于内置 HTTPS 的 ACME 期间
+# 临时放行 80/443（hostd/firewall.go 严格限定端口并落盘撤销）。若将来某个包的
+# postinst 需要更多,按报错往里加即可。
+PrivateTmp=true
+ProtectHome=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+# AF_NETLINK 是 ufw/firewalld/nft 改规则的必经通道；缺了它防火墙接口必然 EAFNOSUPPORT。
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LockPersonality=true
+# 刻意不设 SystemCallFilter：助手要以 root 调 apt/dpkg，而 dpkg 会执行包自带的任意
+# 维护脚本，白名单永远赶不上它们的实际需要，一旦超纲就是 SIGSYS 硬杀——装到一半被
+# 杀比安装报错更难排查。助手的真实安全边界是 socket 权限 + 代码里的工具白名单。
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID CAP_SETPCAP CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN CAP_SYS_CHROOT CAP_MKNOD CAP_AUDIT_WRITE CAP_SETFCAP
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable "${SERVICE}-hostd" 2>/dev/null || true
+  # 同主服务：已在跑时要显式 restart 才会换成新装的二进制。
+  systemctl restart "${SERVICE}-hostd"
+  ok "安装助手已启动（${SERVICE}-hostd）→ socket /run/pojun/hostd.sock"
+}
+
+# ══════════════════════════════════════════════════
+# Docker 部署
+# ══════════════════════════════════════════════════
+deploy_docker(){
+  command -v docker >/dev/null 2>&1 || die "未检测到 docker（安装见 https://docs.docker.com/engine/install/）"
+  docker compose version >/dev/null 2>&1 || die "未检测到 docker compose 插件（安装 docker-compose-plugin）"
+  docker info >/dev/null 2>&1 || die "Docker 守护进程未运行（systemctl start docker）"
+  command -v unzip >/dev/null 2>&1 || { apt-get install -y unzip >/dev/null 2>&1 || dnf install -y unzip >/dev/null 2>&1 || die "需要 unzip"; }
+
+  # skills 要挂进容器：空目录挂载会覆盖镜像内置的 /app/skills，所以先从发行包取一份
+  fetch_release
+  local src="$TMP/unpack/pojun-${VERSION#v}-${PKG_ARCH}"
+  mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/skills"
+  if [ ! -f "$INSTALL_DIR/skills/.keep" ] && [ -z "$(ls -A "$INSTALL_DIR/skills" 2>/dev/null)" ]; then
+    [ -d "$src/skills" ] && cp -r "$src/skills/." "$INSTALL_DIR/skills/"
+  fi
+  touch "$INSTALL_DIR/skills/.keep"
+
+  # .env（首次生成随机 PG 密码；升级不覆盖）
+  if [ ! -f "$INSTALL_DIR/.env" ]; then
+    local PG_PASS
+    PG_PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+    cat > "$INSTALL_DIR/.env" <<ENV
+POSTGRES_USER=pojun
+POSTGRES_PASSWORD=$PG_PASS
+POSTGRES_DB=pojun
+POJUN_IMAGE=$IMAGE
+POJUN_TAG=$VERSION
+POJUN_INSTALL_PROXY=$INSTALL_PROXY
+ENV
+    chmod 600 "$INSTALL_DIR/.env"
+    ok "已生成 $INSTALL_DIR/.env（含随机数据库密码，权限 600）"
+  else
+    ok "沿用既有 .env（升级不覆盖）"
+    # 但代理要跟着本次安装走：它不是"首次生成"的密钥，升级时也该同步，
+    # 否则用户改了代理后重跑安装，旧 .env 里的旧代理还在生效。
+    if [ -n "$INSTALL_PROXY" ]; then
+      if grep -q '^POJUN_INSTALL_PROXY=' "$INSTALL_DIR/.env"; then
+        sed -i "s|^POJUN_INSTALL_PROXY=.*|POJUN_INSTALL_PROXY=$INSTALL_PROXY|" "$INSTALL_DIR/.env"
+      else
+        printf 'POJUN_INSTALL_PROXY=%s\n' "$INSTALL_PROXY" >> "$INSTALL_DIR/.env"
+      fi
+      ok "已同步 .env 里的装机代理"
+    fi
+  fi
+
+  local PROXY_PORT="${PROXY_ADDR##*:}"
+  # 宿主发布地址：PUBLISH_HOST 为空 = 所有接口（与 --listen=:PORT 语义一致）
+  local PORTMAP
+  PORTMAP="$(compose_portmap "$LISTEN_PORT" "$PUBLISH_HOST")"
+  # 覆盖前检测旧 compose 的 "8787:8787"（全接口）
+  warn_legacy_exposure
+  cat > "$INSTALL_DIR/docker-compose.yml" <<COMPOSE
+# 由 install.sh 生成。数据在 ./data，skills 在 ./skills，数据库在卷 pgdata。
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: \${POSTGRES_USER:-pojun}
+      POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: \${POSTGRES_DB:-pojun}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-pojun} -d \${POSTGRES_DB:-pojun}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  pojun:
+    image: \${POJUN_IMAGE}:\${POJUN_TAG}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POJUN_PG_DSN: postgres://\${POSTGRES_USER:-pojun}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB:-pojun}?sslmode=disable
+      ANTHROPIC_API_KEY: \${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: \${OPENAI_API_KEY:-}
+      POJUN_LLM_PROVIDER: \${POJUN_LLM_PROVIDER:-}
+      POJUN_LLM_MODEL: \${POJUN_LLM_MODEL:-}
+      POJUN_LLM_BASE_URL: \${POJUN_LLM_BASE_URL:-}
+      POJUN_LLM_PROXY: \${POJUN_LLM_PROXY:-}
+      # 更新专用代理：只作用于版本检查/整包下载/hostd 跟随升级。留空则按
+      # 「装机代理 → 全局代理 → 直连」回退；目标流量出口不受影响。
+      POJUN_UPDATE_PROXY: \${POJUN_UPDATE_PROXY:-}
+      # 装机代理：宿主环境页的「一键安装」和后台情报同步用。Docker 形态没有
+      # config.json，只能走环境变量；服务端读它作为数据库 setting 的兜底。
+      POJUN_INSTALL_PROXY: \${POJUN_INSTALL_PROXY:-}
+    ports:
+      - "${PORTMAP}"
+      - "127.0.0.1:${PROXY_PORT}:8788"
+      # 回连端口映射（按需放开）：容器内 MSF/listener 监听的端口要映射到宿主，
+      # agent 才能收到 reverse shell。示例：
+      # - "4444-4450:4444-4450"
+    volumes:
+      - ./data:/app/data
+      - ./skills:/app/skills
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+COMPOSE
+
+  ok "已生成 $INSTALL_DIR/docker-compose.yml"
+  info "拉取镜像 $IMAGE:$VERSION ..."
+  ( cd "$INSTALL_DIR" && docker compose pull )
+  ( cd "$INSTALL_DIR" && docker compose up -d )
+  ok "容器已启动"
+}
+
+# ── --with-tools：宿主渗透工具 ───────────────────
+install_tools(){
+  if [ "$MODE" = "docker" ]; then
+    warn "Docker 形态下工具固化在镜像里，不在运行时安装。"
+    warn "需要更多工具时：基于官方镜像自建（见 README「Docker 部署」），或改用 --mode=binary。"
+    return 0
+  fi
+  info "安装常用渗透工具（系统源内）..."
+  local APT_PROXY=() DNF_PROXY=()
+  if [ -n "$INSTALL_PROXY" ]; then
+    APT_PROXY=(-o "Acquire::http::Proxy=$INSTALL_PROXY" -o "Acquire::https::Proxy=$INSTALL_PROXY")
+    DNF_PROXY=(--setopt=proxy="$INSTALL_PROXY")
+  fi
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get "${APT_PROXY[@]}" update -qq || warn "apt update 失败，继续尝试"
+    # seclists 在 apt 源里没有稳定包名，单独克隆（见 install_wordlists）；
+    # 其余一次装齐，缺的包不阻断整体（不同发行版源里包名有出入）。
+    # imagemagick：报告证据拼图/文件名水印（v0.4.10 起依赖）；
+    # libreoffice-writer/calc/impress + poppler-utils：文档证据转图片预览
+    # （v0.4.21 起，Word/Excel/PPT→PDF→JPEG）。
+    # 安装策略：先按组整装（快），整组失败再**逐包重试**。
+    # 为什么必须逐包兜底：apt-get install 是原子事务，弱网下 200 个包里任何一个
+    # 下载失败会让整组回滚——实测丢 git（script 类工具全挂 127）这类关键小包。
+    APT_FAIL_COUNT=0
+    apt_install() {
+      apt-get "${APT_PROXY[@]}" install -y "$@" >/dev/null 2>&1 && return 0
+      local p
+      for p in "$@"; do
+        apt-get "${APT_PROXY[@]}" install -y "$p" >/dev/null 2>&1 \
+          || { warn "  apt 缺包: $p"; APT_FAIL_COUNT=$((APT_FAIL_COUNT+1)); }
+      done
+    }
+    apt_install_failures() { printf %s "$APT_FAIL_COUNT"; }
+    # 关键基础包优先（git/ca 证书这类缺失会让后续 script 安装全面失败）；
+    # 失败超过 2 个触发镜像故障切换（切国内源重试一次）。
+    if [ "$TOOLS_BASE" = "1" ]; then
+      apt_install git jq perl ruby ca-certificates curl wget unzip openssl openssh-client netcat-openbsd
+      local base_fail
+      base_fail="$(apt_install_failures)"
+      if [ "${base_fail:-0}" -gt 2 ] 2>/dev/null; then
+        if apt_mirror_failover_offer; then
+          apt_install git jq perl ruby ca-certificates curl wget unzip openssl openssh-client netcat-openbsd
+        fi
+      fi
+    fi
+    # 渗透工具组
+    if [ "$TOOLS_PENTEST" = "1" ]; then
+      apt_install nmap masscan sqlmap hydra whatweb nikto gobuster ffuf john \
+        dnsutils whois nodejs npm python3-impacket gitleaks imagemagick \
+        hashcat testssl.sh default-jre-headless apktool adb aapt awscli tcpdump sshuttle
+    fi
+    # 文档渲染组（体积大、弱网下最容易拖垮整组，单独一组）
+    if [ "$TOOLS_DOCS" = "1" ]; then
+      apt_install libreoffice-writer libreoffice-calc libreoffice-impress poppler-utils
+    fi
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf "${DNF_PROXY[@]}" install -y nmap masscan sqlmap hydra whatweb nikto john nmap-ncat bind-utils unzip \
+      nodejs python3-impacket ImageMagick hashcat openssl tcpdump \
+      libreoffice-writer libreoffice-calc libreoffice-impress poppler-utils \
+      || warn "dnf 部分包缺失，已装可用项"
+  else
+    warn "未识别的包管理器，跳过系统源工具安装"
+  fi
+  ok "系统源工具安装完成"
+
+  # 非系统源工具（Go 系 / GitHub Release），装不上的在 Web「系统 → 宿主环境」页按需装
+  if [ "$TOOLS_GITHUB" = "1" ]; then
+    install_github_tools
+    install_wordlists
+    install_pip_tools
+    install_browser_mcp
+    install_fonts
+  else
+    info "精简模式：GitHub 系工具/字典/pip/浏览器 MCP 跳过（Web「宿主环境」页可随时补装）"
+  fi
+  # catalog 预装（v0.4.68）：宿主助手按 92 项工具目录补齐上面未覆盖的
+  # （移动逆向/内网穿透/二进制利用等），与 Web 一键安装同一套清单。
+  if [ "$TOOLS_CATALOG" = "1" ]; then
+    install_catalog_tools
+  else
+    info "精简模式：catalog 预装跳过（Web「宿主环境」页可随时一键装齐）"
+  fi
+}
+
+# ── catalog 预装：复用 hostd 的白名单配方与串行队列 ──────────
+# 为什么放在最后一棒：apt 基础包与 GitHub 表驱动安装是验证最久的路径，
+# catalog 只补它们没覆盖的工具（幂等：已可用的会跳过）。
+install_catalog_tools(){
+  local bin="/usr/local/bin/pojun-hostd"
+  if [ ! -x "$bin" ]; then
+    warn "  未安装 pojun-hostd，跳过 catalog 预装（Web 端仍可一键安装）"
+    return 0
+  fi
+  info "按 catalog 预装缺失工具（首次较慢：apt/pip/GitHub 全量）..."
+  local was_active=0
+  if systemctl is-active --quiet pojun-hostd 2>/dev/null; then
+    was_active=1
+    systemctl stop pojun-hostd 2>/dev/null || true
+  fi
+  # 弱网下 GitHub/pip 抖动是常态：失败项自动重试三轮（每轮只重装缺失项，
+  # 已装好的直接跳过），大幅提高无人值守安装的成功率。
+  local attempt ok_any=0
+  for attempt in 1 2 3; do
+    if "$bin" -install-all; then
+      ok "catalog 工具预装完成"
+      ok_any=1
+      break
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      warn "catalog 预装第 $attempt 轮存在失败项，30 秒后重试…"
+      sleep 30
+    fi
+  done
+  if [ "$ok_any" != "1" ]; then
+    warn "catalog 工具预装仍有失败项；可在 Web「系统 → 宿主环境」逐项重试"
+  fi
+  [ "$was_active" = "1" ] && systemctl start pojun-hostd 2>/dev/null || true
+}
+
+# ── 公文字体：报告 PDF 渲染 ────────────────────────
+# docx 里字体已内嵌（odttf），Word/WPS 打开不需要系统字体；但 LibreOffice
+# 转 PDF 时读系统字体，新机器不装会 fallback。从仓库 raw 拉三件套（ASCII
+# 文件名，TTF 内部 family 名仍是仿宋_GB2312 等，docx 引用按内部名匹配）。
+# 下载失败只告警——不影响 Word 导出。
+install_fonts(){
+  local dir="/usr/share/fonts/gongwen"
+  mkdir -p "$dir" || { warn "无法创建 $dir，跳过公文字体"; return 0; }
+  local base="https://raw.githubusercontent.com/${REPO}/main/report/fonts"
+  local f
+  for f in fangsong_gb2312.ttf kaiti_gb2312.ttf fzxiaobiaosong_gbk.ttf; do
+    if [ ! -s "$dir/$f" ]; then
+      "${CURL[@]}" -fsSL "$base/$f" -o "$dir/$f" >/dev/null 2>&1         || { rm -f "$dir/$f"; warn "  公文字体 $f 下载失败（仅影响本机 docx→PDF）"; }
+    fi
+  done
+  command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$dir" >/dev/null 2>&1 || true
+  ok "公文字体就位（$dir）"
+}
+
+# ── GitHub Release 单文件工具 ───────────────────
+# 表驱动：repo|资产名模板|二进制名。模板占位符 {ver}(不带v) {verv}(带v)
+# {arch}(amd64/arm64) {arch2}(x86_64/aarch64) {arch3}(x86/arm) {arch4}(x64/arm64)。
+#
+# 各项目的资产命名差异很大（架构在前/后、版本带不带 v、扩展名 .zip/.tar.gz/.gz），
+# 所以模板必须逐个按实测资产名写，不能指望一个通式。
+#
+# 不用 `go install`：宿主未必有 Go 工具链，而且 go install 每次都要下模块。
+# 不用 apt 源：这些工具的 apt 包要么没有要么版本极旧。
+install_github_tools(){
+  local GOBIN_DIR="/usr/local/bin"
+  local arch="amd64" arch2="x86_64" arch3="x86" arch4="x64" lin="x86_64"
+  if [ "$ARCH" = "aarch64" ]; then
+    arch="arm64"; arch2="aarch64"; arch3="arm"; arch4="arm64"; lin="arm64"
+  fi
+
+  # repo|资产模板|二进制名
+  local specs="
+projectdiscovery/nuclei|nuclei_{ver}_linux_{arch}.zip|nuclei
+projectdiscovery/httpx|httpx_{ver}_linux_{arch}.zip|httpx
+projectdiscovery/subfinder|subfinder_{ver}_linux_{arch}.zip|subfinder
+projectdiscovery/naabu|naabu_{ver}_linux_{arch}.zip|naabu
+projectdiscovery/dnsx|dnsx_{ver}_linux_{arch}.zip|dnsx
+projectdiscovery/katana|katana_{ver}_linux_{arch}.zip|katana
+projectdiscovery/tlsx|tlsx_{ver}_linux_{arch}.zip|tlsx
+projectdiscovery/notify|notify_{ver}_linux_{arch}.zip|notify
+projectdiscovery/interactsh|interactsh-client_{ver}_linux_{arch}.zip|interactsh-client
+gitleaks/gitleaks|gitleaks_{ver}_linux_{arch4}.tar.gz|gitleaks
+jpillora/chisel|chisel_{ver}_linux_{arch}.gz|chisel
+OWASP/Amass|amass_linux_{arch}.tar.gz|amass
+hahwul/dalfox|dalfox-{verv}-linux-{arch2}.tar.gz|dalfox
+epi052/feroxbuster|{arch2}-linux-feroxbuster.tar.gz|feroxbuster
+OJ/gobuster|gobuster_Linux_{lin}.tar.gz|gobuster
+chu0119/Pojun|killwxapkg_linux_{arch}|killwxapkg
+"
+  local spec repo tmpl bin tag ver url asset file tmpd
+  for spec in $specs; do
+    repo="$(printf '%s' "$spec" | cut -d'|' -f1)"
+    tmpl="$(printf '%s' "$spec" | cut -d'|' -f2)"
+    bin="$(printf '%s' "$spec" | cut -d'|' -f3)"
+    if command -v "$bin" >/dev/null 2>&1; then
+      ok "  $bin 已存在"
+      continue
+    fi
+    tag="$("${CURL[@]}" "https://api.github.com/repos/$repo/releases/latest" \
+      | grep -oE '"tag_name": *"[^"]+"' | head -1 | cut -d'"' -f4)" || tag=""
+    if [ -z "$tag" ]; then
+      warn "  $bin 无法解析最新版本（GitHub API 受限，可加 --install-proxy）"
+      continue
+    fi
+    ver="${tag#v}"
+    asset="$tmpl"
+    asset="${asset//\{ver\}/$ver}"
+    asset="${asset//\{verv\}/$tag}"
+    asset="${asset//\{arch\}/$arch}"
+    asset="${asset//\{arch2\}/$arch2}"
+    asset="${asset//\{arch3\}/$arch3}"
+    asset="${asset//\{arch4\}/$arch4}"
+    asset="${asset//\{lin\}/$lin}"
+    url="https://github.com/$repo/releases/download/${tag}/${asset}"
+    file="$TMP/$(basename "$asset")"
+    tmpd="$TMP/ghtool"
+    rm -rf "$tmpd"; mkdir -p "$tmpd"
+    if ! "${CURL[@]}" "$url" -o "$file"; then
+      warn "  $bin 下载失败（$url，可加 --install-proxy 走代理）"
+      rm -rf "$file" "$tmpd"
+      continue
+    fi
+    # 三种归档形态：.zip / .tar.gz / 单文件 .gz；其余视为裸二进制
+    local extracted=""
+    case "$asset" in
+      *.zip)  unzip -oq "$file" -d "$tmpd" 2>/dev/null || true ;;
+      *.tar.gz|*.tgz) tar -xzf "$file" -C "$tmpd" 2>/dev/null || true ;;
+      *.gz)   gzip -dc "$file" > "$tmpd/$bin" 2>/dev/null || true ;;
+      *)      cp "$file" "$tmpd/$bin" 2>/dev/null || true ;;
+    esac
+    if [ -f "$tmpd/$bin" ]; then
+      extracted="$tmpd/$bin"
+    else
+      # 归档里可能带一层目录，用 find 兜底
+      local found
+      found="$(find "$tmpd" -type f -name "$bin" 2>/dev/null | head -1)"
+      [ -n "$found" ] && extracted="$found"
+    fi
+    if [ -n "$extracted" ] && [ -s "$extracted" ]; then
+      mv "$extracted" "$GOBIN_DIR/$bin" && chmod +x "$GOBIN_DIR/$bin"
+      ok "  $bin $tag → $GOBIN_DIR/$bin"
+    else
+      warn "  $bin 解压后找不到二进制（资产名可能变了：$url）"
+    fi
+    rm -rf "$file" "$tmpd"
+  done
+}
+
+# SecLists：通用字典集(目录/参数/用户名爆破语料)。apt 源里没有稳定包名，
+# 只能克隆。它有 2.5G，用 --depth 1 浅克隆。
+install_wordlists(){
+  local dir="/opt/SecLists"
+  if [ -d "$dir" ] && [ -d "$dir/Discovery" ]; then
+    ok "  SecLists 已存在 → $dir"
+    return 0
+  fi
+  info "克隆 SecLists 字典集（浅克隆，约 2.5G）..."
+  if command -v git >/dev/null 2>&1; then
+    if git clone --depth 1 https://github.com/danielmiessler/SecLists.git "$dir" >/dev/null 2>&1; then
+      ok "  SecLists → $dir"
+    else
+      warn "  SecLists 克隆失败（可加 --install-proxy 走代理）"
+    fi
+  else
+    warn "  未装 git，SecLists 跳过"
+  fi
+}
+
+# uv：内置 MCP「FOFA 资产测绘」用它拉起 stdio server（相对路径 mcp-servers/fofa）。
+#
+# 关键点（真实踩坑）：pojun 服务是 systemd 用户，PATH 只保证
+# /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin；pipx 以 root 安装
+# 会把 uv 放到 /root/.local/bin（服务用户既无权穿越 /root 也不在 PATH）——必须
+# 把二进制统一落到 /usr/local/bin，否则「预设能加、MCP 起不来」。best-effort：
+# 装不上只提示，不影响主服务。
+ensure_uv(){
+  local cand=""
+  for c in /usr/local/bin/uv /usr/bin/uv /root/.local/bin/uv "$HOME/.local/bin/uv"; do
+    if [ -x "$c" ]; then cand="$c"; break; fi
+  done
+  if [ -z "$cand" ]; then
+    if command -v pipx >/dev/null 2>&1; then
+      pipx install --global uv >/dev/null 2>&1 || pipx install uv >/dev/null 2>&1 || true
+    fi
+    if [ -z "$cand" ] && command -v python3 >/dev/null 2>&1; then
+      python3 -m pip install --break-system-packages -q uv >/dev/null 2>&1 || true
+    fi
+    for c in /usr/local/bin/uv /root/.local/bin/uv "$HOME/.local/bin/uv"; do
+      if [ -x "$c" ]; then cand="$c"; break; fi
+    done
+  fi
+  if [ -n "$cand" ] && [ "$cand" != "/usr/local/bin/uv" ]; then
+    cp -f "$cand" /usr/local/bin/uv 2>/dev/null || true
+    chmod 755 /usr/local/bin/uv 2>/dev/null || true
+  fi
+  if [ -x /usr/local/bin/uv ] && /usr/local/bin/uv --version >/dev/null 2>&1; then
+    ok "uv 就绪（/usr/local/bin/uv，FOFA MCP 可用）"
+  else
+    warn "uv 未就绪：FOFA MCP 预设需要它（pip install uv 后复制到 /usr/local/bin）"
+  fi
+  return 0
+}
+
+# pip 工具：wafw00f(WAF 识别)、impacket 的部分脚本。
+# 优先 pipx（隔离环境，不污染系统 Python，也不撞 PEP668 externally-managed），
+# 没有 pipx 就退回 python3 -m pip --break-system-packages。
+install_pip_tools(){
+  command -v python3 >/dev/null 2>&1 || { warn "  没有 python3，pip 工具跳过"; return 0; }
+  local PIPX=()
+  if command -v pipx >/dev/null 2>&1; then
+    PIPX=(pipx install)
+  else
+    PIPX=(python3 -m pip install --break-system-packages)
+  fi
+  local proxy_args=()
+  [ -n "$INSTALL_PROXY" ] && proxy_args=(--proxy "$INSTALL_PROXY")
+  # 包名|可执行文件名(空=该包不提供命令行)。已存在就跳过——
+  # pipx 对已装的包会报错退出，不该当成"安装失败"。
+  local specs="wafw00f|wafw00f
+semgrep|semgrep
+pwntools|pwntools
+uv|uv"
+  # netexec 不装：NetExec 2026 起商业化，PyPI 发行文件已撤下（装必失败）；
+# 需要时从 GitHub 源码安装（hosttools netexec 条目有说明）。
+  local spec pkg bin
+  for spec in $specs; do
+    pkg="$(printf '%s' "$spec" | cut -d'|' -f1)"
+    bin="$(printf '%s' "$spec" | cut -d'|' -f2)"
+    if [ -n "$bin" ] && command -v "$bin" >/dev/null 2>&1; then
+      ok "  $bin 已存在"
+      continue
+    fi
+    if "${PIPX[@]}" "${proxy_args[@]}" "$pkg" >/dev/null 2>&1; then
+      ok "  $pkg ✓"
+    else
+      warn "  $pkg 安装失败"
+    fi
+  done
+}
+
+# Playwright MCP：browser MCP 用 `npx @playwright/mcp` 启动，需要 node+npx；
+# 再预置 chromium 浏览器，否则首次启动还要联网下载。
+#
+# 浏览器装到 /opt/ms-playwright 而不是 ~/.cache/ms-playwright：
+# 服务以 pojun 用户跑，root 家目录里的缓存它看不见。
+install_browser_mcp(){
+  command -v node >/dev/null 2>&1 || { warn "  没有 node，browser MCP 跳过"; return 0; }
+  command -v npm >/dev/null 2>&1 || { warn "  没有 npm，browser MCP 跳过"; return 0; }
+
+  # NPMENV 必须在两个分支外定义：set -u 下未定义变量会直接终止脚本。
+  local NPMENV=()
+  [ -n "$INSTALL_PROXY" ] && NPMENV=(HTTP_PROXY="$INSTALL_PROXY" HTTPS_PROXY="$INSTALL_PROXY")
+
+  if ! npm ls -g @playwright/mcp >/dev/null 2>&1; then
+    info "  安装 Playwright MCP（全局 npm）..."
+    if env "${NPMENV[@]}" npm install -g @playwright/mcp@latest >/dev/null 2>&1; then
+      ok "  @playwright/mcp ✓"
+    else
+      warn "  @playwright/mcp 安装失败"
+    fi
+  fi
+
+  local BROWSER_DIR="/opt/ms-playwright"
+  if [ -d "$BROWSER_DIR" ]; then
+    ok "  chromium 已预置 → $BROWSER_DIR"
+    return 0
+  fi
+  info "  预置 chromium 浏览器（首次约 150MB）..."
+  if env "${NPMENV[@]}" PLAYWRIGHT_BROWSERS_PATH="$BROWSER_DIR" \
+       npx --yes playwright@latest install --with-deps chromium >/dev/null 2>&1; then
+    ok "  chromium → $BROWSER_DIR"
+  else
+    warn "  chromium 预置失败（首次启动 MCP 时仍可自动下载）"
+  fi
+}
+
+# ── 执行部署 ─────────────────────────────────────
+case "$MODE" in
+  binary) deploy_binary ;;
+  docker) deploy_docker ;;
+  *) die "未知部署形态: $MODE" ;;
+esac
+
+# 工具链安装方式：交互模式必问（1 全量 / 2 精简 / 3 暂不）；--with-tools=已选全量，
+# -y / 无 TTY 不打扰（此时不装，Web「宿主环境」页随时可补）。
+if [ "$IS_MAC" != "1" ]; then
+  choose_tool_groups
+fi
+if [ "$WITH_TOOLS" = "1" ]; then
+  if [ "$IS_MAC" = "1" ]; then
+    # macOS：apt/dnf 体系不可用，改用 Homebrew 逐包 best-effort 安装核心件
+    # （渗透/GitHub 工具组按需 brew install；装不上的体检页如实显示）。
+    if ! command -v brew >/dev/null 2>&1; then
+      warn "未检测到 Homebrew，先安装它（可能要求输入密码/回车确认）..."
+      /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+        || die "Homebrew 安装失败"
+      eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)"
+      eval "$(/usr/local/bin/brew shellenv 2>/dev/null || true)"
+    fi
+    BREW_PREFIX="$(brew --prefix)"
+    export PATH="$BREW_PREFIX/bin:$BREW_PREFIX/opt/postgresql@16/bin:$PATH"
+    info "Homebrew 安装核心依赖（PostgreSQL/文档渲染/渗透工具组，逐包容错）..."
+    for pkg in postgresql@16 poppler imagemagick nmap masscan sqlmap hydra whatweb nikto \
+               gobuster ffuf john gitleaks dnsutils; do
+      brew list --formula 2>/dev/null | grep -q "^${pkg}@\|^${pkg}$" \
+        || brew install "$pkg" >/dev/null 2>&1 \
+        || warn "  brew 缺包: $pkg"
+    done
+    # LibreOffice 是 cask：装完把 soffice 软链进 PATH，报告 docx→PDF 才能找到它。
+    if [ ! -x "$BREW_PREFIX/bin/soffice" ] && [ -x "/Applications/LibreOffice.app/Contents/MacOS/soffice" ]; then
+      ln -sf "/Applications/LibreOffice.app/Contents/MacOS/soffice" "$BREW_PREFIX/bin/soffice"
+      ok "soffice 已软链 → $BREW_PREFIX/bin/soffice"
+    fi
+    ok "macOS 核心件安装完成（brew install 按需补其余工具）"
+  else
+    install_tools
+  fi
+fi
+
+# 代理要落地到运行期设置，宿主环境页的「一键安装」才用同一个代理。
+# 放在最后：此时服务已起、schema 已建。
+persist_install_proxy
+
+# ── 健康检查 ─────────────────────────────────────
+PORT="$LISTEN_PORT"
+for _n in $(seq 1 30); do
+  # 每轮失败打进度：装机现场「卡在哪一步」必须可见，也方便排障
+  # curl 的退出码显式捕获：set -e 下 if 条件本应豁免，但显式 rc 让「为什么退出」
+  # 直接可见（曾在此处出现无输出退出的怪象，靠这行定位）
+  # 探测走 PROBE_HOST（通配绑定探测回环，具体 IP 探测该 IP），
+  # --listen=<LAN IP>:8787 不再因为绑非回环而 30 次失败。
+  health_rc=0
+  curl -fsS -o /dev/null "http://${PROBE_HOST}:${PORT}/api/health" 2>/dev/null || health_rc=$?
+  echo "[*] health check #${_n}: rc=${health_rc}"
+  if [ "$health_rc" = "0" ]; then
+    ok "$(printf "$(t ready)" "${PROBE_HOST}" "${PORT}")"
+    # 不再用 hostname -I 猜 LAN IP：探测地址就是用户指定的绑定地址。
+    ACCESS_WILDCARD=0
+    case "$LISTEN_ADDR" in
+      :*|0.0.0.0:*|\[::\]:*) ACCESS_WILDCARD=1 ;;
+    esac
+    if [ "$ACCESS_WILDCARD" = "1" ]; then
+      warn "监听所有接口（${LISTEN_ADDR}）：其他主机可通过本机 IP 访问控制台；默认仅本机，跨机请显式指定绑定地址或走反向代理"
+      # 防火墙提示（v0.12.48 同款易用件；只提示不自动改防火墙）
+      if command -v ufw >/dev/null 2>&1 && sudo -n ufw status 2>/dev/null | grep -q "active"; then
+        warn "检测到 ufw 已启用：如其他主机无法访问，放行端口 ${PORT} → sudo ufw allow ${PORT}/tcp"
+      elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+        warn "检测到 firewalld 已启用：如其他主机无法访问，放行端口 → sudo firewall-cmd --add-port=${PORT}/tcp --permanent && sudo firewall-cmd --reload"
+      fi
+    elif [ "$PROBE_HOST" = "127.0.0.1" ] || [ "$PROBE_HOST" = "[::1]" ]; then
+      info "默认仅本机；跨机访问需显式 --listen=0.0.0.0:${PORT} 或反向代理"
+    else
+      warn "控制台绑定在 ${PROBE_HOST}:${PORT}，其他主机可直接访问；请确认暴露面或改用反向代理"
+    fi
+    t next.steps
+    if [ "$MODE" = "binary" ]; then
+      if [ "$IS_MAC" = "1" ]; then
+        tail -5 "$INSTALL_DIR/pojun.launchd.log" 2>/dev/null || true
+        info "服务管理：launchctl kickstart -k gui/$(id -u)/com.pojun 重启 | launchctl bootout gui/$(id -u)/com.pojun 停止 | tail -f $INSTALL_DIR/pojun.launchd.log 看日志"
+      else
+        systemctl --no-pager status "$SERVICE" | head -5
+      fi
+    else
+      ( cd "$INSTALL_DIR" && docker compose ps )
+    fi
+    rm -rf "$TMP" 2>/dev/null || true # 安装成功清掉临时下载；失败路径保留以支持断点重跑
+    exit 0
+  fi
+  info "等待服务就绪 (${_n}/30)..."
+  sleep 2
+done
+if [ "$MODE" = "binary" ]; then
+  if [ "$IS_MAC" = "1" ]; then
+    warn "60s 内未就绪，查看日志: tail -n 50 $INSTALL_DIR/pojun.launchd.log"
+  else
+    warn "60s 内未就绪，查看日志: journalctl -u $SERVICE -n 50"
+  fi
+else
+  warn "60s 内未就绪，查看日志: cd $INSTALL_DIR && docker compose logs --tail 50"
+fi
+# 具体网卡地址探测失败的最常见原因是「该 IP 不在这台机器上」——绑定时内核
+# 会 bind 失败，而健康检查只回显 curl 的退出码，指不到真因。
+case "$PROBE_HOST" in
+  127.0.0.1|\[::1\]) : ;;
+  *)
+    case "$LISTEN_ADDR" in
+      :*|0.0.0.0:*|\[::\]:*) : ;;
+      *) warn "探测地址 ${PROBE_HOST} 若非本机已配置的网卡 IP，请改用实际地址或 0.0.0.0:${LISTEN_PORT}" ;;
+    esac
+    ;;
+esac
+exit 1
