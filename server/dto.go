@@ -67,6 +67,7 @@ type TaskDTO struct {
 	CompanyIDs         []int64            `json:"company_ids"`
 	ProjectID          *int64             `json:"project_id,omitempty"` // 归属项目(创建时定;nil=未挂)
 	CoverageEnabled    bool               `json:"coverage_enabled"` // 资产覆盖度功能开关(创建时定)
+	AuthConfig         *db.TaskAuthConfig `json:"auth_config,omitempty"`
 }
 
 // FindingSeverityDTO 是任务列表里按严重度分档的漏洞计数（严重/高/中/低）。

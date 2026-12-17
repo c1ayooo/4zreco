@@ -2499,6 +2499,13 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
+	// 详情接口补回任务级登录凭据视图（密码/token/TOTP 秘密字段由 TaskAuthConfig 的
+	// json:"-" 隐藏，只暴露 has_* 供前端展示）。
+	if id64, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
+		if pgTask, err := s.m.PG().GetTask(id64); err == nil && pgTask != nil {
+			dto.AuthConfig = pgTask.AuthConfig
+		}
+	}
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	applyTaskArchiveBlocker(&dto, archiveBlockers)
 	// 详情接口原来不填聚合字段（漏洞数/token/意图数/最近活动），与列表页对不上：
