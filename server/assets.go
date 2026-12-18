@@ -395,15 +395,18 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// task_id scopes the DSL search to a task's assets (the task detail
-		// "测试资产" search); 0 means the global asset view.
+		// "测试资产" search); project_id scopes it to the project's assets
+		// (assets linked to at least one task of the project).
 		taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64)
-		total, err = as.CountDSL(dsl, typ, taskID)
+		projectID, _ := strconv.ParseInt(q.Get("project_id"), 10, 64)
+		total, err = as.CountDSL(dsl, typ, taskID, projectID)
 		if err == nil && offset < total {
-			assets, err = as.QueryDSL(dsl, typ, taskID, limit, offset)
+			assets, err = as.QueryDSL(dsl, typ, taskID, projectID, limit, offset)
 		}
 	} else {
 		companyID, _ := strconv.ParseInt(q.Get("company_id"), 10, 64)
 		taskID, _ := strconv.ParseInt(q.Get("task_id"), 10, 64)
+		projectID, _ := strconv.ParseInt(q.Get("project_id"), 10, 64)
 		switch {
 		case companyID > 0:
 			total, err = as.CountByCompany(companyID, typ)
@@ -414,6 +417,14 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 			total, err = as.CountByTask(taskID, typ)
 			if err == nil && offset < total {
 				assets, err = as.QueryByTask(taskID, typ, limit, offset)
+			}
+		case projectID > 0:
+			if typ == "" {
+				typ = "root_domain"
+			}
+			total, err = as.CountByProject(projectID, typ)
+			if err == nil && offset < total {
+				assets, err = as.QueryByProject(projectID, typ, limit, offset)
 			}
 		default:
 			if typ == "" {
@@ -449,9 +460,15 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	}
 	var counts map[string]int
 	var err error
-	if taskID, _ := strconv.ParseInt(r.URL.Query().Get("task_id"), 10, 64); taskID > 0 {
+	query := r.URL.Query()
+	taskID, _ := strconv.ParseInt(query.Get("task_id"), 10, 64)
+	projectID, _ := strconv.ParseInt(query.Get("project_id"), 10, 64)
+	switch {
+	case taskID > 0:
 		counts, err = as.CountsByTypeForTask(taskID)
-	} else {
+	case projectID > 0:
+		counts, err = as.CountsByTypeForProject(projectID)
+	default:
 		counts, err = as.CountsByType()
 	}
 	if err != nil {

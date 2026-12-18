@@ -6,10 +6,11 @@ import { taskStatusView, taskStatusLabel } from "@/lib/status";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BotIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon, RotateCcwIcon } from "lucide-react";
+import { ArchiveIcon, ArrowLeftIcon, BotIcon, BrainIcon, CheckIcon, CircleAlertIcon, FolderKanbanIcon, PauseIcon, PlayIcon, RotateCcwIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -38,6 +39,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
+import { useProjectStore } from "@/stores/project/project-provider";
 import type { LLMProfile, Task } from "@/lib/types";
 
 import { PlanReviewSheet } from "./plan-review-sheet";
@@ -221,6 +223,16 @@ function TaskDetailInner() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
   const [task, setTask] = React.useState<Task | null>(null);
+  // 反向对齐：打开的任务挂了项目而全局当前不是它时，把全局项目切过去——切回
+  // 任务页/对话页看到的口径与详情一致。
+  const globalProjectId = useProjectStore((s) => s.projectId);
+  const setGlobalProject = useProjectStore((s) => s.setProject);
+  const globalProjects = useProjectStore((s) => s.projects);
+  const projectOfTask = task?.project_id ? globalProjects.find((p) => p.id === task.project_id) : undefined;
+  React.useEffect(() => {
+    const pid = task?.project_id ?? 0;
+    if (pid > 0 && pid !== globalProjectId) setGlobalProject(pid);
+  }, [task?.project_id, globalProjectId, setGlobalProject]);
   const [paused, setPaused] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const [tab, setTab] = React.useState(searchParams.get("tab") || "sessions");
@@ -445,9 +457,9 @@ function TaskDetailInner() {
   );
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
-      {/* Top fixed area */}
-      <header className="sticky top-(--statusbar-h) z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
+    <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
+      {/* Top fixed area：整页锁在视口内，仅下方内容区滚动；页头保持紧凑 */}
+      <header className="flex shrink-0 flex-col gap-1.5 border-b bg-background px-4 py-2 lg:px-6">
         <div className="c-detail-toolbar flex flex-wrap items-center gap-2">
           <div className="flex min-w-0 basis-full items-center gap-2 sm:flex-1 sm:basis-auto">
             <Button asChild variant="ghost" size="icon" className="size-7">
@@ -458,6 +470,18 @@ function TaskDetailInner() {
             <h1 className="min-w-0 flex-1 truncate font-semibold text-sm" title={task.name || task.description}>
               {task.name || task.description}
             </h1>
+            {projectOfTask && (
+              <Badge
+                asChild
+                variant="secondary"
+                className="hidden shrink-0 gap-1 px-1.5 py-0 font-normal text-xs sm:inline-flex"
+              >
+                <Link href="/function/projects" title={`归属项目：${projectOfTask.name}`}>
+                  <FolderKanbanIcon className="size-3" />
+                  {projectOfTask.name}
+                </Link>
+              </Badge>
+            )}
             <code className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-muted-foreground text-xs sm:inline">
               {task.id}
             </code>
@@ -562,21 +586,23 @@ function TaskDetailInner() {
           <span className="inline-flex">{archiveTrigger}</span>
         </div>
         <p className="line-clamp-2 text-muted-foreground text-xs sm:truncate">{task.goal}</p>
-        {/* 一级分组：作战台 / 态势 / 产出；二级保留原 10 个 Tab */}
-        <div className="flex flex-wrap items-center gap-1">
-          {TAB_GROUPS.map((g) => (
-            <Button
-              key={g.key}
-              size="sm"
-              variant={activeGroup === g.key ? "secondary" : "ghost"}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => changeTab(g.tabs[0])}
-            >
-              {tf(`tasks.group.${g.key}`, g.label)}
-            </Button>
-          ))}
-        </div>
-        <div className="min-w-0">
+        {/* 一级分组（作战台 / 态势 / 产出）+ 二级 Tab 并作一行，窄屏自动换行，
+            把页头从四行压到三行，给会话区留出高度。 */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-0.5">
+            {TAB_GROUPS.map((g) => (
+              <Button
+                key={g.key}
+                size="sm"
+                variant={activeGroup === g.key ? "secondary" : "ghost"}
+                className="h-7 px-2.5 text-xs"
+                onClick={() => changeTab(g.tabs[0])}
+              >
+                {tf(`tasks.group.${g.key}`, g.label)}
+              </Button>
+            ))}
+          </div>
+          <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
           <TabsList variant="default" className="flex-wrap">
             {TABS.filter((t) => TAB_GROUPS.find((g) => g.key === activeGroup)?.tabs.includes(t.value)).map((t) => (
               <TabsTrigger key={t.value} value={t.value}>
@@ -592,9 +618,9 @@ function TaskDetailInner() {
         </div>
       </header>
 
-      {/* Tab content */}
-      <div className="flex-1 p-4 lg:p-6">
-        <TabsContent value="sessions" className="mt-0">
+      {/* Tab content：容器高度已锁定在视口内，这里负责滚动 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
+        <TabsContent value="sessions" className="mt-0 flex min-h-0 flex-1 flex-col">
           <SessionsTab taskId={id} />
         </TabsContent>
         <TabsContent value="overview" className="mt-0">

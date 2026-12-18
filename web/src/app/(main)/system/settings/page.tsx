@@ -697,7 +697,7 @@ export default function SystemSettingsPage() {
               流量捕获
             </CardTitle>
             <CardDescription>
-              三段式：<b>完全关闭</b>（默认）不记录、不注入代理；<b>仅证据相关</b>正常抓取，但只长期保留已绑定到
+              三段式：<b>完全关闭</b>不记录、不注入代理；<b>仅证据相关</b>（默认）正常抓取，但只长期保留已绑定到
               漏洞/证据的流量，其余按短窗口自动清理；<b>全量保存</b>按“系统维护 → 流量保留”的天数保存。
               切换后即时重建 Agent 生效。
             </CardDescription>

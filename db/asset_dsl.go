@@ -512,8 +512,9 @@ func ValidateDSL(dsl string) error {
 
 // CountDSL returns the total number of assets matching a DSL expression (and optional
 // type), for server-side pagination — same WHERE as QueryDSL, without LIMIT/OFFSET.
-// taskID > 0 scopes the count to assets attached to that task.
-func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
+// taskID > 0 scopes the count to assets attached to that task; projectID > 0
+// scopes it to assets linked to at least one task of the project.
+func (s *AssetStore) CountDSL(dsl, typ string, taskID, projectID int64) (int, error) {
 	node, err := ParseDSL(dsl)
 	if err != nil {
 		return 0, err
@@ -530,6 +531,9 @@ func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 		args = append(args, taskID)
 		where += fmt.Sprintf(" AND $%d = ANY(task_ids)", len(args))
 	}
+	if projectID > 0 {
+		where += " AND " + projectAssetCond(&args, projectID)
+	}
 	var n int
 	err = s.db.QueryRow("SELECT count(*) FROM assets WHERE "+where, args...).Scan(&n)
 	return n, err
@@ -538,8 +542,9 @@ func (s *AssetStore) CountDSL(dsl, typ string, taskID int64) (int, error) {
 // QueryDSL executes a DSL query string against the asset store.
 // typ is an optional asset type filter applied independently of the DSL expression.
 // taskID > 0 scopes results to assets attached to that task and hydrates each
-// row's per-task source metadata (as QueryByTask does).
-func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {
+// row's per-task source metadata (as QueryByTask does). projectID > 0 scopes
+// results to assets linked to at least one task of the project.
+func (s *AssetStore) QueryDSL(dsl, typ string, taskID, projectID int64, limit, offset int) ([]*Asset, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -561,6 +566,9 @@ func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) 
 	if taskID > 0 {
 		args = append(args, taskID)
 		where += fmt.Sprintf(" AND $%d = ANY(task_ids)", len(args))
+	}
+	if projectID > 0 {
+		where += " AND " + projectAssetCond(&args, projectID)
 	}
 	args = append(args, limit, offset)
 	q := assetSelectCols + " WHERE " + where +
@@ -591,7 +599,7 @@ func (s *AssetStore) QueryDSL(dsl, typ string, taskID int64, limit, offset int) 
 // same per-task source metadata as QueryByTask.
 func (s *AssetStore) QueryDSLInScope(dsl, typ string, taskID int64, limit, offset int) ([]*Asset, error) {
 	if taskID <= 0 {
-		return s.QueryDSL(dsl, typ, 0, limit, offset)
+		return s.QueryDSL(dsl, typ, 0, 0, limit, offset)
 	}
 	if limit <= 0 {
 		limit = 50

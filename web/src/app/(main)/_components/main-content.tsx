@@ -31,7 +31,13 @@ export function MainContent({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   if (isFullBleed(pathname)) {
-    return <>{children}</>;
+    // 全幅页（任务/漏洞详情）必须吃满剩余视口高度：外层 flex 列 + 内部页头固定、
+    // 内容区自己滚，避免页头高度一变就把底部输入框顶出屏幕。
+    return (
+      <div data-full-bleed className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {children}
+      </div>
+    );
   }
 
   return (

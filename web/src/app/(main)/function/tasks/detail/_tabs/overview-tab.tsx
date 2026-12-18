@@ -27,6 +27,7 @@ import {
   XIcon,
 } from "lucide-react";
 
+import { ClampedText } from "@/components/clamped-text";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -120,6 +121,34 @@ const SCOPE_STATE_LABELS: Record<NonNullable<TaskScopeRow["state"]>, string> = {
   rejected: "已拒绝",
 };
 
+// 长列表默认只展示前 limit 条，其余折叠（任务总览的范围/隔离区等可达数百条，
+// 全展开会把页面撑到两万像素高）。total <= limit 时不渲染按钮。
+function ListMore({
+  total,
+  limit,
+  expanded,
+  onToggle,
+}: {
+  total: number;
+  limit: number;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  if (total <= limit) return null;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="h-7 w-fit px-1.5 text-muted-foreground text-xs"
+      onClick={onToggle}
+    >
+      {expanded ? "收起" : `展开其余 ${total - limit} 条`}
+    </Button>
+  );
+}
+
+const LIST_LIMIT = 8;
+
 function StatCard({
   label,
   value,
@@ -187,6 +216,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const [editingConId, setEditingConId] = React.useState<string | null>(null);
   const [editConText, setEditConText] = React.useState("");
   const [editConKind, setEditConKind] = React.useState<TaskConstraint["kind"]>("deny");
+  // 长列表折叠：范围/隔离区/目标/约束默认只展示前 LIST_LIMIT 条。
+  const [showAllGoals, setShowAllGoals] = React.useState(false);
+  const [showAllConstraints, setShowAllConstraints] = React.useState(false);
+  const [showAllScope, setShowAllScope] = React.useState(false);
+  const [showAllQuarantine, setShowAllQuarantine] = React.useState(false);
 
   const loadTokens = React.useCallback(async () => {
     try {
@@ -494,6 +528,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
   const blocked = intents.filter((i) => i.state === "blocked");
   const taskFindings = findings.filter((f) => f.task_id === taskId);
   const goalsPct = task?.goals_total ? Math.round(((task.goals_met ?? 0) / task.goals_total) * 100) : 0;
+  // 折叠态优先露出待批准项（需要人工处理），其余按原顺序补足到上限。
+  const collapsedScope = React.useMemo(() => {
+    const pending = scope.filter((r) => r.state === "pending");
+    const pendingIds = new Set(pending.map((r) => r.id));
+    return [...pending, ...scope.filter((r) => !pendingIds.has(r.id))].slice(0, LIST_LIMIT);
+  }, [scope]);
   // token 合计（跨全部模型），用于卡片头部总览。
   const tokenTotals = modelTokens.reduce(
     (acc, m) => {
@@ -519,11 +559,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <div className="font-medium text-muted-foreground text-xs">{t("ov.desc")}</div>
-            <p className="whitespace-pre-wrap break-words text-sm">{task?.description?.trim() || "—"}</p>
+            <ClampedText text={task?.description} lines={4} className="text-sm" />
           </div>
           <div className="flex flex-col gap-1.5">
             <div className="font-medium text-muted-foreground text-xs">{t("ov.goal")}</div>
-            <p className="whitespace-pre-wrap break-words text-sm">{task?.goal?.trim() || "—"}</p>
+            <ClampedText text={task?.goal} lines={4} className="text-sm" />
           </div>
         </CardContent>
       </Card>
@@ -575,7 +615,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           {/* 目标列表 */}
           {goals.length > 0 ? (
             <div className="flex flex-col gap-1.5">
-              {goals.map((g) =>
+              {(showAllGoals || editingGoalId ? goals : goals.slice(0, LIST_LIMIT)).map((g) =>
                 editingGoalId === g.id ? (
                   <div key={g.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
                     <Input
@@ -620,11 +660,11 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     </Button>
                   </div>
                 ) : (
-                  <div key={g.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
-                    <StatusBadge domain="goal" value={g.state} />
-                    <span className="min-w-0 flex-1 break-words">{g.text}</span>
+                  <div key={g.id} className="flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-sm">
+                    <StatusBadge domain="goal" value={g.state} className="mt-0.5" />
+                    <ClampedText text={g.text} lines={2} className="min-w-0 flex-1 text-sm" />
                     {g.vulnclass && (
-                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
+                      <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
                         {g.vulnclass}
                       </span>
                     )}
@@ -649,6 +689,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   </div>
                 ),
               )}
+              <ListMore
+                total={goals.length}
+                limit={LIST_LIMIT}
+                expanded={showAllGoals}
+                onToggle={() => setShowAllGoals((v) => !v)}
+              />
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">暂无目标，添加后规划者会据此派发探索意图并判定达成。</p>
@@ -701,7 +747,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           {/* 约束列表 */}
           {constraints.length > 0 ? (
             <div className="flex flex-col gap-1.5">
-              {constraints.map((c) =>
+              {(showAllConstraints || editingConId ? constraints : constraints.slice(0, LIST_LIMIT)).map((c) =>
                 editingConId === c.id ? (
                   <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
                     <NativeSelect
@@ -743,9 +789,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     </Button>
                   </div>
                 ) : (
-                  <div key={c.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
+                  <div key={c.id} className="flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                     <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${
+                      className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs ${
                         c.kind === "allow"
                           ? "bg-success/15 text-success"
                           : "bg-destructive/15 text-destructive"
@@ -753,7 +799,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     >
                       {c.kind === "allow" ? "允许" : "禁止"}
                     </span>
-                    <span className="min-w-0 flex-1 break-words">{c.text}</span>
+                    <ClampedText text={c.text} lines={2} className="min-w-0 flex-1 text-sm" />
                     <Button
                       size="sm"
                       variant="ghost"
@@ -775,6 +821,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   </div>
                 ),
               )}
+              <ListMore
+                total={constraints.length}
+                limit={LIST_LIMIT}
+                expanded={showAllConstraints}
+                onToggle={() => setShowAllConstraints((v) => !v)}
+              />
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">
@@ -951,7 +1003,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           {/* 范围列表 */}
           {scope.length > 0 ? (
             <div className="flex flex-col gap-1.5">
-              {scope.map((row) => (
+              {(showAllScope ? scope : collapsedScope).map((row) => (
                 <div key={row.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                   <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
                     {SCOPE_KIND_LABELS[row.kind]}
@@ -1007,6 +1059,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   )}
                 </div>
               ))}
+              <ListMore
+                total={scope.length}
+                limit={LIST_LIMIT}
+                expanded={showAllScope}
+                onToggle={() => setShowAllScope((v) => !v)}
+              />
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">暂无测试范围，添加后可作为资产覆盖度的分母。</p>
@@ -1026,7 +1084,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-1.5">
-            {quarantine.map((q) => (
+            {(showAllQuarantine ? quarantine : quarantine.slice(0, LIST_LIMIT)).map((q) => (
               <div key={q.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                 <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">{q.asset_type}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-xs" title={q.reason}>{q.asset_label}</span>
@@ -1036,6 +1094,12 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 </Button>
               </div>
             ))}
+            <ListMore
+              total={quarantine.length}
+              limit={LIST_LIMIT}
+              expanded={showAllQuarantine}
+              onToggle={() => setShowAllQuarantine((v) => !v)}
+            />
           </CardContent>
         </Card>
       )}
@@ -1227,6 +1291,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
   const [editKind, setEditKind] = React.useState<AssetInterceptKind>("fuzzy_domain");
   const [editPattern, setEditPattern] = React.useState("");
   const [editNote, setEditNote] = React.useState("");
+  const [showAllRules, setShowAllRules] = React.useState(false);
 
   const load = React.useCallback(async () => {
     try {
@@ -1361,7 +1426,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
         {/* 规则列表 */}
         {rules.length > 0 ? (
           <div className="flex flex-col gap-1.5">
-            {rules.map((r) =>
+            {(showAllRules || editId !== null ? rules : rules.slice(0, LIST_LIMIT)).map((r) =>
               editId === r.id ? (
                 <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5">
                   <NativeSelect
@@ -1458,6 +1523,12 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                 </div>
               ),
             )}
+            <ListMore
+              total={rules.length}
+              limit={LIST_LIMIT}
+              expanded={showAllRules}
+              onToggle={() => setShowAllRules((v) => !v)}
+            />
           </div>
         ) : (
           <p className="text-muted-foreground text-sm">

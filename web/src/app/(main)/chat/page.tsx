@@ -8,6 +8,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ListChecksIcon,
+  ListTodoIcon,
   Loader2Icon,
   MoreHorizontalIcon,
   PaperclipIcon,
@@ -59,8 +60,9 @@ import { useT } from "@/lib/i18n/i18n-provider";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { isBtwCommand } from "@/lib/side-questions";
-import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
+import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useProjectStore } from "@/stores/project/project-provider";
 
 // fmtBytes renders a human file size for attachment chips (mirrors transcript.tsx).
 function fmtBytes(n: number): string {
@@ -361,6 +363,113 @@ function LLMProfileRow({
   );
 }
 
+// TaskRow shows the conversation's linked task and lets the user pick/clear it.
+// 口径：对话只绑任务，项目经任务传递——绑定后后端自动把会话项目对齐到任务所属
+// 项目，解绑时项目归属一并解除。候选任务列全量，行内带项目名。平台发起的任务
+// 会话（origin 非空）由平台维护绑定，不允许手动更改。
+function TaskRow({ taskId, locked, onChange }: { taskId: number | null; locked?: boolean; onChange: (taskId: number | null) => void }) {
+  const [tasks, setTasks] = React.useState<Task[]>([]);
+  const [open, setOpen] = React.useState(false);
+  const projects = useProjectStore((s) => s.projects);
+  const projectNameById = React.useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
+  React.useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api
+      .tasks()
+      .then((r) => alive && setTasks(r.tasks))
+      .catch(() => alive && setTasks([]));
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+  const current = taskId != null ? tasks.find((t) => Number(t.id) === taskId) : null;
+  const statusLabel = (t: Task) =>
+    t.status === "done"
+      ? "已完成"
+      : t.status === "failed"
+        ? "失败"
+        : t.status === "running"
+          ? "运行中"
+          : t.status === "timeout"
+            ? "超时"
+            : t.status === "queued"
+              ? "排队中"
+              : t.status === "paused"
+                ? "已暂停"
+                : "已创建";
+
+  return (
+    <div className="flex min-w-0 shrink-0 items-center gap-1 px-1 pb-1 pt-0.5">
+      <ListTodoIcon className="text-muted-foreground/50 size-3 shrink-0" />
+      <span
+        className={cn("truncate text-xs", current ? "text-foreground/80" : "text-muted-foreground/70")}
+        title={current ? `关联任务：${current.description}` : "未关联任务"}
+      >
+        {current
+          ? current.name?.slice(0, 24) || current.description.slice(0, 24) || `任务 #${current.id}`
+          : "未关联任务"}
+      </span>
+      {locked ? (
+        <span className="text-muted-foreground/60 shrink-0 text-xs">平台会话</span>
+      ) : (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button type="button" className="text-primary flex shrink-0 items-center gap-0.5 text-xs hover:underline">
+              {current ? "更换" : "选择"}
+              <ChevronDownIcon className="size-3" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-72 p-1">
+            <p className="text-muted-foreground px-2 py-1 text-xs font-medium">
+              关联任务（会话项目将自动对齐到任务所属项目）
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(null);
+                setOpen(false);
+              }}
+              className={cn(
+                "hover:bg-accent flex w-full flex-col rounded px-2 py-1.5 text-left",
+                current == null && "bg-accent",
+              )}
+            >
+              <span className="text-sm">不关联任务</span>
+            </button>
+            <div className="max-h-60 overflow-y-auto">
+              {tasks.map((t) => {
+                const projName = t.project_id != null ? projectNameById.get(t.project_id) : undefined;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      onChange(Number(t.id));
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      "hover:bg-accent flex w-full flex-col rounded px-2 py-1.5 text-left",
+                      taskId != null && Number(t.id) === taskId && "bg-accent",
+                    )}
+                  >
+                    <span className="truncate text-sm">{t.name || t.description || `任务 #${t.id}`}</span>
+                    <span className="text-muted-foreground truncate text-xs">
+                      #{t.id} · {statusLabel(t)}
+                      {projName ? ` · ${projName}` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+              {tasks.length === 0 && <p className="text-muted-foreground px-2 py-1.5 text-xs">还没有任务</p>}
+            </div>
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
+  );
+}
+
 // DraftChat is the default right-pane view: a fresh chat (agent picker in the
 // header, centered empty state, composer) with NO conversation created yet. The
 // conversation is created lazily on the first send (ChatGPT-style), then the
@@ -380,6 +489,8 @@ function DraftChat({
   const [input, setInput] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
+  // 草稿态也可先选任务：创建后 PATCH task_id，项目对齐到任务所属项目。
+  const [draftTask, setDraftTask] = React.useState<number | null>(null);
 
   // default the agent to Auto once agents load.
   React.useEffect(() => {
@@ -388,12 +499,25 @@ function DraftChat({
 
   const agent = agents.find((a) => a.key === agentKey);
 
+  // draftPatch 组装会话创建后的绑定 PATCH（关联任务必须先于首条消息）。
+  function draftPatch(): { task_id?: number } | null {
+    return draftTask != null ? { task_id: draftTask } : null;
+  }
+
   async function send() {
     const msg = input.trim();
     if (!msg || !agentKey || sending) return;
     setSending(true);
     try {
       const c = await api.createConversation(agentKey, "", llmProfileId);
+      const patch = draftPatch();
+      if (patch) {
+        try {
+          await api.updateConversation(c.id, patch);
+        } catch (e) {
+          toast.warning(`任务关联失败，对话已创建：${(e as Error).message}`);
+        }
+      }
       await api.sendConversationMessage(c.id, msg);
       onStarted(c);
     } catch (e) {
@@ -412,6 +536,14 @@ function DraftChat({
     setUploading(true);
     try {
       const c = await api.createConversation(agentKey, "", llmProfileId);
+      const patch = draftPatch();
+      if (patch) {
+        try {
+          await api.updateConversation(c.id, patch);
+        } catch (e) {
+          toast.warning(`任务关联失败，对话已创建：${(e as Error).message}`);
+        }
+      }
       const r = await api.chatUpload("session", `conv-${c.id}`, files);
       onStarted(c, { input, attachments: r.attachments });
     } catch (e) {
@@ -471,6 +603,7 @@ function DraftChat({
         selected={llmProfileId}
         onChange={setLlmProfileId}
         disabled={sending || uploading}
+        rightSlot={<TaskRow taskId={draftTask} onChange={setDraftTask} />}
       />
     </>
   );
@@ -522,6 +655,18 @@ function ChatView({
       onConvUpdated();
     } catch (e) {
       toast.error(`切换 LLM 失败：${(e as Error).message}`);
+    }
+  }
+
+  async function changeTask(taskId: number | null) {
+    try {
+      // 绑定/解绑只发 task_id：项目对齐与解除由后端兜底（绑定→对齐任务所属项目，
+      // 解绑→项目归属一并清除）。
+      await api.updateConversation(conv.id, { task_id: taskId ?? 0 });
+      toast.success(taskId != null ? "已关联任务，项目已对齐" : "已解除任务关联");
+      onConvUpdated();
+    } catch (e) {
+      toast.error(`关联任务失败：${(e as Error).message}`);
     }
   }
 
@@ -828,6 +973,13 @@ function ChatView({
         onRemoveAttachment={(path) => setAttachments((p) => p.filter((x) => x.path !== path))}
         uploading={uploading}
       />
+      <div className="flex flex-wrap items-center gap-x-3 border-b px-4 pb-1">
+        <TaskRow
+          taskId={conv.task_id ?? null}
+          locked={Boolean(conv.origin)}
+          onChange={changeTask}
+        />
+      </div>
       <LLMProfileRow
         profiles={profiles}
         selected={currentProfileId}
@@ -1359,8 +1511,9 @@ export default function ChatPage() {
 
   return (
     <div
+      data-fill-viewport
       data-content-padding="false"
-      className="c-chat-page flex min-w-0 flex-col overflow-hidden p-3 sm:p-4 md:p-6"
+      className="flex min-w-0 flex-col overflow-hidden p-3 sm:p-4 md:p-6"
     >
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,15rem)_minmax(0,1fr)] gap-3 md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-4">
         {/* left: conversation list */}

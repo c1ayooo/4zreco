@@ -5,6 +5,7 @@ import { StatHero } from "@/components/stat-hero";
 import { taskStatusView } from "@/lib/status";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
   DndContext,
@@ -26,6 +27,7 @@ import {
   ChevronRightIcon,
   EyeIcon,
   FolderInputIcon,
+  FolderKanbanIcon,
   GripVerticalIcon,
   Loader2Icon,
   PaperclipIcon,
@@ -65,6 +67,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -142,6 +145,7 @@ import type {
 } from "@/lib/types";
 import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
+import { useProjectStore } from "@/stores/project/project-provider";
 import { BatchCreateDialog } from "./_components/batch-create-dialog";
 
 // fmtBytes renders a human file size for the upload manifest.
@@ -411,6 +415,26 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
 
 export default function TasksPage() {
   const { t, tf } = useT();
+  // 全局项目上下文：切换器选中项目时列表只显示该项目任务（0=全部）；
+  // ?project_id=N 深链把全局 store 切过去（用掉即清）。
+  const globalProjectId = useProjectStore((s) => s.projectId);
+  const setGlobalProject = useProjectStore((s) => s.setProject);
+  const projects = useProjectStore((s) => s.projects);
+  const router = useRouter();
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pid = Number(params.get("project_id") || "0");
+    if (pid > 0) {
+      setGlobalProject(pid);
+      // 用掉即清：SPA 内替换 URL，避免整页刷新。
+      void router.replace("/function/tasks");
+    }
+  }, [setGlobalProject, router]);
+  const projectMap = React.useMemo(() => {
+    const m = new Map<number, string>();
+    for (const p of projects) m.set(p.id, p.name);
+    return m;
+  }, [projects]);
   const [activeTab, setActiveTab] = React.useState("current");
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
@@ -606,7 +630,7 @@ export default function TasksPage() {
 
   const load = React.useCallback(() => {
     api
-      .tasks()
+      .tasks({ projectId: globalProjectId > 0 ? globalProjectId : undefined })
       .then((r) => {
         const next = r.tasks.map((t) => (t.id === r.active ? { ...t, active: true } : t));
         const sig = JSON.stringify(next);
@@ -617,7 +641,7 @@ export default function TasksPage() {
       .catch(() => {
         // Polling is best-effort; the next interval retries automatically.
       });
-  }, []);
+  }, [globalProjectId]);
 
   const loadCategories = React.useCallback(() => {
     api
@@ -1245,6 +1269,7 @@ export default function TasksPage() {
                       // running 任务才吃 nowSec;其余行传 0 —— props 不变,memo 就能拦下每秒 tick
                       // 带来的整表重渲染,只让在跑的那几行走时长。
                       nowSec={task.status === "running" ? nowSec : 0}
+                      projectName={task.project_id ? projectMap.get(task.project_id) : undefined}
                       onDelete={deleteTask}
                       onControl={controlTask}
                       onRestart={restartTask}
@@ -1423,6 +1448,7 @@ function ConcurrencySettingsDialog() {
 const TaskRow = React.memo(function TaskRow({
   task,
   nowSec,
+  projectName,
   onDelete,
   onControl,
   onRestart,
@@ -1434,6 +1460,7 @@ const TaskRow = React.memo(function TaskRow({
 }: {
   task: Task;
   nowSec: number;
+  projectName?: string; // 归属项目名（未挂=undefined，不显示徽标）
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
   onControl: (id: string, action: "pause" | "resume") => Promise<void>;
   onRestart: (id: string) => Promise<void>;
@@ -1460,6 +1487,18 @@ const TaskRow = React.memo(function TaskRow({
           <TaskNameEditor task={task} onRename={onRename} />
           {task.active && <StarIcon className="size-4 shrink-0 fill-warning text-warning" />}
           {taskIsPinned(task) && <PinIcon className="size-4 shrink-0 text-primary" aria-label="已置顶" />}
+          {projectName && (
+            <Badge
+              variant="secondary"
+              // 基座带 w-fit shrink-0：长项目名会撑破 table-fixed 列宽压到相邻列，
+              // 这里必须覆盖成可收缩（shrink 胜过基座 shrink-0），内部文本再截断。
+              className="min-w-0 shrink gap-1 px-1.5 py-0 font-normal text-xs"
+              title={`归属项目：${projectName}`}
+            >
+              <FolderKanbanIcon className="size-3 shrink-0" />
+              <span className="min-w-0 truncate">{projectName}</span>
+            </Badge>
+          )}
         </div>
       </TableCell>
       <TableCell className="hidden max-w-40 text-muted-foreground min-[1700px]:table-cell">
@@ -3540,6 +3579,20 @@ function CreateTaskSheet({
   onCategoriesChanged: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
+  // 归属项目=全局当前项目（强绑定）：顶栏「全部」视图（projectId=0）不能创建任务。
+  // 项目页 ?create=1&project_id=N 深链会把全局 store 切过去（列表页顶部 effect 承
+  // 接），这里只读全局。0=未选择；undefined=项目清单还没加载完。
+  const globalProjectId = useProjectStore((s) => s.projectId);
+  const globalProjectStatus = useProjectStore((s) => s.status);
+  const globalProjects = useProjectStore((s) => s.projects);
+  const boundProjectId = globalProjectId > 0 ? globalProjectId : null;
+  const boundProject = React.useMemo(
+    () => globalProjects.find((p) => p.id === boundProjectId) ?? null,
+    [globalProjects, boundProjectId],
+  );
+  // 新部署还没有任何项目：创建入口改为引导建项目（而不是禁死）。
+  const noProjectsAtAll = globalProjectStatus === "ready" && globalProjects.length === 0;
+  const allViewBlocked = globalProjectStatus === "ready" && globalProjects.length > 0 && globalProjectId === 0;
   const [name, setName] = React.useState("");
   const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
   const [description, setDescription] = React.useState("");
@@ -3584,6 +3637,15 @@ function CreateTaskSheet({
       .catch(() => setCompanies([]));
   }, []);
 
+  // ?create=1 深链直接打开创建面板（project_id=N 的预选由全局 store 承接）；用掉即清。
+  const deepLinkRouter = useRouter();
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") !== "1") return;
+    setOpen(true);
+    void deepLinkRouter.replace("/function/tasks");
+  }, [deepLinkRouter]);
+
   // pickFiles uploads the chosen files into this draft's staging dir and appends their
   // absolute paths to the description; the task's agents open them by path via Read/Bash.
   async function pickFiles(files: FileList | null) {
@@ -3611,6 +3673,16 @@ function CreateTaskSheet({
       toast.error("请填写描述与目标");
       return;
     }
+    if (!boundProjectId) {
+      // 强绑定：任务必须挂项目；零项目新部署引导先建项目。
+      toast.error(
+        noProjectsAtAll
+          ? "还没有项目：任务必须挂在项目下——先创建项目，再回来新建任务"
+          : "请先在顶栏选择具体项目（「全部」视图不能创建任务）",
+        { duration: 6000 },
+      );
+      return;
+    }
     if (profiles.length === 0) {
       // 冷启动防呆（体检 O1）：零 LLM 通道的任务必死——在创建前拦下并给出路。
       toast.error("尚未配置任何 LLM 通道——请先到「系统 → LLM」添加并设为激活，否则任务无法推进", { duration: 8000 });
@@ -3632,6 +3704,7 @@ function CreateTaskSheet({
         llmProfileIds: llmProfileIDs.map(Number),
         sourceTaskIds: sourceTaskIDs,
         companyIds: companyIDs,
+        projectId: boundProjectId,
         timeoutSeconds: timeoutSec,
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
@@ -3681,15 +3754,46 @@ function CreateTaskSheet({
       <SheetContent
         ref={sheetContentRef}
         side="right"
-        className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
+        className="flex w-full! max-w-none! flex-col gap-0 overflow-hidden p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
       >
-        <SheetHeader className="border-b p-6">
+        <SheetHeader className="shrink-0 border-b p-6">
           <SheetTitle>新建任务</SheetTitle>
           <SheetDescription>填写测试对象与目标，高级参数可按需展开。</SheetDescription>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
           <div className="grid gap-5">
+            {noProjectsAtAll && (
+              <div className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/15 p-4">
+                <div className="flex-1 text-sm">
+                  <div className="font-medium text-warning">还没有项目</div>
+                  <div className="text-muted-foreground">任务必须挂在项目下——先创建一个项目，再回来新建任务。</div>
+                </div>
+                <Button size="sm" asChild>
+                  <Link href="/function/projects?create=1">去创建项目</Link>
+                </Button>
+              </div>
+            )}
+            {allViewBlocked && (
+              <Alert variant="destructive">
+                <AlertTitle>当前处于「全部」视图，不能创建任务</AlertTitle>
+                <AlertDescription>请先在顶栏项目切换器选择一个具体项目，再回来新建任务。</AlertDescription>
+              </Alert>
+            )}
+            {boundProject && (
+              <Field>
+                <FieldLabel>归属项目</FieldLabel>
+                <div className="text-sm">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <FolderKanbanIcon className="size-3.5 text-primary" />
+                    {boundProject.name}
+                  </span>
+                  <FieldDescription>
+                    创建后自动挂到当前项目（不可改）；项目范围（域名/网段）种成本任务的初始任务范围。
+                  </FieldDescription>
+                </div>
+              </Field>
+            )}
             <TaskTemplateControls
               description={description}
               goal={goal}
@@ -3969,11 +4073,11 @@ function CreateTaskSheet({
           </div>
         </div>
 
-        <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
+        <SheetFooter className="flex shrink-0 flex-row flex-wrap justify-end gap-2 border-t p-4">
           <SheetClose asChild>
             <Button variant="outline">取消</Button>
           </SheetClose>
-          <Button onClick={createTask} disabled={creating || uploading}>
+          <Button onClick={createTask} disabled={creating || uploading || !boundProjectId}>
             {creating && <Spinner data-icon="inline-start" />}
             {creating ? "创建中" : "创建"}
           </Button>

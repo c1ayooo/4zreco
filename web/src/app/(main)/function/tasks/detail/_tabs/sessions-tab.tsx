@@ -1670,13 +1670,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* 高度预留：页面头部（标题行 + 目标 + Tabs）在手机上约 11.5rem，加上 p-4 与
-        状态栏后取 18rem；桌面端 lg:p-6 且头部更紧凑，沿用 13rem 留滚动余量。 */}
+      {/* 外层全幅页已把内容区锁成确定高度（页头固定 + 本区内部滚动），
+          这里直接 flex-1 填满剩余空间，不再按页头 rem 估算高度。 */}
       <div
         className={cn(
-          "grid h-[calc(100svh-18rem-var(--statusbar-h))] min-h-0 grid-cols-1 gap-4",
+          "grid min-h-0 flex-1 grid-cols-1 gap-4",
           listOpen ? "grid-rows-[minmax(0,40svh)_minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]",
-          "lg:h-[calc(100svh-13rem)] lg:grid-cols-[18rem_1fr] lg:grid-rows-[minmax(0,1fr)]",
+          "lg:grid-cols-[18rem_1fr] lg:grid-rows-[minmax(0,1fr)]",
         )}
       >
         {/* Left: session list */}

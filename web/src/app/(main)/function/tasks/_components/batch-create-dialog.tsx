@@ -19,15 +19,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { useProjectStore } from "@/stores/project/project-provider";
 
 // 批量建任务（S2 下放自内部版）：每行一个目标；行内可用 "描述 | 目标" 覆盖共享目标。
 // 逐条创建，单条失败不影响其他条目；创建后与单任务走同一 launchTask。
+// 归属项目=全局当前项目（与单任务创建同一强绑定口径）。
 export function BatchCreateDialog({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [text, setText] = React.useState("");
   const [sharedGoal, setSharedGoal] = React.useState("");
   const [autopilot, setAutopilot] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const globalProjectId = useProjectStore((s) => s.projectId);
+  const globalProjects = useProjectStore((s) => s.projects);
+  const boundProject = globalProjects.find((p) => p.id === globalProjectId) ?? null;
 
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
 
@@ -42,7 +47,12 @@ export function BatchCreateDialog({ onCreated }: { onCreated: () => void }) {
     });
     setBusy(true);
     try {
-      const r = await api.createTasksBatch({ items, shared_goal: sharedGoal.trim() || undefined, autopilot });
+      const r = await api.createTasksBatch({
+        items,
+        shared_goal: sharedGoal.trim() || undefined,
+        autopilot,
+        project_id: globalProjectId > 0 ? globalProjectId : undefined,
+      });
       const failed = r.items.filter((i) => i.error);
       if (failed.length) {
         toast.warning(
@@ -89,6 +99,9 @@ export function BatchCreateDialog({ onCreated }: { onCreated: () => void }) {
             <Label>共享目标（可选）</Label>
             <Input value={sharedGoal} onChange={(e) => setSharedGoal(e.target.value)} placeholder="例如：完成授权范围内的漏洞验证" />
           </div>
+          <p className="text-xs text-muted-foreground">
+            归属项目：{boundProject ? boundProject.name : "未选择（顶栏切换器选择项目后创建）"}
+          </p>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <input type="checkbox" checked={autopilot} onChange={(e) => setAutopilot(e.target.checked)} />
             新建任务立即开启自主推进

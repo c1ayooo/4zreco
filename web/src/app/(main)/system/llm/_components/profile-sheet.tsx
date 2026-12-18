@@ -1227,7 +1227,7 @@ export function ProfileSheet({
 
   return (
     <Sheet open={open} onOpenChange={handleClose}>
-      <SheetContent side="right" className="flex w-full! max-w-none! flex-col gap-0 p-0 sm:min-w-[420px]! sm:max-w-xl!">
+      <SheetContent side="right" className="flex w-full! max-w-none! flex-col gap-0 overflow-hidden p-0 sm:min-w-[420px]! sm:max-w-xl!">
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
             {isNew ? "新建模型配置" : `编辑：${profile?.name}`}
@@ -1244,7 +1244,7 @@ export function ProfileSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-4">
           {isNew ? (
             <>
               {/* 步骤指示：编号圆点 + 完成勾 + 连线 */}
@@ -1406,76 +1406,82 @@ export function ProfileSheet({
           )}
         </div>
 
-        {/* 底部操作条 */}
-        <div className="flex items-center gap-2 border-t px-4 py-3">
-          {isNew ? (
-            <>
-              {step > 1 && (
-                <Button variant="outline" size="sm" onClick={() => setStep(step - 1)} disabled={saving}>
-                  <ArrowLeftIcon /> 上一步
-                </Button>
-              )}
-              <div className="ml-auto flex items-center gap-2">
-                {step < 3 ? (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      if (step === 1 && !presetId) {
-                        toast.error("先选择一个厂商预设");
-                        return;
-                      }
-                      if (step === 2) {
-                        if (!name.trim()) {
-                          toast.error("先填写名称");
-                          return;
-                        }
-                        if (!apiKey.trim() && !keyHint) {
-                          toast.error("先粘贴 API Key（没有 Key 的配置无法调用）");
-                          return;
-                        }
-                        if (presetId === "custom-relay" && !baseUrl.trim()) {
-                          toast.error("自定义中转站需要填写 Base URL");
-                          return;
-                        }
-                      }
-                      setStep(step + 1);
-                    }}
-                  >
-                    下一步 <ArrowRightIcon />
-                  </Button>
-                ) : (
-                  <>
-                    <Button variant="outline" size="sm" onClick={() => void save(false)} disabled={saving}>
-                      <SaveIcon /> 仅保存
-                    </Button>
-                    <Button size="sm" onClick={() => void save(saveAndActivate)} disabled={saving}>
-                      {saving ? <Loader2Icon className="animate-spin" /> : <ZapIcon />} 保存{saveAndActivate ? "并激活" : ""}
-                    </Button>
-                  </>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <Button variant="outline" size="sm" onClick={() => void testConnection()} disabled={testing}>
-                {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />} 测试连接
-              </Button>
-              <Button className="ml-auto" size="sm" onClick={() => void save(false)} disabled={saving}>
-                {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} 保存
-              </Button>
-            </>
+        {/* 底部操作区：整块固定（shrink-0），按钮行在最后且可换行，
+            保证内容再长、窗口再矮，保存按钮也始终留在抽屉内。 */}
+        <div className="flex shrink-0 flex-col border-t">
+          {isNew && step === 3 && (
+            <div className="flex items-center gap-2 border-b px-4 py-2 text-sm">
+              <Switch
+                checked={saveAndActivate}
+                onCheckedChange={setSaveAndActivate}
+                id="save-activate"
+                className="shrink-0"
+              />
+              <Label htmlFor="save-activate" className="min-w-0 cursor-pointer text-muted-foreground leading-snug">
+                保存后设为激活配置（现有任务不受影响，下一轮开始使用）
+              </Label>
+            </div>
           )}
-        </div>
-
-        {/* 新建第 3 步的保存并激活开关 */}
-        {isNew && step === 3 && (
-          <div className="flex items-center gap-2 border-t px-4 py-2 text-sm">
-            <Switch checked={saveAndActivate} onCheckedChange={setSaveAndActivate} id="save-activate" />
-            <Label htmlFor="save-activate" className="cursor-pointer text-muted-foreground">
-              保存后设为激活配置（现有任务不受影响，下一轮开始使用）
-            </Label>
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+            {isNew ? (
+              <>
+                {step > 1 && (
+                  <Button variant="outline" size="sm" onClick={() => setStep(step - 1)} disabled={saving}>
+                    <ArrowLeftIcon /> 上一步
+                  </Button>
+                )}
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                  {step < 3 ? (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (step === 1 && !presetId) {
+                          toast.error("先选择一个厂商预设");
+                          return;
+                        }
+                        if (step === 2) {
+                          if (!name.trim()) {
+                            toast.error("先填写名称");
+                            return;
+                          }
+                          if (!apiKey.trim() && !keyHint) {
+                            toast.error("先粘贴 API Key（没有 Key 的配置无法调用）");
+                            return;
+                          }
+                          if (presetId === "custom-relay" && !baseUrl.trim()) {
+                            toast.error("自定义中转站需要填写 Base URL");
+                            return;
+                          }
+                        }
+                        setStep(step + 1);
+                      }}
+                    >
+                      下一步 <ArrowRightIcon />
+                    </Button>
+                  ) : (
+                    <>
+                      <Button variant="outline" size="sm" onClick={() => void save(false)} disabled={saving}>
+                        <SaveIcon /> 仅保存
+                      </Button>
+                      <Button size="sm" onClick={() => void save(saveAndActivate)} disabled={saving}>
+                        {saving ? <Loader2Icon className="animate-spin" /> : <ZapIcon />} 保存{saveAndActivate ? "并激活" : ""}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" size="sm" onClick={() => void testConnection()} disabled={testing}>
+                  {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />} 测试连接
+                </Button>
+                <Button className="ml-auto" size="sm" onClick={() => void save(false)} disabled={saving}>
+                  {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} 保存
+                </Button>
+              </>
+            )}
           </div>
-        )}
+        </div>
 
         {/* 草稿关闭确认 */}
         <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>

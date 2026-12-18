@@ -143,9 +143,10 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-// deleteProject 删项目 = 删干净：先逐个完整删除挂在项目下的活任务（与单任务删除
-// 端点同一条 teardown），再删挂载的对话，最后删项目行。归档冷任务不在此列——
-// 归档包必须可恢复，它们只随项目行解除挂载（FK ON DELETE SET NULL）。
+// deleteProject 删项目 = 删干净：先删挂载的对话（取消在途 chat 后一把删），再逐个
+// 完整删除挂在项目下的活任务（与单任务删除端点同一条 teardown），最后删项目行。
+// 归档冷任务不在此列——归档包必须可恢复，它们只随项目行解除挂载（FK ON DELETE
+// SET NULL）。
 //
 // 这里用 Background：级联要么删完要么明确报错，客户端断连不留半个删了一半的
 // 项目。任务删除中途失败时，已删的任务不回滚，错误文案带出进度；重试自愈
@@ -179,6 +180,19 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 对话先删：本仓库 conversations.task_id 的 FK 是 ON DELETE CASCADE，若先删任务，
+	// 绑定任务的对话会随任务级联消失，圈定列表就落空了。先取消在途 chat 与旁路
+	// 提问（与批量删除端点同款），再一把删，计数也如实。
+	for _, cid := range convIDs {
+		s.cancelConversation(cid)
+		s.cancelSideWhere(func(p sidequestion.Parent) bool { return p.ConversationID == cid })
+	}
+	convDeleted, err := pg.DeleteConversations(convIDs)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
 	tasksDeleted := 0
 	var warnings []string
 	for _, tid := range taskIDs {
@@ -206,17 +220,6 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 			msg = fmt.Sprintf("已删 %d 个任务后中止：%s", tasksDeleted, msg)
 		}
 		writeErr(w, status, msg)
-		return
-	}
-
-	// 对话：先取消在途 chat 与旁路提问（与批量删除端点同款），再一把删。
-	for _, cid := range convIDs {
-		s.cancelConversation(cid)
-		s.cancelSideWhere(func(p sidequestion.Parent) bool { return p.ConversationID == cid })
-	}
-	convDeleted, err := pg.DeleteConversations(convIDs)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 

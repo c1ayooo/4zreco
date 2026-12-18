@@ -64,6 +64,7 @@ import { parseCompanyScopeText } from "@/lib/company-scope";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
 import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
+import { useProjectStore } from "@/stores/project/project-provider";
 
 const METHOD_COLOR: Record<string, string> = {
   GET: "bg-success/15 text-success",
@@ -111,6 +112,11 @@ const TABS: { key: string; label: string; icon: LucideIcon }[] = [
 
 export default function AssetsPage() {
   const { t, tf } = useT();
+  // 全局项目上下文：顶栏切换器选中 projectId>0 时，资产列表/计数/搜索都只
+  // 返回归属该项目的资产（至少被该项目下一个任务关联过）；0=全部。
+  const globalProjectId = useProjectStore((s) => s.projectId);
+  const currentProject = useProjectStore((s) => s.projects.find((p) => p.id === s.projectId) ?? null);
+  const projectFilter = globalProjectId > 0 ? globalProjectId : undefined;
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [companies, setCompanies] = React.useState<Company[]>([]);
@@ -138,6 +144,7 @@ export default function AssetsPage() {
   const [companyDeleting, setCompanyDeleting] = React.useState(false);
 
   // Companies + per-type counts (tab badges) — loaded on demand, no background polling.
+  // 计数按全局项目过滤（选中项目时只统计该项目的资产）。
   const loadMeta = React.useCallback(() => {
     api
       .companies()
@@ -146,12 +153,12 @@ export default function AssetsPage() {
         /* Keep the last successful company snapshot on a transient failure. */
       });
     api
-      .assetCounts()
+      .assetCounts("", projectFilter)
       .then(setCounts)
       .catch(() => {
         /* Keep the last successful counters on a transient failure. */
       });
-  }, []);
+  }, [projectFilter]);
 
   // Manual refresh: reload counts/companies and re-fetch the current page.
   const refresh = React.useCallback(() => {
@@ -239,8 +246,8 @@ export default function AssetsPage() {
     loadMeta();
   }, [loadMeta]);
 
-  // Reset query + page + selection when switching tabs
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tab changes intentionally reset tab-local controls.
+  // Reset query + page + selection when switching tabs or projects
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tab/project changes intentionally reset tab-local controls.
   React.useEffect(() => {
     setQuery("");
     setDslError("");
@@ -249,10 +256,10 @@ export default function AssetsPage() {
     setRowsTab("");
     setTotal(0);
     setLoaded(false);
-  }, [tab]);
+  }, [tab, globalProjectId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: these controls intentionally reset server pagination.
-  React.useEffect(() => setPage(0), [tab, size, query]);
+  React.useEffect(() => setPage(0), [tab, size, query, globalProjectId]);
 
   const dslMode = query.trim() !== "";
 
@@ -266,7 +273,9 @@ export default function AssetsPage() {
     const offset = page * size;
     const run = async () => {
       try {
-        const r = dsl ? await api.searchAssets(dsl, tab, size, offset) : await api.assets(tab, size, offset);
+        const r = dsl
+          ? await api.searchAssets(dsl, tab, size, offset, projectFilter)
+          : await api.assets(tab, size, offset, projectFilter);
         if (assetsRequestRef.current !== request) return;
         setRows(r.assets);
         setRowsTab(tab);
@@ -290,7 +299,7 @@ export default function AssetsPage() {
       clearTimeout(tid);
       if (assetsRequestRef.current === request) assetsRequestRef.current++;
     };
-  }, [tab, page, size, query, refreshKey]);
+  }, [tab, page, size, query, refreshKey, projectFilter]);
 
   React.useEffect(() => {
     if (tab === "company") return;
@@ -325,13 +334,18 @@ export default function AssetsPage() {
   );
 
   return (
-    <div className="flex h-[calc(100vh-10rem)] min-h-0 flex-col gap-4">
+    <div data-fill-viewport className="flex min-h-0 flex-col gap-4">
       <PageHeader
         eyebrow={t("assets.eyebrow")}
         title={t("assets.title")}
         description={t("assets.description")}
         actions={
           <>
+            {currentProject && (
+              <Badge variant="outline" className="font-normal text-xs">
+                {tf("assets.projectScope", "项目：{name}", { name: currentProject.name })}
+              </Badge>
+            )}
             <span className="text-muted-foreground text-sm">
               {tf("assets.totalN", "共 {n} 项资产", { n: totalAssets })}
             </span>

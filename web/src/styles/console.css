@@ -122,6 +122,30 @@
   padding-inline: var(--zrcin-content-inset, 16px);
   padding-bottom: var(--zrcin-gutter, 12px);
 }
+/* 全幅页（任务/漏洞详情）：把内容列锁在视口高度里，页头固定、内容区内部滚动，
+   会话页因此能精确填满剩余空间，不再用固定 rem 估算页头高度。 */
+.c-body:has(> [data-full-bleed]) {
+  height: calc(100dvh - var(--zrcin-gutter, 12px) * 2);
+  overflow: hidden;
+}
+/* 填充页（对话 / 资产 / 工具执行 / LLM 记录 / 日志）：同一机制，保留全局顶栏。
+   页面根节点标 data-fill-viewport（带 -lg 后缀时只在桌面端锁定），吃满顶栏以下的
+   剩余高度、页面内部自己滚动。不再各自用 calc(100vh - Nrem) 估算外壳占位——
+   外壳一改版，那些估算就会整页多出一截可滚动（移动端还会顶到底部导航下面）。 */
+.c-body:has([data-fill-viewport]) {
+  height: calc(100dvh - var(--zrcin-gutter, 12px) * 2);
+}
+[data-fill-viewport] {
+  height: 100%;
+}
+@media (min-width: 1024px) {
+  .c-body:has([data-fill-viewport-lg]) {
+    height: calc(100dvh - var(--zrcin-gutter, 12px) * 2);
+  }
+  [data-fill-viewport-lg] {
+    height: 100%;
+  }
+}
 
 /* 顶栏：浮置圆角卡片（纯色，不用 backdrop-blur）。sticky 悬停时与内容
    之间留出呼吸；圆角与 rail 一致，边线 hairline。 */
@@ -155,7 +179,9 @@
   white-space: nowrap;
 }
 .c-crumbs b {
-  flex: none;
+  /* 窄屏显示的当前页名：空间不够时省略，而不是被容器硬切掉 */
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--ink-1);
   font-weight: 600;
   overflow: hidden;
@@ -334,17 +360,6 @@
   border-color: var(--primary);
 }
 
-/* 全高页面（对话）按新外壳重算视口：状态条 + 命令栏 + 移动端底栏 */
-.c-chat-page {
-  height: calc(100svh - var(--statusbar-h) - var(--console-topbar) - var(--zrcin-gutter, 12px) * 2);
-}
-
-@media (max-width: 900px) {
-  .c-chat-page {
-    height: calc(100svh - var(--statusbar-h) - var(--console-topbar) - 56px - var(--zrcin-gutter, 12px) * 2);
-  }
-}
-
 /* 任务详情工具栏：移动端压成单行横向滚动，避免 300+px 的头部占满视口 */
 @media (max-width: 640px) {
   .c-detail-toolbar {
@@ -386,6 +401,12 @@
 }
 
 @media (max-width: 900px) {
+  .c-body:has(> [data-full-bleed]),
+  .c-body:has([data-fill-viewport]) {
+    height: calc(100dvh - var(--zrcin-gutter, 12px) * 2 - 56px - env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 900px) {
   .c-app {
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: calc(56px + env(safe-area-inset-bottom) + var(--zrcin-gutter, 12px));
@@ -400,11 +421,13 @@
     padding: 0 12px;
     gap: 8px;
   }
+  /* 面包屑按内容宽度起步，剩余空间全给弹性间隔：此前两者同为 flex:1 平分剩余，
+     面包屑放不下自己的内容，当前页名被硬切 */
   .c-crumbs {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
     max-width: none;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
   .c-crumb-app {
     display: none;
@@ -416,7 +439,7 @@
     display: none;
   }
   .c-spacer {
-    flex: 1;
+    flex: 1 1 0%;
   }
   .c-mobile-nav {
     position: fixed;

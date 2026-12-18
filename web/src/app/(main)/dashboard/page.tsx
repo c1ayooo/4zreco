@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Progress } from "@/components/ui/progress";
+import { VulnCalendar } from "@/components/vuln-calendar";
 import { api } from "@/lib/api";
 import type {
   Activity,
@@ -157,6 +158,10 @@ export default function DashboardPage() {
   const [_skills, setSkills] = React.useState<SkillItem[]>([]);
   const [tools, setTools] = React.useState<Tool[]>([]);
   const [llmProfiles, setLLMProfiles] = React.useState<LLMProfile[]>([]);
+  // 漏洞日历（4zrcin 移植）：全量发现列表（后端无分页路径上限 500 条、已瘦身）。
+  // 独立低频轮询（60s）——日历是长程视图，不值得跟随 5s 快轮询。
+  const [calendarFindings, setCalendarFindings] = React.useState<Finding[]>([]);
+  const [calendarLoading, setCalendarLoading] = React.useState(true);
 
   // The task list is the most expensive dashboard source. Poll it independently
   // so a large history cannot hold back every other dashboard panel.
@@ -266,6 +271,27 @@ export default function DashboardPage() {
     return () => {
       alive = false;
       clearInterval(t);
+    };
+  }, []);
+
+  // 漏洞日历数据源（60s 低频轮询；失败保旧，不打扰页面）。
+  React.useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const list = await api.findings();
+        if (!alive) return;
+        setCalendarFindings(list);
+        setCalendarLoading(false);
+      } catch {
+        if (alive) setCalendarLoading(false); // 保留上一次数据
+      }
+    };
+    void load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
     };
   }, []);
 
@@ -568,6 +594,9 @@ export default function DashboardPage() {
           </AlertDescription>
         </Alert>
       )}
+
+      {/* ── Row 1.5: 漏洞日历（4zrcin 移植；宽表式热力图独占一行，Token 消耗殿后） ── */}
+      <VulnCalendar vulns={calendarFindings} loading={calendarLoading} />
 
       {/* ── Row 2: LLM Token 消耗 ── */}
       <Card className="p-4">
@@ -953,6 +982,7 @@ export default function DashboardPage() {
             </Link>
           </div>
         </div>
+        <div className="overflow-x-auto">
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="border-b">
@@ -1022,6 +1052,7 @@ export default function DashboardPage() {
             )}
           </tbody>
         </table>
+        </div>
       </Card>
 
       {/* ── Row 5: 资产分布 | 流量状态码 | 拦截 & 待审批 ── */}

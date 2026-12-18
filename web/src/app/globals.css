@@ -86,6 +86,12 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  /* 漏洞日历热力图的严重度红阶：同一红色相，等级越高越红；
+     只表达格子深浅，不占用状态语义色（4zrcin 同款）。 */
+  --color-sev-low: var(--sev-low);
+  --color-sev-medium: var(--sev-medium);
+  --color-sev-high: var(--sev-high);
+  --color-sev-critical: var(--sev-critical);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -202,6 +208,13 @@
   --chart-4: #a34f78;
   --chart-5: #6a55b5;
 
+  /* 漏洞日历严重度红阶（同一红色相，等级越高越红）：只编码格子深浅，
+     不占用语义判定色；critical 在白纸上仍可读。 */
+  --sev-low: #f6d3cd;
+  --sev-medium: #eb9f95;
+  --sev-high: #cf5c50;
+  --sev-critical: #a12b24;
+
   /* rail 独立一套令牌（surface-1 底 + hairline 边） */
   --sidebar: #e9eef4;
   --sidebar-foreground: #101822;
@@ -289,6 +302,12 @@
   --chart-3: #f2b872;
   --chart-4: #f0a6c4;
   --chart-5: #b9a6ff;
+
+  /* 严重度红阶（暗色）：最弱一档仍与 --card 分离，最重一档是最亮的红。 */
+  --sev-low: #521f24;
+  --sev-medium: #8f2f2e;
+  --sev-high: #cf4b3f;
+  --sev-critical: #ff5f52;
 
   --sidebar: #070a0f;
   --sidebar-foreground: #d8e0ea;

@@ -219,9 +219,9 @@ function FindingDetailInner() {
   const title = finding.name || finding.vulnclass || t("findings.unclassified");
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
-      {/* Sticky header */}
-      <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
+    <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
+      {/* Header：全幅页整页锁在视口内，页头固定、内容区自己滚动 */}
+      <header className="flex shrink-0 flex-col gap-2 border-b bg-background px-4 py-2.5 lg:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="ghost" size="icon" className="size-7">
             <Link href={backTarget.href} title={backTarget.label} aria-label={backTarget.label}>
@@ -264,8 +264,8 @@ function FindingDetailInner() {
         </TabsList>
       </header>
 
-      {/* Tab content */}
-      <div className="flex-1 p-4 lg:p-6">
+      {/* Tab content：容器高度已被全幅页布局锁定，这里负责滚动 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
         {/* 概览：左（摘要 + 证据）/ 右（状态区） */}
         <TabsContent value="overview" className="mt-0">
           <div className="grid gap-4 lg:grid-cols-3">

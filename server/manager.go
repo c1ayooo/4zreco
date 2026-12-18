@@ -855,20 +855,23 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	// Asset auto-completion engine (§5): HTTP probes routed through the recording
 	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
-	// 三段式流量模式。存量只有 traffic_capture bool：false→off，true→full
-	// （保持旧版本语义，不改变公开版默认关闭的安全边界）。
+	// 三段式流量模式。默认开启（evidence：正常抓取、只长期保留证据相关流量）；
+	// 存量只有 traffic_capture bool：显式设置过则 false→off / true→full 保持旧语义。
 	mode := ""
 	if v, ok, _ := pg.GetSetting(settingTrafficMode); ok && strings.TrimSpace(v) != "" {
 		mode = strings.ToLower(strings.TrimSpace(v))
 		if mode != "off" && mode != "evidence" && mode != "full" {
 			mode = "off"
 		}
-	} else {
+	} else if raw, ok, _ := pg.GetSetting(settingTrafficCapture); ok && strings.TrimSpace(raw) != "" {
 		if pg.GetBool(settingTrafficCapture, false) {
 			mode = "full"
 		} else {
 			mode = "off"
 		}
+		_ = pg.SetSetting(settingTrafficMode, mode)
+	} else {
+		mode = "evidence"
 		_ = pg.SetSetting(settingTrafficMode, mode)
 	}
 	_ = pg.SetBool(settingTrafficCapture, mode != "off")

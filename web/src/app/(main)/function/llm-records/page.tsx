@@ -272,7 +272,7 @@ export default function LLMRecordsPage() {
   const rangeEnd = page * size + records.length;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 lg:h-[calc(100svh-7.5rem)] lg:flex-none">
+    <div data-fill-viewport-lg className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-none">
       {/* Header */}
       <div className="mb-1 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">SYSTEM / LLM RECORDS</div>
       <div className="flex items-center justify-between gap-4">
@@ -410,7 +410,8 @@ export default function LLMRecordsPage() {
       {/* History table + inline detail (Burp-style split) */}
       <div className="flex min-h-0 flex-col gap-3 lg:flex-1">
         <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [&_[data-slot=table-container]]:overflow-x-visible">
+          {/* 窄屏列宽之和超出卡片：允许横向滚动，而不是右侧整列被裁掉 */}
+          <div className="min-h-0 flex-1 overflow-auto [&_[data-slot=table-container]]:overflow-x-visible">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card max-lg:static">
                 <TableRow>

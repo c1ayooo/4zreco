@@ -380,6 +380,24 @@ func (e *Engine) StopTask(taskID string) {
 	e.deleteMu.Unlock()
 }
 
+// CancelActiveExecs cancels every task's in-flight planner/worker execution
+// context without pausing tasks. Intents return to the frontier (open) and are
+// re-claimed by agents rebuilt from the updated configuration (e.g. traffic
+// capture toggled on mid-run). Used by putSettings after invalidateTaskAgents.
+func (e *Engine) CancelActiveExecs(cause error) {
+	e.execMu.Lock()
+	cancels := make([]context.CancelCauseFunc, 0, len(e.execCancel))
+	for _, cancel := range e.execCancel {
+		if cancel != nil {
+			cancels = append(cancels, cancel)
+		}
+	}
+	e.execMu.Unlock()
+	for _, cancel := range cancels {
+		cancel(cause)
+	}
+}
+
 // cancelExec cancels a task's current per-task exec context (any in-flight
 // planner.Plan / worker.Execute), if present. Shared by Pause and the settle
 // sequence's hard-drain backstop.
@@ -1787,6 +1805,18 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskDone)
 		}
 		log.Printf("[worker %s] task %s 意图 #%d 因任务已完成而取消(stopped)", name, t.ID, intent.ID)
+		e.touch(t.ID)
+		return true
+	}
+	// 出口/流量配置变更（流量捕获开关等）：本轮立即作废，意图退回 open，
+	// 由重新装配后的 Agent（新代理/CA/流量工具）马上重新领取。
+	if ectx.Err() != nil && errors.Is(context.Cause(ectx), agent.AbortSettingsReload) {
+		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
+			log.Printf("[worker %s] task %s 意图 #%d 配置重载回退失败: %v", name, t.ID, intent.ID, err)
+		} else {
+			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopShutdown)
+		}
+		log.Printf("[worker %s] task %s 意图 #%d 因配置变更重新装配 Agent，回到 open 重新领取", name, t.ID, intent.ID)
 		e.touch(t.ID)
 		return true
 	}

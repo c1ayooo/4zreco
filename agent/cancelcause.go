@@ -39,6 +39,8 @@ var (
 		"近 15 分钟内该任务的目标请求全部在连接阶段失败（timeout/refused/no route），没有任何成功请求，平台已自动暂停任务以避免继续消耗 token。已写入的事实、资产、漏洞与证据全部保留；更换出口或目标恢复后，在任务页点「继续」即可恢复")
 	AbortPausedOnReload = cause("paused_on_reload", "后端恢复了任务的暂停状态",
 		"后端启动时根据数据库中持久化的状态恢复了任务暂停。本次运行被取消；正常情况下恢复阶段没有正在运行的 Agent")
+	AbortSettingsReload = cause("settings_reload", "配置变更，重新装配 Agent",
+		"流量捕获/出口等配置变更后，后端主动取消正在运行的 Planner/Worker，让运行中的意图退回 frontier(open) 并用重新装配的 Agent（新代理/CA/流量工具）重新领取执行。已写入的事实、资产与漏洞全部保留")
 	AbortGoalMet = cause("goal_met", "规划者判定任务目标已达成",
 		"规划者判定任务目标已达成并将任务置为 done，随后取消仍在运行的 Worker；这些意图会标记为 stopped，而不是失败")
 	AbortSettleDrainTimeout = cause("settle_drain_timeout", "任务超时收尾的等待时间已用尽",

@@ -5019,19 +5019,25 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.TrafficMode != nil {
-		if err := s.m.SetTrafficMode(*req.TrafficMode); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+	trafficChanged := false
+	if req.TrafficMode != nil || req.TrafficCapture != nil {
+		wasEnabled := s.m.TrafficEnabled()
+		if req.TrafficMode != nil {
+			if err := s.m.SetTrafficMode(*req.TrafficMode); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		} else if req.TrafficCapture != nil {
+			// 旧客户端只有 bool：true 映射到全量，false 关闭。
+			if err := s.m.SetTrafficEnabled(*req.TrafficCapture); err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
 		}
 		changed = true
-	} else if req.TrafficCapture != nil {
-		// 旧客户端只有 bool：true 映射到全量，false 关闭。
-		if err := s.m.SetTrafficEnabled(*req.TrafficCapture); err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
-		changed = true
+		// 只有开关状态翻转（off↔on）才改变代理/CA/流量工具注入；
+		// evidence↔full 只影响保留策略，不必打断运行中的任务。
+		trafficChanged = wasEnabled != s.m.TrafficEnabled()
 	}
 	if req.TrafficRetentionDays != nil {
 		days := *req.TrafficRetentionDays
@@ -5151,6 +5157,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, 500, err.Error())
 				return
 			}
+		}
+		if trafficChanged && s.engine != nil {
+			// 运行中的任务持有旧 Agent（旧代理/CA/流量工具配置）：取消本轮执行，
+			// 意图退回 open 后由重新装配的 Agent 立即重新领取，新流量捕获即时生效。
+			s.engine.CancelActiveExecs(agent.AbortSettingsReload)
 		}
 	}
 	writeJSON(w, 200, s.settingsPayload())

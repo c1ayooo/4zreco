@@ -308,7 +308,7 @@ function ToolEditor({
       </div>
 
       <Separator className="mt-4" />
-      <div className="flex flex-wrap gap-2 p-4">
+      <div className="flex shrink-0 flex-wrap gap-2 p-4">
         <Button size="sm" onClick={save} disabled={saving}>
           <SaveIcon /> 保存
         </Button>
@@ -326,10 +326,10 @@ function ToolGridCard({ tool, onClick }: { tool: Tool; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex min-w-0 flex-col gap-2 rounded-lg border p-4 text-left transition-colors hover:border-primary/50 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium font-mono text-sm">{tool.key}</span>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 break-all font-medium font-mono text-sm">{tool.key}</span>
         {tool.system ? (
           <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
             系统
@@ -450,7 +450,7 @@ export default function ToolsPage() {
                   {query.trim() ? "没有匹配的系统工具" : "（暂无系统工具，等待后端 seed）"}
                 </p>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {systemTools.map((t) => (
                     <ToolGridCard key={t.key} tool={t} onClick={() => openTool(t)} />
                   ))}
@@ -483,7 +483,7 @@ export default function ToolsPage() {
                   {query.trim() ? "没有匹配的自定义工具" : "（暂无自定义工具，点击右上角「新建自定义工具」）"}
                 </p>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {customTools.map((t) => (
                     <ToolGridCard key={t.key} tool={t} onClick={() => openTool(t)} />
                   ))}
@@ -844,7 +844,7 @@ function CustomToolDialog({
         </div>
 
         <Separator />
-        <div className="flex items-center gap-2 p-4">
+        <div className="flex shrink-0 items-center gap-2 p-4">
           <Button size="sm" onClick={save} disabled={saving}>
             <SaveIcon /> {isNew ? "创建" : "保存"}
           </Button>

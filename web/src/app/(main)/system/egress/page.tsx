@@ -143,8 +143,8 @@ export default function EgressPage() {
   return (
     <div className="space-y-4 p-4 md:p-6">
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-3">
-          <div>
+        <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <CardTitle className="flex items-center gap-2">
               <CableIcon className="size-5" /> SSH 跳板
             </CardTitle>
@@ -153,7 +153,7 @@ export default function EgressPage() {
               私钥/密码加密存保险库，接口只返回 credential_id。
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading}>
               <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
             </Button>

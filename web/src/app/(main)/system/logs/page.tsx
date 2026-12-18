@@ -141,12 +141,12 @@ export default function LogsPage() {
   }, [lines]);
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
+    <div data-fill-viewport-lg className="flex flex-1 flex-col gap-3">
       <div>
         <h1 className="font-semibold text-xl tracking-tight">系统日志</h1>
         <p className="text-muted-foreground text-sm">后端实时日志流(planner / worker / 数据库 / 流量 …)</p>
       </div>
-      <div className="flex flex-1 flex-col gap-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             placeholder="过滤(文本 / tag)…"
@@ -190,7 +190,7 @@ export default function LogsPage() {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
           }}
-          className="h-[calc(100vh-14rem)] overflow-auto rounded-lg border bg-card p-2 font-mono text-xs leading-relaxed"
+          className="h-[calc(100vh-14rem)] min-h-0 overflow-auto rounded-lg border bg-card p-2 font-mono text-xs leading-relaxed lg:h-auto lg:flex-1"
         >
           {hasMore && (
             <div className="flex justify-center py-2">

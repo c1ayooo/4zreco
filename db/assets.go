@@ -1154,6 +1154,50 @@ func (s *AssetStore) CountByCompany(companyID int64, typ string) (int, error) {
 	return n, err
 }
 
+// projectAssetCond 是「资产属于某项目」的 SQL 谓词（向 args 追加 projectID）：
+// 资产经 task_ids 关联任务、任务挂 project_id，所以至少被该项目下一个任务
+// 关联过的资产就算项目资产。删任务时 task_ids 会被摘除（DeleteTaskCascade），
+// 归档任务保留 task_ids → 其资产仍算项目资产，删项目时随 FK 解挂。
+func projectAssetCond(args *[]any, projectID int64) string {
+	*args = append(*args, projectID)
+	return fmt.Sprintf(
+		`EXISTS (SELECT 1 FROM tasks t WHERE t.project_id = $%d AND t.id = ANY(assets.task_ids))`,
+		len(*args),
+	)
+}
+
+// QueryByProject returns assets linked to at least one task of the project,
+// optionally filtered by type.
+func (s *AssetStore) QueryByProject(projectID int64, typ string, limit, offset int) ([]*Asset, error) {
+	q := assetSelectCols + ` WHERE `
+	args := []any{}
+	q += projectAssetCond(&args, projectID)
+	if typ != "" {
+		args = append(args, typ)
+		q += fmt.Sprintf(` AND type = $%d`, len(args))
+	}
+	q += pageClause(&args, limit, offset)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanAssets(rows)
+}
+
+func (s *AssetStore) CountByProject(projectID int64, typ string) (int, error) {
+	q := `SELECT count(*) FROM assets WHERE `
+	args := []any{}
+	q += projectAssetCond(&args, projectID)
+	if typ != "" {
+		args = append(args, typ)
+		q += fmt.Sprintf(` AND type = $%d`, len(args))
+	}
+	var n int
+	err := s.db.QueryRow(q, args...).Scan(&n)
+	return n, err
+}
+
 func pageClause(args *[]any, limit, offset int) string {
 	q := ` ORDER BY last_seen DESC, id DESC`
 	if limit > 0 {
@@ -1215,6 +1259,18 @@ func (s *AssetStore) CountByTask(taskID int64, typ string) (int, error) {
 
 func (s *AssetStore) CountsByTypeForTask(taskID int64) (map[string]int, error) {
 	rows, err := s.db.Query(`SELECT type, COUNT(*) FROM assets WHERE $1 = ANY(task_ids) GROUP BY type`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanTypeCounts(rows)
+}
+
+// CountsByTypeForProject 按资产类型统计某项目下的资产数（口径同 QueryByProject）。
+func (s *AssetStore) CountsByTypeForProject(projectID int64) (map[string]int, error) {
+	args := []any{}
+	cond := projectAssetCond(&args, projectID)
+	rows, err := s.db.Query(`SELECT type, COUNT(*) FROM assets WHERE `+cond+` GROUP BY type`, args...)
 	if err != nil {
 		return nil, err
 	}

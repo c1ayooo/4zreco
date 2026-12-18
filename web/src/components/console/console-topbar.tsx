@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { domainForPath } from "./console-nav";
 import { ConsoleUserMenu } from "./console-user-menu";
 import { LanguageSwitcher } from "./language-switcher";
+import { ProjectSwitcher } from "./project-switcher";
 import { useNavLabels } from "./use-nav-labels";
 
 // 版本/代次小徽标（公开版 v0.4.136 保留旧全局头的信息量）：服务器版本 +
@@ -162,6 +163,8 @@ export function ConsoleTopbar() {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
+        {/* 全局项目上下文：任务列表按它过滤、新建任务挂到它 */}
+        <ProjectSwitcher />
       </div>
 
       <nav

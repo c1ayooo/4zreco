@@ -126,7 +126,7 @@ export default function CommandsPage() {
   const rangeEnd = page * size + commands.length;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 lg:h-[calc(100svh-7.5rem)] lg:flex-none">
+    <div data-fill-viewport-lg className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-none">
       {/* Header */}
       <PageHeader
         eyebrow="ACTIONS / TERMINAL"

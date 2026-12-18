@@ -22,6 +22,8 @@ import type {
   FindingTrafficBinding,
   IntentAsset,
   ProgramProfile,
+  Project,
+  ProjectScope,
   RetestState,
   ScopeRow,
   Task,
@@ -121,6 +123,64 @@ const mockEvidenceBodies: Record<string, { req: string; resp: string }> = {
 const mockFindingTraffic: Record<string, FindingTrafficBinding[]> = {};
 const mockFindingTrafficVersion: Record<string, number> = {};
 let mockBindingSeq = 900;
+
+// ── projects（demo 内存态；真实后端为 PostgreSQL）──
+let mockProjectSeq = 2;
+const mockProjects: Project[] = [
+  {
+    id: 1,
+    name: "Acme 内网渗透",
+    description: "演示项目：Acme 校内网授权测试。",
+    status: "active",
+    task_count: 0,
+    conversation_count: 0,
+    scope: [
+      { id: 1, project_id: 1, kind: "domain", domain: "acme.example", raw: "acme.example", created_at: new Date().toISOString() },
+      { id: 2, project_id: 1, kind: "cidr", net: "198.51.100.0/24", raw: "198.51.100.0/24", created_at: new Date().toISOString() },
+    ],
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: 2,
+    name: "演示预研",
+    description: "空项目，用于演示「全部/项目」切换。",
+    status: "active",
+    task_count: 0,
+    conversation_count: 0,
+    scope: [],
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+];
+// 初始 task_count：挂在各项目下的 demo 任务数。
+for (const project of mockProjects) {
+  project.task_count = D.tasks.filter((task) => task.project_id === project.id).length;
+}
+function mockParseProjectScopeLine(line: string): ProjectScope | null {
+  const value = line.trim();
+  if (!value || value.startsWith("#")) return null;
+  const created_at = new Date().toISOString();
+  const base = { raw: value, created_at } as const;
+  if (/^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(value)) {
+    const kind = value.includes("/") ? "cidr" : "ip";
+    return { ...base, project_id: 0, kind, net: value } as ProjectScope;
+  }
+  // 域名：含点且无空格、无协议前缀的兜底判定；其余按关键词。
+  if (/^[a-z0-9*.-]+(\.[a-z-]+)+$/i.test(value)) {
+    return { ...base, project_id: 0, kind: "domain", domain: value.replace(/^\*\./, "") } as ProjectScope;
+  }
+  return { ...base, project_id: 0, kind: "keyword", value } as ProjectScope;
+}
+function mockProjectEnrich() {
+  for (const project of mockProjects) {
+    project.task_count = mockTasks.filter((task) => task.project_id === project.id).length;
+    project.conversation_count = mockConversations.length;
+  }
+}
+function mockProjectByID(id: number): Project | undefined {
+  return mockProjects.find((project) => project.id === id);
+}
 
 function mockBuildSnapshot(trafficId: string): TrafficEvidenceSnapshot {
   const exchange = mockExchangeById.get(trafficId);
@@ -1568,7 +1628,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   // ── tasks ──
   if (path === "/tasks" && m === "GET") {
     sortMockTasks();
-    return { tasks: mockTasks.map(publicMockTask), active: mockActiveTask };
+    // project_id=N：按归属项目过滤（与真实后端 ?project_id= 同语义）。
+    const projectFilter = Number(q.get("project_id") || "0");
+    const list = projectFilter > 0 ? mockTasks.filter((task) => task.project_id === projectFilter) : mockTasks;
+    return { tasks: list.map(publicMockTask), active: mockActiveTask };
   }
   if (path === "/tasks" && m === "POST") {
     let suffix = 1;
@@ -1584,6 +1647,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const categoryID = typeof b.category_id === "number" ? b.category_id : undefined;
     const category = categoryID === undefined ? undefined : mockTaskCategories.find((item) => item.id === categoryID);
     if (categoryID !== undefined && !category) throw new Error("任务分类不存在");
+    const projectID = typeof b.project_id === "number" && b.project_id > 0 ? b.project_id : undefined;
+    if (projectID !== undefined && !mockProjectByID(projectID)) throw new Error("归属项目不存在");
     const created: Task = {
       id,
       name: String(b.name ?? ""),
@@ -1609,6 +1674,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       llm_failover_state: profileIDs.length ? "ready" : "default",
       source_task_ids: sourceTaskIDs,
       company_ids: companyIDs,
+      project_id: projectID,
     };
     const numericTaskID = nextMockTaskAssetID++;
     mockTaskAssetIDs.set(id, numericTaskID);
@@ -1628,6 +1694,87 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     mockActiveTask = id;
     return created;
   }
+  // ── projects（任务/对话的归属主轴；demo 内存态）──
+  if (path === "/projects" && m === "GET") {
+    mockProjectEnrich();
+    return { projects: structuredClone(mockProjects) };
+  }
+  if (path === "/projects" && m === "POST") {
+    const name = String(b.name ?? "").trim();
+    if (!name) throw new Error("项目名称不能为空");
+    if ([...name].length > 120) throw new Error("项目名称最多 120 个字符");
+    const now = new Date().toISOString();
+    const project: Project = {
+      id: ++mockProjectSeq,
+      name,
+      description: String(b.description ?? "").trim(),
+      status: "active",
+      task_count: 0,
+      conversation_count: 0,
+      scope: [],
+      created_at: now,
+      updated_at: now,
+    };
+    mockProjects.unshift(project);
+    return structuredClone(project);
+  }
+  if (seg[0] === "projects" && seg[1] && seg.length === 2) {
+    const project = mockProjectByID(Number(seg[1]));
+    if (!project) throw new Error("项目不存在");
+    if (m === "PATCH") {
+      const name = String(b.name ?? "").trim();
+      if (!name) throw new Error("项目名称不能为空");
+      const status = String(b.status ?? "active");
+      if (status !== "active" && status !== "archived") throw new Error("status 只能为 active 或 archived");
+      project.name = name;
+      project.description = String(b.description ?? "").trim();
+      project.status = status;
+      project.updated_at = new Date().toISOString();
+      mockProjectEnrich();
+      return structuredClone(project);
+    }
+    if (m === "DELETE") {
+      const index = mockProjects.findIndex((item) => item.id === project.id);
+      if (index >= 0) mockProjects.splice(index, 1);
+      // demo：挂载任务/对话一并解除归属（真实后端为级联删除）。
+      for (const task of mockTasks) if (task.project_id === project.id) task.project_id = undefined;
+      for (const conv of mockConversations) if (conv.project_id === project.id) conv.project_id = undefined;
+      return { ok: true, tasks_deleted: 0, conversations_deleted: 0 };
+    }
+  }
+  if (seg[0] === "projects" && seg[1] && seg[2] === "scope" && seg.length === 3 && m === "POST") {
+    const project = mockProjectByID(Number(seg[1]));
+    if (!project) throw new Error("项目不存在");
+    const scope = String(b.scope ?? "");
+    const reason = String(b.reason ?? "").trim();
+    let added = 0;
+    let skipped = 0;
+    const errors: string[] = [];
+    for (const line of scope.split("\n")) {
+      const rule = mockParseProjectScopeLine(line);
+      if (!rule) {
+        if (line.trim() && !line.trim().startsWith("#")) errors.push(`${line.trim()}: 无法识别（demo 只识别域名/IP/CIDR/关键词）`);
+        continue;
+      }
+      if (project.scope.some((existing) => existing.raw === rule.raw)) {
+        skipped++;
+        continue;
+      }
+      project.scope.push({ ...rule, project_id: project.id, id: project.scope.length + 1 + mockProjectSeq * 1000, reason: reason || undefined });
+      added++;
+    }
+    mockProjectEnrich();
+    return { added, skipped, invalid: errors.length, errors, project: structuredClone(project) };
+  }
+  if (seg[0] === "projects" && seg[1] && seg[2] === "scope" && seg[3] && seg.length === 4 && m === "DELETE") {
+    const project = mockProjectByID(Number(seg[1]));
+    if (!project) throw new Error("项目不存在");
+    const sid = Number(seg[3]);
+    project.scope = project.scope.filter((rule) => rule.id !== sid);
+    mockProjectEnrich();
+    return { ok: true };
+  }
+
   if (path === "/task-categories" && m === "GET") return { categories: mockTaskCategorySnapshot() };
   if (path === "/task-categories" && m === "POST") {
     const name = normalizedTemplateName(b.name);
@@ -2970,6 +3117,16 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (typeof b.pinned === "boolean") {
       conversation.pinned = b.pinned;
       conversation.pinned_at = b.pinned ? (conversation.pinned_at ?? new Date().toISOString()) : null;
+    }
+    // task_id/project_id：0=清除；task_id>0 时项目对齐到任务所属项目（demo 同真实后端口径）。
+    if (b.task_id !== undefined) {
+      const taskID = Number(b.task_id) || 0;
+      conversation.task_id = taskID > 0 ? taskID : undefined;
+      const boundTask = taskID > 0 ? mockTasks.find((item) => item.id === String(taskID)) : undefined;
+      conversation.project_id = boundTask?.project_id ?? undefined;
+    } else if (b.project_id !== undefined) {
+      const pid = Number(b.project_id) || 0;
+      conversation.project_id = pid > 0 ? pid : undefined;
     }
     conversation.updated_at = new Date().toISOString();
     sortMockConversations();

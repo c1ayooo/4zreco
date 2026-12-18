@@ -181,7 +181,7 @@ export function PlanReviewSheet({
           </div>
         </ScrollArea>
 
-        <div className="border-t px-4 py-3">
+        <div className="shrink-0 border-t px-4 py-3">
           <Textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
