@@ -3,7 +3,7 @@ import { createStore } from "zustand/vanilla";
 import { api } from "@/lib/api";
 import type { Project } from "@/lib/types";
 
-export const PROJECT_ID_STORAGE_KEY = "pojun_project_id";
+export const PROJECT_ID_STORAGE_KEY = "4zreco_project_id";
 
 export type ProjectStatus = "idle" | "loading" | "ready";
 

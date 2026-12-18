@@ -7,10 +7,10 @@
 
 ## 0. 结论（TL;DR）
 
-**采用「技能层集成」**：不整体搬运 rea（248MB Node 重仓、与 Pojun Go 单体架构不匹配），
-而是把 rea 最有价值的逆向方法论固化成 3 个 Pojun 内置技能
+**采用「技能层集成」**：不整体搬运 rea（248MB Node 重仓、与 4zreco Go 单体架构不匹配），
+而是把 rea 最有价值的逆向方法论固化成 3 个 4zreco 内置技能
 （`rea-binary-reversing` / `rea-app-behavior-analysis` / `rea-vuln-verification`），
-工具侧全部复用 Pojun 已有能力（Bash + 宿主工具 + code_audit/js_audit/流量/资产/证据体系），
+工具侧全部复用 4zreco 已有能力（Bash + 宿主工具 + code_audit/js_audit/流量/资产/证据体系），
 并配套 `scripts/sync-rea-skills.sh` 做按 pin 的脚本化更新。
 rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**，理由见 §4。
 
@@ -20,7 +20,7 @@ rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**�
 |---|---|---|
 | `.agents/skills/reverse-engineer-anything/SKILL.md`（34KB）+ 8 个 references | 核心方法论：先路由目标类型、摘要优先、Evidence 台账、静态/动态对照、观察-推断-未知三分 | **高**：方法论可移植 |
 | `bridge/ghidra` `bridge/ida` `bridge/cutter` `hopper_bridge.py` | 外部反汇编器的 MCP/Python 桥 | 中：本质是把 GUI 工具暴露给 Agent 调 |
-| `bridge/android` `bridge/mitmproxy` | APK 拆解/流量捕获桥 | 中：Pojun 已有同能力（apk-reverse skill + 平台 traffic） |
+| `bridge/android` `bridge/mitmproxy` | APK 拆解/流量捕获桥 | 中：4zreco 已有同能力（apk-reverse skill + 平台 traffic） |
 | `bridge/pwndbg` `bridge/pwntools` | 调试/利用开发桥 | 中：宿主 gdb/pwntools 可直接替代 |
 | `bridge/native` `bridge/nativeaot` `bridge/process` `bridge/agentenv` | 原生分析/进程捕获/环境打包 | 中低：Bash 原生命令等价；AgentEnv 是 rea 独有产品形态 |
 | `docs/guides/native/*`（ELF/PE/Mach-O/Go/Rust/固件）、`docs/guides/runtime/*`（frida/process-capture）、`docs/guides/web/*` | 分格式深挖手册（native-investigation 141KB 等） | 高：知识密度大，按需翻译 |
@@ -28,9 +28,9 @@ rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**�
 
 ## 2. 能力映射表（决策依据）
 
-### A. 直接映射（不搬代码，Pojun 已有等价能力）
+### A. 直接映射（不搬代码，4zreco 已有等价能力）
 
-| rea 能力 | Pojun 现有等价 | 说明 |
+| rea 能力 | 4zreco 现有等价 | 说明 |
 |---|---|---|
 | APK 拆解/Jadx/apktool/Frida 桥（bridge/android） | `apk-reverse`（自带 decode/frida-run/rebuild-sign-install 脚本）+ 宿主工具 | 已有，且比桥更贴合平台证据链 |
 | 流量捕获（bridge/mitmproxy） | 平台 traffic 捕获（默认开）+ mitmproxy 宿主 | 已有，平台捕获带 MITM 留痕 |
@@ -46,7 +46,7 @@ rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**�
 | rea 方法论 | 新 skill | 原因 |
 |---|---|---|
 | 原生二进制/固件/打包产物的「先路由-再拆解」工作流 + 分格式手册 | `rea-binary-reversing` | 现有 `binary-mobile-reversing` 以移动端为主、原生二进制只有 4 行；rea 的 native 手册是同类里最全的 |
-| 运行时观察（谁执行-观察谁、静态↔动态对照、hook/捕获纪律） | `rea-app-behavior-analysis` | Pojun 没有独立的「动态行为分析」方法论技能；frida/strace/playwright 散在各处 |
+| 运行时观察（谁执行-观察谁、静态↔动态对照、hook/捕获纪律） | `rea-app-behavior-analysis` | 4zreco 没有独立的「动态行为分析」方法论技能；frida/strace/playwright 散在各处 |
 | 逆向结论 → 可复算最小验证（复算/实调/差异对照/台账收口） | `rea-vuln-verification` | `pentest-verification` 是落库前影响阶梯自检，缺「逆向→验证」的技术执行链 |
 
 ### C. 工具封装评估（评估后不做）
@@ -54,8 +54,8 @@ rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**�
 | 候选 | 决策 | 理由 |
 |---|---|---|
 | bridge/ghidra、ida、cutter、hopper 的 Go 封装 | **不做** | 这些桥依赖宿主的 GUI/服务端（Ghidra/IDA 进程），封装只是再包一层协议；Bash 直调 headless 命令等价且零维护 |
-| rea MCP server 整体接入 | **不做** | 与 Pojun Go 单体 + norma 技能体系不匹配；引入 Node 运行时与 MCP 注册复杂度，收益低于技能层集成 |
-| AgentEnv 环境打包（environments/desktop-build） | **不做** | rea 独有产品形态，Pojun 无对应概念（无 AgentEnv 消费者） |
+| rea MCP server 整体接入 | **不做** | 与 4zreco Go 单体 + norma 技能体系不匹配；引入 Node 运行时与 MCP 注册复杂度，收益低于技能层集成 |
+| AgentEnv 环境打包（environments/desktop-build） | **不做** | rea 独有产品形态，4zreco 无对应概念（无 AgentEnv 消费者） |
 | 固件抽取（extract_firmware） | **不封装，命令直用** | `binwalk -e`/`unblob` 一行命令，技能里写清即可 |
 
 ### D. 后续可选（记入演进项，不在本 PR）
@@ -66,10 +66,10 @@ rea 的 bridge 分析器（Ghidra/IDA/Cutter/pwndbg 等）**不做 Go 封装**�
 ## 3. 取舍理由（为什么不整体搬运）
 
 1. **体积与形态**：rea 仓库 ~248MB，Node/TypeScript，含多 agent 框架适配层
-   （.claude-plugin/.cursor-plugin/.codex-plugin）。Pojun 是 Go 单体 + PostgreSQL，
+   （.claude-plugin/.cursor-plugin/.codex-plugin）。4zreco 是 Go 单体 + PostgreSQL，
    skills 是 norma 从 `skills/` 目录加载的 SKILL.md——整体搬运意味着引入一整套
    无关运行时，且大部分内容（框架适配、npm 发布、CI）对渗透任务零价值。
-2. **能力重叠**：rea 的 APK/流量/浏览器能力 Pojun 已有更贴合自身证据链的实现
+2. **能力重叠**：rea 的 APK/流量/浏览器能力 4zreco 已有更贴合自身证据链的实现
    （§2-A），搬运只会制造双通道与维护负担。
 3. **方法论才是核心资产**：rea 真正稀缺的是「逆向工作流纪律」——先路由、
    摘要优先、观察/推断/未知三分、静态≠运行、证据台账。这些以 SKILL.md 形式
@@ -108,7 +108,7 @@ skills/rea-version.json       # 版本记录：pin/commit/fetched_at/文件-blo�
   （fetched_at 只在实际变化时刷新）。
 - **映射白名单**：只同步与三条技能线强相关的 5 个 references；
   environments/desktop-build/connection-and-recovery 明确不搬（§2-C 理由）。
-- 使用方式与缓存目录（默认 `~/.cache/pojun/rea-upstream`）见脚本头注释与
+- 使用方式与缓存目录（默认 `~/.cache/4zreco/rea-upstream`）见脚本头注释与
   `skills/rea-version.json` 的 note 字段。
 
 ## 6. 提示词与注册调整

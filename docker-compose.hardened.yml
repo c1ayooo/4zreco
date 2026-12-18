@@ -1,4 +1,4 @@
-# 蜜罐反制加固配置档（issue #118）——覆盖默认 docker-compose.yml 中的 pojun 服务。
+# 蜜罐反制加固配置档（issue #118）——覆盖默认 docker-compose.yml 中的 4zreco 服务。
 #
 # 用法（与默认档叠加，本档只写差异）：
 #   docker compose -f docker-compose.yml -f docker-compose.hardened.yml up -d
@@ -20,15 +20,15 @@
 #      能力：低端口绑定（listener）、RAW socket（nmap SYN 扫描）。SYN 之外的
 #      需要提权的能力（装驱动、改系统文件、挂载）全部消失。
 #   3. read_only: true —— 根文件系统只读。/tmp 走 tmpfs。副作用：
-#      一键更新/回滚（selfupdate 要写 /app/pojun）不可用，请用镜像升级；
-#      运行期一键装工具（hostd）不可用（已用 POJUN_PREINSTALL_TOOLS=0 关掉），
+#      一键更新/回滚（selfupdate 要写 /app/4zreco）不可用，请用镜像升级；
+#      运行期一键装工具（hostd）不可用（已用 ZRECO_PREINSTALL_TOOLS=0 关掉），
 #      工具以镜像内置为准。
 #   4. 出站限制不在 compose 能表达的范围内（Docker 无内置 per-container 出站
-#      防火墙）——请配合 Pojun 的出口代理/记录代理（EGRESS_PROXY）使用，
+#      防火墙）——请配合 4zreco 的出口代理/记录代理（EGRESS_PROXY）使用，
 #      见文档「出站白名单」一节。
 services:
-  pojun:
-    # 非 root 运行（镜像已预建 pojun UID/GID 10001 并授权 /app/data）。
+  4zreco:
+    # 非 root 运行（镜像已预建 4zreco UID/GID 10001 并授权 /app/data）。
     user: "10001:10001"
     cap_drop:
       - ALL
@@ -42,17 +42,17 @@ services:
       - /tmp:size=1g
     environment:
       # 蜜罐反制防线（Go 层；默认即开，这里显式写出便于运维核对）：
-      #   POJUN_HONEYPOT_GUARD=off            整体关闭
-      #   POJUN_HONEYPOT_MODE=audit|block|ask 高危执行模式（curl|bash、pickle、
+      #   ZRECO_HONEYPOT_GUARD=off            整体关闭
+      #   ZRECO_HONEYPOT_MODE=audit|block|ask 高危执行模式（curl|bash、pickle、
       #                                        pip install 目标包…）命中策略，默认 audit
       #                                        （审批由内置拦截规则 v7 批次承担）
-      #   POJUN_HONEYPOT_QUARANTINE_MODE=audit|block|ask
+      #   ZRECO_HONEYPOT_QUARANTINE_MODE=audit|block|ask
       #                                        隔离目录执行策略，默认 block
-      POJUN_HONEYPOT_GUARD: "on"
-      POJUN_HONEYPOT_MODE: "audit"
-      POJUN_HONEYPOT_QUARANTINE_MODE: "block"
+      ZRECO_HONEYPOT_GUARD: "on"
+      ZRECO_HONEYPOT_MODE: "audit"
+      ZRECO_HONEYPOT_QUARANTINE_MODE: "block"
       # 非 root + 只读根：运行期装工具不可用，关闭首次启动预装（镜像工具为准）。
-      POJUN_PREINSTALL_TOOLS: "0"
+      ZRECO_PREINSTALL_TOOLS: "0"
     volumes:
       # 宿主侧 data/ 与 skills/ 照常挂载；skills 只读。
       - ./data:/app/data

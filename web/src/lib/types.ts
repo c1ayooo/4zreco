@@ -1,4 +1,4 @@
-// POJUN domain model — types used across the UI.
+// 4ZRECO domain model — types used across the UI.
 // Derived from the functional spec (section 7: 关键数据形状).
 
 export type TaskStatus = "created" | "queued" | "running" | "paused" | "done" | "failed" | "timeout";
@@ -1346,10 +1346,10 @@ export interface Settings {
   // MITM 上游；关闭捕获时直接注入 agent 的 bash/WebFetch。空=直连。
   global_proxy?: string;
   // 装机代理(http/https/socks5)，用于宿主工具安装和程序更新等维护请求。
-  // 设置为空时可由 POJUN_INSTALL_PROXY 提供。
+  // 设置为空时可由 ZRECO_INSTALL_PROXY 提供。
   install_proxy?: string;
   // 更新专用代理：只作用于查版本/下载整包/hostd 跟随升级。空=跟随
-  // POJUN_UPDATE_PROXY → 装机代理 → 全局代理 → 直连。
+  // ZRECO_UPDATE_PROXY → 装机代理 → 全局代理 → 直连。
   update_proxy?: string;
   // 更新镜像前缀候选（逗号/换行分隔）。空=只用内置探测表；只加速 zip 下载，
   // SHA256SUMS 恒走官方源。
@@ -2319,7 +2319,7 @@ export interface UpdateCheck {
   os: string;
   arch: string;
   repo: string;
-  /** 是否存在可回滚的上一版本（pojun.old）。 */
+  /** 是否存在可回滚的上一版本（4zreco.old）。 */
   has_backup: boolean;
   /** 本次启动时自更新自举的结论（换装失败 / 已回滚等），无事发生时为空。 */
   boot_notice?: string;
@@ -2345,7 +2345,7 @@ export interface UpdateCheck {
   update_proxy?: string;
   /** 更新链路当前实际生效值（空=直连）。 */
   update_proxy_effective?: string;
-  /** 生效值来源：update=专用设置 / env=POJUN_UPDATE_PROXY / install=装机 / global=全局 / direct=直连。 */
+  /** 生效值来源：update=专用设置 / env=ZRECO_UPDATE_PROXY / install=装机 / global=全局 / direct=直连。 */
   update_proxy_source?: "update" | "env" | "install" | "global" | "direct" | string;
   /** 更新镜像前缀候选（已保存原值，逗号/换行分隔；空=只用内置探测表）。 */
   update_mirrors?: string;
@@ -2428,7 +2428,7 @@ export interface HostInstallSources {
   pypi: InstallSourcePreset;
 }
 
-/** 一键安装是否可用，取决于特权助手 pojun-hostd 是否在线（Docker 部署下不在线）。 */
+/** 一键安装是否可用，取决于特权助手 4zreco-hostd 是否在线（Docker 部署下不在线）。 */
 export interface HostenvInstaller {
   available: boolean;
   reason: string;

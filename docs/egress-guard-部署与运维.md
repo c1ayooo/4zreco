@@ -25,9 +25,9 @@ egress-guard 依赖两个 Linux 宿主能力，**Windows/macOS 的 Docker Deskto
 
 ```
                     ┌───────────────────────── 宿主机（Linux）─────────────────────────┐
- pojun-guard 网络   │                                                                    │
+ guard 专用网络     │                                                                    │
  172.31.250.0/24    │   ┌──────────┐      ┌───────────┐      ┌──────────────────────┐  │
-                    │   │ postgres │◄────►│   pojun   │      │  egress-guard (host) │  │
+                    │   │ postgres │◄────►│   4zreco   │      │  egress-guard (host) │  │
                     │   └──────────┘ 内网 └────┬──────┘      │  dnsmasq 监听网关 .1  │  │
                     │  （同一子网，guard 不过滤） │ DNS 指向 172.31.250.1 ────────────►│  │
                     │                          │ 出站流量走桥接 → DOCKER-USER 链 ────►│  │
@@ -36,15 +36,15 @@ egress-guard 依赖两个 Linux 宿主能力，**Windows/macOS 的 Docker Deskto
                                                │ 其余 → monitor 记日志 / enforce REJECT
 ```
 
-- 专用桥接网络 `pojun-guard` 固定子网 `172.31.250.0/24`、网关 `172.31.250.1`（子网必须
+- 专用桥接网络 `pojun-guard` 固定子网 `172.31.250.0/24`、网关 `172.31.250.1`（子网必须 <!-- rename-compat: 网络名沿用改名前，绑定既有部署的子网与防火墙规则 -->
   预先可知，才能给 iptables/DNAT/dnsmasq 写死规则）；
-- `pojun` 的 DNS 指向 `172.31.250.1`（= egress-guard 的 dnsmasq）；发往其它 DNS 服务器
+- `4zreco` 的 DNS 指向 `172.31.250.1`（= egress-guard 的 dnsmasq）；发往其它 DNS 服务器
   的查询（dnsx、`dig @8.8.8.8`）被 iptables DNAT 重定向回来，硬编码 DNS 的工具也逃不掉；
 - 命中白名单后缀的域名，解析出的 IP 进 `artex_allow` ipset（最后查询起 6h 过期）；
   `lists/scope-cidrs.txt` 的 CIDR 进 `artex_scope`；
-- 宿主机 `DOCKER-USER` 链对 `pojun-guard` 子网的**新**出站连接做裁决：目的 IP 在
+- 宿主机 `DOCKER-USER` 链对 `pojun-guard` 子网的**新**出站连接做裁决：目的 IP 在 <!-- rename-compat: 网络名沿用改名前，绑定既有部署的子网与防火墙规则 -->
   ipset 里放行，否则 monitor 记内核日志（前缀 `ARTEX-EGRESS-*`）/ enforce REJECT；
-- 子网内互访（pojun→postgres）不受影响（规则只匹配离开子网的流量）。
+- 子网内互访（4zreco→postgres）不受影响（规则只匹配离开子网的流量）。
 
 ## 3. 启用与自检（起容器后跑 selftest 验证白名单生效）
 
@@ -58,11 +58,11 @@ docker compose -f docker-compose.yml -f docker-compose.egress-guard.yml ps
 #    期望 egress-guard 状态 healthy
 
 # 3) 自检一：容器内 selftest（不碰宿主机防火墙，验证镜像与核心逻辑）
-docker build -t pojun-egress-guard:local ./egress-guard
+docker build -t 4zreco-egress-guard:local ./egress-guard
 docker run --rm --cap-add NET_ADMIN --cap-add NET_RAW \
   -e SELFTEST_SUBNET=172.31.250.0/24 -e SELFTEST_GATEWAY=172.31.250.1 \
   -v "$PWD/egress-guard/selftest.sh:/selftest.sh:ro" \
-  --entrypoint bash pojun-egress-guard:local /selftest.sh
+  --entrypoint bash 4zreco-egress-guard:local /selftest.sh
 #    期望：10 项 PASS、fail=0（stale IP 被刷掉 / 规则落链 / enforce REJECT / DNS DNAT /
 #          fail-closed DROP 保留 / 退出码非零等）
 
@@ -71,14 +71,14 @@ sudo iptables -S DOCKER-USER | grep -E 'ARTEX-EGRESS|bootstrap-deny'   # 有跳�
 sudo iptables -t nat -S PREROUTING | grep ARTEX-DNS                      # DNS 重定向存在
 sudo ipset list artex_scope                                             # 任务范围 CIDR 已灌入
 
-# 5) 自检三：从 pojun 容器验证 DNS 走 guard、白名单外域名解析但不通
-docker compose -f docker-compose.yml -f docker-compose.egress-guard.yml exec pojun \
+# 5) 自检三：从 4zreco 容器验证 DNS 走 guard、白名单外域名解析但不通
+docker compose -f docker-compose.yml -f docker-compose.egress-guard.yml exec 4zreco \
   sh -c 'nslookup github.com 172.31.250.1 && nslookup example.com 172.31.250.1'
 #    两个域名都应能解析（dnsmasq 代理上游解析）；enforce 模式下
 #    curl -m 5 https://example.com 应被 REJECT，curl https://github.com 应通。
 ```
 
-> 说明：`start.sh` 是 pojun 二进制的容器内守护脚本，不持有 docker 上下文，无法挂接
+> 说明：`start.sh` 是 4zreco 二进制的容器内守护脚本，不持有 docker 上下文，无法挂接
 > guard 自检；自检按上述步骤在宿主执行（不改动 start.sh 默认行为）。
 
 ## 4. 与出口代理的配合关系
@@ -121,7 +121,7 @@ docker compose -f docker-compose.yml -f docker-compose.egress-guard.yml exec poj
 
   ```cron
   # crontab -e（root 或 adm 组用户，在仓库根目录）
-  */5 * * * * cd /opt/pojun && ./scripts/egress_guard_sync.sh >> /var/log/egress-sync.log 2>&1
+  */5 * * * * cd /opt/4zreco && ./scripts/egress_guard_sync.sh >> /var/log/egress-sync.log 2>&1
   ```
 
   读的是哪张表：`task_scope`（字段 `kind/domain/net/company_id`）+ `tasks`（过滤
@@ -138,13 +138,13 @@ docker compose -f docker-compose.yml -f docker-compose.egress-guard.yml exec poj
 
 | 症状 | 排查顺序 |
 |---|---|
-| pojun 容器 DNS 全不通 | 1) `docker compose ... ps` 看 egress-guard 是否 healthy；2) `docker logs pojun-egress-guard` 看 dnsmasq 是否监听、`dnsmasq --test` 是否通过；3) 宿主机 `ss -lunp | grep :53` 确认 53/udp 在 172.31.250.1 上监听；4) UPSTREAM_DNS 不通——内网环境在 .env 设 `UPSTREAM_DNS=<内网DNS>` 重启。 |
-| pojun 出站全断（enforce） | guard 启动失败会保留 bootstrap-deny（fail-closed 预期行为）：`sudo iptables -S DOCKER-USER | grep bootstrap-deny`；看 `docker logs pojun-egress-guard` 的 FATAL 行，修复后 guard 自动重启并撤 deny。 |
+| 4zreco 容器 DNS 全不通 | 1) `docker compose ... ps` 看 egress-guard 是否 healthy；2) `docker logs 4zreco-egress-guard` 看 dnsmasq 是否监听、`dnsmasq --test` 是否通过；3) 宿主机 `ss -lunp | grep :53` 确认 53/udp 在 172.31.250.1 上监听；4) UPSTREAM_DNS 不通——内网环境在 .env 设 `UPSTREAM_DNS=<内网DNS>` 重启。 |
+| 4zreco 出站全断（enforce） | guard 启动失败会保留 bootstrap-deny（fail-closed 预期行为）：`sudo iptables -S DOCKER-USER | grep bootstrap-deny`；看 `docker logs 4zreco-egress-guard` 的 FATAL 行，修复后 guard 自动重启并撤 deny。 |
 | 目标域名解析正常但连不上 | 1) 目标 IP 是否已进 `sudo ipset list artex_allow`；2) 直连 IP 目标要在 `scope-cidrs.txt`（走 `add_task_scope` 加范围再同步）；3) `sudo egress-guard/report.sh` 看内核日志 `ARTEX-EGRESS-*` 被拦记录。 |
-| 任务范围没进白名单 | 1) `./scripts/egress_guard_sync.sh` 看输出（读库/写清单/热重载三步各自有日志）；2) psql 报错时确认 postgres 容器在跑、`POJUN_DB_NAME` 正确；3) 任务状态必须是 created/running/paused/timeout 且未删除/归档；4) 检查 `egress-guard/lists/scope-*.txt` 是否刚被写入、guard 是否收到 USR1（`docker logs` 出现 `SIGUSR1 received: reloading allowlist`）。 |
+| 任务范围没进白名单 | 1) `./scripts/egress_guard_sync.sh` 看输出（读库/写清单/热重载三步各自有日志）；2) psql 报错时确认 postgres 容器在跑、`ZRECO_DB_NAME` 正确；3) 任务状态必须是 created/running/paused/timeout 且未删除/归档；4) 检查 `egress-guard/lists/scope-*.txt` 是否刚被写入、guard 是否收到 USR1（`docker logs` 出现 `SIGUSR1 received: reloading allowlist`）。 |
 | 热重载失败 | 同步脚本会回退 `docker compose restart egress-guard`（整容器重启，规则重建）。观察日志里 `reload aborted: dnsmasq config test failed`——多为清单里有非法行，检查 `lists/` 两个文件。 |
 | enforce 下想放行新的工具站 | 加 `base-domains.txt` → 同步脚本热重载；一次没生效就 `restart egress-guard`。 |
-| guard 反复重启 | `docker logs pojun-egress-guard`：多为 `ARTEX_SUBNET/ARTEX_GATEWAY` 与 compose 网络不匹配（手动改过网络段）、或宿主机无 DOCKER-USER 链（dockerd 未运行）、iptables 后端不兼容（legacy/nft 混用，可用 `IPTABLES_BIN` 覆盖，见 entrypoint.sh 头注释）。 |
+| guard 反复重启 | `docker logs 4zreco-egress-guard`：多为 `ARTEX_SUBNET/ARTEX_GATEWAY` 与 compose 网络不匹配（手动改过网络段）、或宿主机无 DOCKER-USER 链（dockerd 未运行）、iptables 后端不兼容（legacy/nft 混用，可用 `IPTABLES_BIN` 覆盖，见 entrypoint.sh 头注释）。 |
 
 ## 7. 已知限制（沿用上游设计，见 egress-guard/README.md）
 

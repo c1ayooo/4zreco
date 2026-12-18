@@ -15,7 +15,7 @@ func TestGeneratePythonPayloadCompiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, banned := range []string{"pojun", "破军", "spa-api-recon"} {
+	for _, banned := range []string{"4zreco", "zreco", "pojun", "破军", "spa-api-recon"} { // rename-compat: 改名前的名字同样不得出现
 		if strings.Contains(strings.ToLower(script), banned) {
 			t.Fatalf("payload 不应包含平台标识 %q", banned)
 		}

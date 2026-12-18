@@ -12,8 +12,8 @@ import (
 // Detect 探测本机/容器容量。所有失败都转成 warning，不返回 error：启动流程
 // 不能因为探测不到某个维度就停下。
 func Detect(dataDir string) Capacity {
-	procRoot := envPath("POJUN_RESOURCE_PROC", "/proc")
-	sysRoot := envPath("POJUN_RESOURCE_SYSFS", "/sys/fs/cgroup")
+	procRoot := envPath("RESOURCE_PROC", "/proc")
+	sysRoot := envPath("RESOURCE_SYSFS", "/sys/fs/cgroup")
 	c := readCapacity(procRoot, sysRoot, float64(runtime.NumCPU()))
 	if dataDir != "" {
 		if st, ok := statfsNearest(dataDir); ok {

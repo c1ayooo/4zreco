@@ -2,16 +2,15 @@
 
 [🇨🇳 中文](README.md) | [🇬🇧 English](README.en.md) | [🇷🇺 Русский](README.ru.md) | [🇯🇵 日本語](README.ja.md) | **🇰🇷 한국어**
 
-<img src="screenshots/pojun-logo.png" width="88" alt="Pojun"/>
+<img src="screenshots/4zreco-logo.png" width="88" alt="4zreco"/>
 
-# Pojun · 破军
+# 4zreco
 
 **AI 자율 침투 테스트 플랫폼 · 한 줄 목표에서 납품 가능한 취약점 보고서까지**
 
-> 破军(포준) — 북두칠성의 일곱 번째 별, 결단과 격변을 관장하는 별.<br/>
 > 방어선의 균열을 찾아내고, 그 균열을 증명해 보이겠다.
 
-[![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
+[![CI](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml/badge.svg)](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Docker-lightgrey)
@@ -19,11 +18,11 @@
 
 **Go 모놀리스 백엔드** · **Next.js 내장 프론트엔드** · **PostgreSQL** · **멀티 에이전트 자율 실행** · **전 구간 증거 트레일**
 
-📦 [한 줄 명령 설치](#빠른-시작) · 🧠 [단일 스킬판 pojun-skill](https://github.com/chu0119/pojun-skill) — 플랫폼 방법론을 하나의 스킬로 압축, 어떤 AI 에이전트든 즉시 사용
+📦 [한 줄 명령 설치](#빠른-시작) · 🧠 [단일 스킬판 ](https://github.com/chu0119/pojun-skill)<!-- rename-compat: 上游技能仓库仍在旧名下 --> — 플랫폼 방법론을 하나의 스킬로 압축, 어떤 AI 에이전트든 즉시 사용
 
 📊 **실전 기준선(실제 승인 프로젝트, Kali 배치)**: 12개 작업 · 56,000+ 도구 호출 · **295개 확인된 취약점**(치명 28 / 높음 140) — 완전 무인 운영
 
-<img src="screenshots/ko/pojun-dashboard.png" width="860" alt="Pojun — 작전 상황"/>
+<img src="screenshots/ko/4zreco-dashboard.png" width="860" alt="4zreco — 작전 상황"/>
 
 <sub>↑ 작전 콘솔 · UI는 中文 / English / Русский / 日本語 / 한국어 지원(합성 데모 데이터, [스크린샷](#스크린샷) 참조)</sub>
 
@@ -40,7 +39,7 @@
 **Linux (Debian / Ubuntu / RHEL / Kali, root, 완전 자동 대화형 설치):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 설치 스크립트는 먼저 **인터페이스 언어**를 묻습니다(中文 / English / Русский /
@@ -52,13 +51,13 @@ curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh 
 **macOS 13+ (Apple Silicon / Intel, 한 줄 명령, sudo 불필요):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | bash
 ```
 
 **Windows / Docker (도구 체인은 이미지 안, 호스트 제로 설치):**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
 cp .env.example .env    # Windows는 copy 사용. 최소한 POSTGRES_PASSWORD 변경
 # Windows (Docker Desktop, WSL2 백엔드):
 docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
@@ -84,7 +83,7 @@ docker compose up -d
 ---
 
 
-## 왜 Pojun인가
+## 왜 4zreco인가
 
 "자율 침투 에이전트 = LLM이 스캐너를 계속 호출"이라고 오해하기 쉽습니다. 실제로
 승인된 프로젝트를 수행해 본 사람은 어려움이 스캔 발사가 아니라 다음 네 가지 문제임을 압니다:
@@ -98,17 +97,17 @@ docker compose up -d
 4. **경계를 신뢰할 수 있는가?** "승인 범위만"이라 쓰여 있어도 Bash·MCP·브라우저·프록시가
    제각각 통신하고, 플랫폼은 실제 출구와 실제 요청을 모릅니다.
 
-**이 네 가지 문제, 경쟁사들은 대부분 프롬프트에 맡깁니다. Pojun은 전부 코드 수준의
+**이 네 가지 문제, 경쟁사들은 대부분 프롬프트에 맡깁니다. 4zreco은 전부 코드 수준의
 메커니즘으로 만들었습니다** — 목표 게이트, 증거 등급과 회귀, 3층 컨텍스트, 쓰기 되돌림
 가드와 출구 영수증 — 아래에서 하나씩 펼칩니다.
 
-Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아니라, 규율 있는 침투 테스터의
+4zreco의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아니라, 규율 있는 침투 테스터의
 작업 방식을 실행 가능한 메커니즘으로 분해하는 것입니다: **목표는 검수 가능, 발견은 증명 가능,
 공격 체인은 계속 가능, 범위는 코드로 강제, 긴 작업은 수렴 가능, 비용은 산정 가능.**
 
 ### "AI + 스캐너"와의 본질적 차이
 
-| | 일반적 접근 | Pojun |
+| | 일반적 접근 | 4zreco |
 |---|---|---|
 | 작업 완료 | 모델 자가평가 / 라운드 예산 소진 | 목표 + 검수 기준 + `goal_met` 게이트. 미달성은 "미완료"로 강제 기록 |
 | 취약점 확인 | 스캐너 출력 그대로 등록 | 증거 등급 + 기계 검증 + 대항적 자가 점검. critical/high는 재현 필수 |
@@ -120,7 +119,7 @@ Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아�
 | 공격면 | 웹 스캔 중심 | 미니프로그램 / APK / 소스 / JS / LLM / 클라우드 / AD / 미들웨어 / 무선 / 컨트랙트 |
 | 비용 | 단일 채널이 제한까지 소진 | 멀티 채널 로테이션 + 서킷 브레이커 + 역할 라우팅 + 예산 게이트 + 도구 라우팅 학습 |
 
-> Pojun은 "한 번의 클릭으로 모든 표적을 뚫는" 것을 추구하지 않습니다. 승인된 범위 안에서
+> 4zreco은 "한 번의 클릭으로 모든 표적을 뚫는" 것을 추구하지 않습니다. 승인된 범위 안에서
 > **증명할 수 있는 것은 깊이 파고, 증명할 수 없는 결론은 강등하고, 완료하지 못한 작업은
 > 솔직하게 미완료로 기록합니다.**
 
@@ -144,7 +143,7 @@ Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아�
 
 ## 60초 요약
 
-| 단계 | Pojun의 동작 |
+| 단계 | 4zreco의 동작 |
 |---|---|
 | **입력** | 한 줄 목표 + 승인 범위(도메인/IP/기업); 선택적으로 SRC Program Profile(플랫폼, scope, excluded, RPS, 시간창, 동시성, dry-run) |
 | **전문 공격면** | 미니프로그램(wxapkg) / APK / 소스 / JS / AI-LLM / 클라우드-K8s / AD / 미들웨어 프로토콜 / 무선 / 컨트랙트 — 각자의 스킬과 도구 체인을 로드하고 웹 절차를 억지로 적용하지 않음 |
@@ -169,57 +168,57 @@ Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아�
 
 | 작전 요약: 처리 대기 발견·이상 작업·Token 소비·활동 스트림을 한 화면에 | 작업 목록: 상태·목표 진행·취약점 분포·워커 한눈에 |
 | :---: | :---: |
-| ![작전 요약](screenshots/ko/pojun-dashboard.png) | ![작업 목록](screenshots/ko/pojun-tasks.png) |
+| ![작전 요약](screenshots/ko/4zreco-dashboard.png) | ![작업 목록](screenshots/ko/4zreco-tasks.png) |
 
 **작업 실행과 휴먼인루프**
 
 | 작업 작전대: planner 판단과 worker 실행 세션 실시간 표시 | 작업 개요: 목표 달성·출구 영수증·Program Profile·로그인 자격증명 |
 | :---: | :---: |
-| ![작업 상세](screenshots/ko/pojun-task-detail.png) | ![작업 개요](screenshots/ko/pojun-task-overview.png) |
+| ![작업 상세](screenshots/ko/4zreco-task-detail.png) | ![작업 개요](screenshots/ko/4zreco-task-overview.png) |
 
 | 자산 커버리지 그래프: 검증/미검증과 커버리지 공백을 포스 그래프로 탐색 | 작업 간 발견: 심각도 통계·소속 작업·재검증/심화 입구 |
 | :---: | :---: |
-| ![커버리지](screenshots/ko/pojun-task-coverage.png) | ![발견](screenshots/ko/pojun-findings.png) |
+| ![커버리지](screenshots/ko/4zreco-task-coverage.png) | ![발견](screenshots/ko/4zreco-findings.png) |
 
 **발견·증거·레드팀**
 
 | 취약점 상세: 요약·재현 명령·증거 PoC·상태 카드·Word 내보내기 | 전역 트래픽: 모든 HTTP(S) 왕래를 요청 단위 보존 |
 | :---: | :---: |
-| ![취약점 상세](screenshots/ko/pojun-finding-detail.png) | ![트래픽](screenshots/ko/pojun-traffic.png) |
+| ![취약점 상세](screenshots/ko/4zreco-finding-detail.png) | ![트래픽](screenshots/ko/4zreco-traffic.png) |
 
 | 네이티브 C2: 리스너·임플란트 승인·작업 콘솔·출구 형태 | 전역 자산: 기업 / 루트 도메인 / IP / 서브도메인 / 앱 / 서비스 / 엔드포인트 통합 대장 |
 | :---: | :---: |
-| ![C2](screenshots/ko/pojun-c2.png) | ![자산](screenshots/ko/pojun-assets.png) |
+| ![C2](screenshots/ko/4zreco-c2.png) | ![자산](screenshots/ko/4zreco-assets.png) |
 
 **플랫폼 설정과 품질 운영**
 
 | 취약점 인텔리전스: NVD / KEV / GHSA / PoC 타임라인, EPSS 점수와 동기화 수위 | 스킬 라이브러리: 방법론 스킬·호출 랭킹·미적중 경보 |
 | :---: | :---: |
-| ![취약점 인텔](screenshots/ko/pojun-vulnintel.png) | ![스킬](screenshots/ko/pojun-skills.png) |
+| ![취약점 인텔](screenshots/ko/4zreco-vulnintel.png) | ![스킬](screenshots/ko/4zreco-skills.png) |
 
 | MCP: 기본 프리셋·에이전트별 가시성·헬스 체크와 지연 | Agents: 내장 역할 + 커스텀, 역할별 모델 / 스킬 / MCP / 도구 |
 | :---: | :---: |
-| ![MCP](screenshots/ko/pojun-mcp.png) | ![Agents](screenshots/ko/pojun-agents.png) |
+| ![MCP](screenshots/ko/4zreco-mcp.png) | ![Agents](screenshots/ko/4zreco-agents.png) |
 
 | 모델과 라우팅: 멀티 채널 로테이션·서킷 브레이커·페일오버·할당량 | 호스트 환경: 92개 도구/프로토콜 점검·설치 프록시와 미러·원클릭 설치 |
 | :---: | :---: |
-| ![모델](screenshots/ko/pojun-llm.png) | ![호스트 환경](screenshots/ko/pojun-hostenv.png) |
+| ![모델](screenshots/ko/4zreco-llm.png) | ![호스트 환경](screenshots/ko/4zreco-hostenv.png) |
 
 | 시스템 설정: 보안 강화·알림 보존·표시 언어(5개) 전환 | 로그인: 첫 설치에서 언어 선택 — 5개 언어 즉시 사용 |
 | :---: | :---: |
-| ![시스템 설정](screenshots/ko/pojun-settings.png) | ![로그인](screenshots/ko/pojun-login.png) |
+| ![시스템 설정](screenshots/ko/4zreco-settings.png) | ![로그인](screenshots/ko/4zreco-login.png) |
 
 | 채팅 & 협업: 작업 Q&A, 즉석 분석, 다중 세션 컨텍스트 참조 | Egress 상태: 녹화 프록시 / 풀 / 글로벌 / 직접 형태와 누출 판정 |
 | :---: | :---: |
-| ![채팅](screenshots/ko/pojun-chat.png) | ![Egress 상태](screenshots/ko/pojun-egress.png) |
+| ![채팅](screenshots/ko/4zreco-chat.png) | ![Egress 상태](screenshots/ko/4zreco-egress.png) |
 
 | FOFA 연결 설정: 릴레이 엔드포인트, 다중 키 로테이션, 원클릭 연결 테스트 | 시스템 로그: 엔진/서비스 이벤트 스트림(감사와 문제 해결) |
 | :---: | :---: |
-| ![FOFA 설정](screenshots/ko/pojun-mcp-fofa.png) | ![시스템 로그](screenshots/ko/pojun-logs.png) |
+| ![FOFA 설정](screenshots/ko/4zreco-mcp-fofa.png) | ![시스템 로그](screenshots/ko/4zreco-logs.png) |
 
 | 고급 설정: 제약 주입 / 인텐트 소프트 예산 / 피크밸 스케줄 / 압축 / 실험 기능을 필요시 표시 | 모바일: 390px 폭에서 채팅 / 작업 / 설정 사용 가능 |
 | :---: | :---: |
-| ![고급 설정](screenshots/ko/pojun-settings-advanced.png) | ![모바일](screenshots/ko/pojun-mobile-chat.png) |
+| ![고급 설정](screenshots/ko/4zreco-settings-advanced.png) | ![모바일](screenshots/ko/4zreco-mobile-chat.png) |
 
 ---
 
@@ -264,18 +263,18 @@ Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아�
 | 확장성 | 24 스킬, 13 MCP 프리셋, 92 도구, 5 플레이북, 커스텀 command/script/http/shell 도구 | 작업별 조립 → 다음 실행부터 적용 |
 | 품질·운영 | 목표 게이트, 증거 등급, 결정론적 회귀, 평가 harness, OTel, 명령·로그 감사 | 검수 가능·재검증 가능·장애 추적 가능 |
 
-> 대부분의 유사 프로젝트는 이 표의 1~2행만 충족하고 "도구 출력"에서 멈춥니다. Pojun은
+> 대부분의 유사 프로젝트는 이 표의 1~2행만 충족하고 "도구 출력"에서 멈춥니다. 4zreco은
 > 모든 행을 자산 그래프·증거 체인·finding·보고서에 연결합니다.
 
 ---
 
 ## 아키텍처
 
-**Go 모놀리스 백엔드**(`cmd/pojun`): HTTP 서버 + 엔진 스케줄러 + MITM 프록시 + 도구 실행.
+**Go 모놀리스 백엔드**(`cmd/4zreco`): HTTP 서버 + 엔진 스케줄러 + MITM 프록시 + 도구 실행.
 **Next.js 프론트엔드**(`web/`): 정적 익스포트를 `go:embed`로 내장, 같은 바이너리가 서빙.
 **PostgreSQL**: 유일한 영속 저장소. 이중 그래프(자산 × 탐색)를 앵커로 봉합.
 
-| 차원 | 일반적 접근 | Pojun의 선택 |
+| 차원 | 일반적 접근 | 4zreco의 선택 |
 |---|---|---|
 | 런타임 | Python 스크립트 + 프레임워크 + Node 프론트 + Redis/Celery | **Go 모놀리스** + `go:embed` 내장 프론트. 바이너리 1개 |
 | 상태 | 프로세스 메모리 / 대화 이력 | **PostgreSQL이 유일한 진실원**: 작업·그래프·intent·finding·증거·activity 모두 DB로 |
@@ -314,7 +313,7 @@ Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아�
 **방법 1 — 한 줄 명령(Linux, 권장):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 대화형(Enter는 기본값): 배치 형태(바이너리 or Docker) → 선택적 출구 프록시 →
@@ -330,25 +329,25 @@ curl -fsSL .../install.sh | sudo bash -s -- --mode=docker
 ```
 
 멱등: 재실행 = 제자리 업그레이드. config.json / jwt.key / 데이터 / DB 불변.
-제거: `systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun`.
+제거: `systemctl disable --now 4zreco 4zreco-hostd && rm -rf /opt/4zreco`.
 
 **방법 2 — Docker Compose(공개된 이미지):**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
-cp .env.example .env      # 최소한 POSTGRES_PASSWORD. POJUN_TAG로 버전 고정 가능
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
+cp .env.example .env      # 최소한 POSTGRES_PASSWORD. ZRECO_TAG로 버전 고정 가능
 docker compose up -d      # → http://127.0.0.1:8787
 ```
 
-이미지 `ghcr.io/chu0119/pojun`, amd64/arm64, `POJUN_TAG` 기본값 `latest`. 침투 도구
+이미지 `ghcr.io/c1ayooo/4zreco`, amd64/arm64, `ZRECO_TAG` 기본값 `latest`. 침투 도구
 체인은 이미지 내장(바이너리 `--with-tools`와 동일 세트). 데이터는 `./data`, DB는 `pgdata`
 볼륨. 업데이트: `docker compose pull && docker compose up -d`. Windows는
 `-f docker-compose.windows.yml` 오버라이드 사용(named volume, 콜백 포트 4444-4450 사전
 매핑, C2 출구는 `manual` + Windows LAN IP).
 
 **방법 3 — 빌드된 패키지(Linux / macOS, amd64·arm64):**
-[Releases](https://github.com/chu0119/Pojun/releases)에서
-`pojun-<버전>-<os>-<arch>.zip`(+SHA256SUMS) 다운로드:
+[Releases](https://github.com/c1ayooo/4zreco/releases)에서
+`4zreco-<버전>-<os>-<arch>.zip`(+SHA256SUMS) 다운로드:
 
 ```bash
 cp config.example.json config.json   # DB 연결 기입
@@ -362,8 +361,8 @@ cp config.example.json config.json   # DB 연결 기입
 ```bash
 cd web && npm ci && npm run build:static && cd ..
 cp -r web/out server/webui/dist
-CGO_ENABLED=0 go build -tags embedui -o pojun ./cmd/pojun
-CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # 선택(Linux)
+CGO_ENABLED=0 go build -tags embedui -o 4zreco ./cmd/4zreco
+CGO_ENABLED=0 go build -o 4zreco-hostd ./cmd/4zreco-hostd   # 선택(Linux)
 ./start.sh
 ```
 
@@ -373,18 +372,20 @@ CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # 선택(Linux)
 
 **업데이트**: 설정 → 버전의 "원클릭 업데이트": 다운로드 → SHA256 검증 → 스모크 테스트 →
 아토믹 교체 → 실패 시 자동 롤백. 데이터 불변, 스키마 마이그레이션은 멱등. 업데이트 전용
-프록시(`POJUN_UPDATE_PROXY` 또는 설정)는 버전 확인과 패키지 다운로드에만 작용하고,
-작업 트래픽에는 결코 영향을 주지 않습니다.
+프록시(`ZRECO_UPDATE_PROXY` 또는 설정)는 버전 확인과 패키지 다운로드에만 작용하고,
+작업 트래픽에는 결코 영향을 주지 않습니다. 개명 전 버전(≤ v0.4.140)에서 업데이트하려면
+이전 업데이터가 이전 패키지 이름을 찾으므로 원클릭 업데이트를 사용할 수 없습니다. 설치
+명령을 한 번 다시 실행하세요. 디렉터리, 서비스, 데이터는 자동으로 마이그레이션됩니다.
 
 ---
 
 ## 설정 빠른 참조
 
-**데이터베이스**(`config.json` 또는 `POJUN_PG_DSN`):
+**데이터베이스**(`config.json` 또는 `ZRECO_PG_DSN`):
 
 ```json
-{ "database": { "host": "127.0.0.1", "port": 5432, "user": "pojun",
-                "password": "…", "dbname": "pojun", "sslmode": "disable" } }
+{ "database": { "host": "127.0.0.1", "port": 5432, "user": "zreco",
+                "password": "…", "dbname": "zreco", "sslmode": "disable" } }
 ```
 
 **LLM**: `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 환경 변수도 폴백으로 동작. 멀티 채널 +
@@ -399,7 +400,7 @@ CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # 선택(Linux)
 dry-run 미리보기 지원. 보호 세트는 증거 스냅샷·회귀·finding 타임라인·탐색 그래프에서 읽어
 fail-closed.
 
-**도구 가시성(선택)**: `POJUN_TOOL_VISIBILITY_LIMIT`(기본 0 = 끔)로 주입할 도구 스키마 수
+**도구 가시성(선택)**: `ZRECO_TOOL_VISIBILITY_LIMIT`(기본 0 = 끔)로 주입할 도구 스키마 수
 제한. 나머지는 BM25 + deferred tools로 온디맨드 로드.
 
 **리버스 프록시(HTTPS)**: 프론트와 API/SSE는 동일 오리진 — 프록시 버퍼링 비활성
@@ -461,7 +462,7 @@ killwxapkg/wedecode), 미들웨어 프로토콜(MQTT/AMQP/DB 클라이언트/SOA
 
 ## 실제로 다른 점
 
-| 차원 | 전형적 유사 제품 | Pojun |
+| 차원 | 전형적 유사 제품 | 4zreco |
 |---|---|---|
 | 완료 판정 | LLM 자가평가로 작업 종료 | 목표 + criteria + `goal_met` 게이트. 미달성은 "미완료" 강제 |
 | finding 신뢰성 | 스캐너 출력 직접 등록 | 기계 검증 + L1~L4 등급 + 대항적 자가 점검. critical/high는 L3+ 필수 |
@@ -555,6 +556,6 @@ planner/worker 오케스트레이션, MITM 프록시, 승인 게이트 프레임
 
 <div align="center">
 
-**Pojun** — 방어선의 균열을 찾아내고, 그 균열을 증명해 보이겠다.
+**4zreco** — 방어선의 균열을 찾아내고, 그 균열을 증명해 보이겠다.
 
 </div>

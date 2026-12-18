@@ -10,7 +10,7 @@ import { useProjectStore } from "@/stores/project/project-provider";
 import { ForgeSituation } from "@/components/situation/forge/ForgeSituation";
 
 /**
- * 运行态势大屏（4zrcin FORGE 视界熔炉移植版）：数据来自 Pojun 真实账本——
+ * 运行态势大屏（4zrcin FORGE 视界熔炉移植版）：数据来自 4zreco 真实账本——
  * 任务槽位（左侧）、漏洞发现结果（右侧）、事件流 / Token / 严重度构成 / 遥测
  * （底部）。页面本身是普通控制台页：顶栏照常可用，按 F（或页内「全屏」）进入
  * 沉浸态——隐藏外壳请求浏览器全屏，Esc 退回，不离开路由。

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // Per-(agent, LLM profile) reasoning-effort overrides. The effort itself stays a

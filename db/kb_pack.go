@@ -12,7 +12,7 @@ package db
 // 启动播种按 id+version 幂等：同一版本只播一次；改版本号才会重新扫，但同标题
 // 条目由 kb_entries 的 nkey 唯一键挡住，不会覆盖用户修改。
 //
-// 外部导入（pojun-maint library import）默认 draft；只有显式 --status approved
+// 外部导入（4zreco-maint library import）默认 draft；只有显式 --status approved
 // 才进默认检索。随仓库分发的 skills 包按 manifest.review_status 播种。
 
 import (
@@ -259,7 +259,7 @@ func SetKBPackStatus(p *KBPack, status string) error {
 
 // ValidateKBPack 做内容完整性校验（lint 与单测共用，不连库）。返回的问题
 // 均视为硬错误：缺 source、缺可复现命令、缺验证方法、缺边界说明、标题重复、
-// 单条字段超限。破坏性命令/密钥/公网 IP 由 pojun-maint library lint 额外扫描。
+// 单条字段超限。破坏性命令/密钥/公网 IP 由 4zreco-maint library lint 额外扫描。
 func ValidateKBPack(p *KBPack) []error {
 	if p == nil {
 		return []error{fmt.Errorf("空知识包")}

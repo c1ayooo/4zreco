@@ -1,11 +1,11 @@
 package agent
 
 import (
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 func TestRenderToolRoutingStats(t *testing.T) {
@@ -27,9 +27,9 @@ func TestRenderToolRoutingStats(t *testing.T) {
 }
 
 func TestToolRoutingBlock(t *testing.T) {
-	dsn := os.Getenv("POJUN_PG_DSN")
+	dsn := envcompat.Get("PG_DSN")
 	if dsn == "" {
-		t.Skip("POJUN_PG_DSN not set")
+		t.Skip("ZRECO_PG_DSN not set")
 	}
 	d, err := db.Open(dsn)
 	if err != nil {

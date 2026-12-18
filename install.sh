@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# POJUN 安装 / 部署脚本（唯一入口）
+# 4ZRECO 安装 / 部署脚本（唯一入口）
 #
 # 运行后选择部署形态，再走对应流程；也可用 --mode 直接指定。
 #
@@ -14,8 +14,8 @@
 #
 # 幂等：重复执行 = 升级程序，保留数据（config.json / jwt.key / data / 数据库 / .env）。
 #
-# 卸载：二进制 systemctl disable --now pojun && rm -rf /opt/pojun
-#       Docker   cd /opt/pojun && docker compose down -v && rm -rf /opt/pojun
+# 卸载：二进制 systemctl disable --now 4zreco && rm -rf /opt/4zreco
+#       Docker   cd /opt/4zreco && docker compose down -v && rm -rf /opt/4zreco
 set -euo pipefail
 
 # git 消毒（蜜罐反制，issue #118）：本脚本 clone 的都是固定官方源（SecLists 等），
@@ -23,10 +23,29 @@ set -euo pipefail
 # 保留用户全局 config（代理等可能写在那里），不设 GIT_CONFIG_GLOBAL。
 export GIT_CONFIG_NOSYSTEM=1 GIT_PROTOCOL_FROM_USER=0 GIT_TERMINAL_PROMPT=0
 
-REPO="chu0119/Pojun"
-INSTALL_DIR="/opt/pojun"
-SERVICE="pojun"
-RUN_USER="pojun"
+# 改名前的环境变量名仍然认：ZRECO_<名> 没设时取 POJUN_<名>（rename-compat）。
+zreco_env_fallback(){
+  local name cur old
+  for name in "$@"; do
+    eval "cur=\${ZRECO_$name:-} old=\${POJUN_$name:-}"   # rename-compat
+    [ -n "$cur" ] || [ -z "$old" ] && continue
+    eval "export ZRECO_$name=\$old"
+  done
+}
+
+zreco_env_fallback MIRROR RESOURCE_LIMITS MEM_HIGH MEM_MAX CPU_QUOTA TASKS_MAX
+
+
+REPO="c1ayooo/4zreco"
+INSTALL_DIR="/opt/4zreco"
+SERVICE="4zreco"
+RUN_USER="zreco"
+# 改名前的布局（v0.4.140 及更早）：目录、服务、特权助手都挂在旧名下。
+# 装到新目录而不迁移的话，老机器会被当成全新安装——新建一个空库、起第二个实例
+# 去抢老实例的端口，数据看着就像没了。所以先认旧布局再装（见 migrate_legacy_layout）。
+LEGACY_DIR="/opt/pojun"          # rename-compat
+LEGACY_SERVICE="pojun"           # rename-compat
+LEGACY_PLIST_LABEL="com.pojun"   # rename-compat
 VERSION="latest"
 MODE="${MODE:-}"
 WITH_TOOLS=0
@@ -43,7 +62,7 @@ INSTALL_PROXY="${INSTALL_PROXY:-${HTTPS_PROXY:-}}"
 # GitHub 加速镜像前缀候选（逗号/分号分隔，形如 https://gh-proxy.com）。
 # 留空 = 只试内置候选与官方源。镜像只加速大体积 zip；SHA256SUMS 恒走官方源
 # （镜像内容必须通过官方校验和才会落盘，供应链锚点不弱化）。
-MIRROR="${POJUN_MIRROR:-}"
+MIRROR="${ZRECO_MIRROR:-}"
 # macOS 自带 bash 3.2（不支持 ${var,,} 小写展开），用 tr 做兼容
 IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
 # 工具链安装分组开关（choose_tool_groups 交互改写；ASSUME_YES/默认=全量）
@@ -51,7 +70,7 @@ TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=1; TOOLS_GITHUB=1; TOOLS_CATALOG=1
 TOOLS_CHOSEN=0
 ASSUME_YES=0
 UI_LANG=""   # 空=自动从 $LANG 探测；ask=交互提示；zh-CN/en/ru/ja/ko=显式指定
-# 是否安装特权助手 pojun-hostd(提供「系统 → 宿主环境」页的一键安装)。
+# 是否安装特权助手 4zreco-hostd(提供「系统 → 宿主环境」页的一键安装)。
 # 默认装;不想让 Web 端具备装包能力时用 --no-installer 关掉。
 WITH_INSTALLER=1
 
@@ -67,7 +86,7 @@ die(){  printf '\033[31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage(){
   cat <<EOF
-POJUN 安装脚本
+4ZRECO 安装脚本
 
 用法: $0 [选项]
 
@@ -81,7 +100,7 @@ POJUN 安装脚本
 
 通用:
   --version=VER          版本，默认 latest（如 v0.3.20）
-  --dir=PATH             安装目录（默认 /opt/pojun）
+  --dir=PATH             安装目录（默认 /opt/4zreco）
   --listen=ADDR          监听地址（默认 127.0.0.1:8787，仅本机；0.0.0.0:8787 放开所有接口；
                          Docker 形态为宿主发布地址；仅写端口等价 127.0.0.1:端口）
   --proxy=ADDR           流量记录代理地址（默认 127.0.0.1:8788）
@@ -90,17 +109,17 @@ POJUN 安装脚本
   -h, --help             显示帮助
 
 二进制形态专用:
-  --user=NAME            运行用户（默认 pojun）
+  --user=NAME            运行用户（默认 zreco）
   --pg-super=NAME        PostgreSQL 超级用户（默认 postgres）
-  --no-installer         不安装特权助手 pojun-hostd（关掉 Web 端的一键安装能力）
+  --no-installer         不安装特权助手 4zreco-hostd（关掉 Web 端的一键安装能力）
 
 资源护栏（环境变量，仅二进制/systemd 生效；程序内的自动计划另由设置页开关）:
-  POJUN_RESOURCE_LIMITS=0   关闭 install.sh 写入的 systemd 资源指令
-  POJUN_MEM_HIGH=16G        内存软限（默认物理内存 65%）
-  POJUN_MEM_MAX=24G         内存硬限（默认物理内存 80%；到顶 OOM 只杀本服务）
-  POJUN_CPU_QUOTA=6         6 核 → 600%（也可写 600%）；默认 CPU 核数 ×80%
-  POJUN_TASKS_MAX=4096      进程/线程上限；0/off = 不限制（默认 4096）
-  例: sudo POJUN_MEM_MAX=24G POJUN_CPU_QUOTA=600% ./install.sh --mode=binary
+  ZRECO_RESOURCE_LIMITS=0   关闭 install.sh 写入的 systemd 资源指令
+  ZRECO_MEM_HIGH=16G        内存软限（默认物理内存 65%）
+  ZRECO_MEM_MAX=24G         内存硬限（默认物理内存 80%；到顶 OOM 只杀本服务）
+  ZRECO_CPU_QUOTA=6         6 核 → 600%（也可写 600%）；默认 CPU 核数 ×80%
+  ZRECO_TASKS_MAX=4096      进程/线程上限；0/off = 不限制（默认 4096）
+  例: sudo ZRECO_MEM_MAX=24G ZRECO_CPU_QUOTA=600% ./install.sh --mode=binary
 
 Docker 形态专用:
   --image=REF            镜像名（默认 $IMAGE）
@@ -148,7 +167,7 @@ ARCH="$(uname -m)"
 if [ "$IS_MAC" = "1" ]; then
   # macOS：brew 与用户级 launchd 都是当前用户体系，全程不需要 sudo。
   # 显式用 sudo 反而坏事：root 的 brew/HOME 与用户不一致，服务会落在 root 的
-  # LaunchAgents 里起不来。目录默认也放 $HOME/pojun（/opt 需要特权）。
+  # LaunchAgents 里起不来。目录默认也放 $HOME/4zreco（/opt 需要特权）。
   [ "$(id -u)" = "0" ] && die "macOS 请直接运行本脚本（不要加 sudo）"
   case "$ARCH" in
     arm64)  PKG_ARCH="darwin-arm64" ;;
@@ -157,7 +176,8 @@ if [ "$IS_MAC" = "1" ]; then
   esac
   # /opt 在 macOS 需要特权；默认装到家目录，显式 --dir 优先
   if [ "$DIR_EXPLICIT" != "1" ]; then
-    INSTALL_DIR="$HOME/pojun"
+    INSTALL_DIR="$HOME/4zreco"
+    LEGACY_DIR="$HOME/pojun"     # rename-compat
   fi
 else
   [ "$(id -u)" = "0" ] || die "请用 root/sudo 运行"
@@ -476,11 +496,11 @@ t(){
     ru:apt.switch) printf 'Переключить apt на зеркало Tsinghua и повторить? (старые источники сохранены) [y/N]: ' ;;
     ja:apt.switch) printf 'apt 소스를 清華 미러로 전환 후 재시도합니다까？（기존 자동 백업）[y/N]: ' ;;
     ko:apt.switch) printf 'apt 소스를 칭화 미러로 전환 후 재시도할까요？（기존 소스 자동 백업）[y/N]: ' ;;
-    zh-CN:port.busy) printf '端口 %s 已被占用：若为旧版 Pojun 服务，安装会自动接管；否则请调整 --listen\n' ;;
-    en:port.busy) printf 'Port %s is already in use: an existing Pojun install will take it over; otherwise adjust --listen\n' ;;
-    ru:port.busy) printf 'Порт %s занят: существующая установка Pojun перехватит его; иначе измените --listen\n' ;;
-    ja:port.busy) printf 'ポート %s は使用中：旧 Pojun ならインストールが引き継ぎます。それ以外は --listen を調整\n' ;;
-    ko:port.busy) printf '포트 %s 사용 중: 기존 Pojun 설치가 인수합니다. 그 외에는 --listen 조정\n' ;;
+    zh-CN:port.busy) printf '端口 %s 已被占用：若为旧版 4zreco 服务，安装会自动接管；否则请调整 --listen\n' ;;
+    en:port.busy) printf 'Port %s is already in use: an existing 4zreco install will take it over; otherwise adjust --listen\n' ;;
+    ru:port.busy) printf 'Порт %s занят: существующая установка 4zreco перехватит его; иначе измените --listen\n' ;;
+    ja:port.busy) printf 'ポート %s は使用中：旧 4zreco ならインストールが引き継ぎます。それ以外は --listen を調整\n' ;;
+    ko:port.busy) printf '포트 %s 사용 중: 기존 4zreco 설치가 인수합니다. 그 외에는 --listen 조정\n' ;;
     zh-CN:ready) printf '服务已就绪 → http://%s:%s（首次访问设置管理员密码）\n' ;;
     en:ready) printf 'Service is ready → http://%s:%s (set the admin password on first visit)\n' ;;
     ru:ready) printf 'Сервис готов → http://%s:%s (задайте пароль администратора при первом входе)\n' ;;
@@ -643,25 +663,25 @@ apt_mirror_failover_offer(){
   fi
   [ "$switched" = "1" ] || {
     warn "手工切换命令（供参考）："
-    warn "  sudo cp -r /etc/apt/sources.list.d /tmp/apt-backup-d 2>/dev/null; sudo cp /etc/apt/sources.list /etc/apt/sources.list.pojun-backup"
+    warn "  sudo cp -r /etc/apt/sources.list.d /tmp/apt-backup-d 2>/dev/null; sudo cp /etc/apt/sources.list /etc/apt/sources.list.4zreco-backup"
     warn "  sudo sed -i -E 's#https?://(archive|security|cn)\.ubuntu\.com#https://mirrors.tuna.tsinghua.edu.cn#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list 2>/dev/null"
     warn "  sudo apt-get update && 重跑本安装脚本"
     return 1
   }
   local ts="https://mirrors.tuna.tsinghua.edu.cn/ubuntu/"
   if [ -f /etc/apt/sources.list ]; then
-    cp /etc/apt/sources.list /etc/apt/sources.list.pojun-backup 2>/dev/null || true
+    cp /etc/apt/sources.list /etc/apt/sources.list.4zreco-backup 2>/dev/null || true
     sed -i -E 's#https?://(archive|security|cn)\.ubuntu\.com#'"$ts"'#g' /etc/apt/sources.list 2>/dev/null || true
   fi
   for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
     [ -f "$f" ] || continue
-    cp "$f" "$f.pojun-backup" 2>/dev/null || true
+    cp "$f" "$f.4zreco-backup" 2>/dev/null || true
     sed -i -E 's#https?://(archive|security|cn)\.ubuntu\.com#'"$ts"'#g' "$f" 2>/dev/null || true
   done
   local PP=()
   [ -n "$INSTALL_PROXY" ] && PP=(-o "Acquire::http::Proxy=$INSTALL_PROXY" -o "Acquire::https::Proxy=$INSTALL_PROXY")
   apt-get "${PP[@]}" update -qq 2>/dev/null || true
-  ok "apt 源已切换清华镜像（原源备份为 *.pojun-backup）"
+  ok "apt 源已切换清华镜像（原源备份为 *.4zreco-backup）"
   return 0
 }
 
@@ -922,11 +942,11 @@ normalize_listen(){
 # 兜底。参数只接受明确的白名单格式，非法值直接报错而不是把坏值写进 unit
 # （systemd 对坏值常常只是静默忽略，事后很难发现护栏没生效）。
 #
-#   POJUN_RESOURCE_LIMITS=0     完全关闭（不加任何资源指令）
-#   POJUN_MEM_HIGH=16G          内存软限（支持 K/M/G/T，大小写与 B 后缀都接受）
-#   POJUN_MEM_MAX=24G           内存硬限（到顶 OOM 只杀本服务）
-#   POJUN_CPU_QUOTA=6           6 核 → 600%；也可直接写 600%
-#   POJUN_TASKS_MAX=4096        进程/线程上限；0/off/infinity = 不限制
+#   ZRECO_RESOURCE_LIMITS=0     完全关闭（不加任何资源指令）
+#   ZRECO_MEM_HIGH=16G          内存软限（支持 K/M/G/T，大小写与 B 后缀都接受）
+#   ZRECO_MEM_MAX=24G           内存硬限（到顶 OOM 只杀本服务）
+#   ZRECO_CPU_QUOTA=6           6 核 → 600%；也可直接写 600%
+#   ZRECO_TASKS_MAX=4096        进程/线程上限；0/off/infinity = 不限制
 # >>> RESOURCE_HELPERS
 # normalize_mem_limit: 归一为 systemd 接受的大小（如 16G）；空=未设置；1=非法。
 normalize_mem_limit(){
@@ -984,26 +1004,26 @@ normalize_tasks_max(){
 build_resource_limits(){
   local mem_total_mb="${1:-}" cpu_cores="${2:-}"
   local enabled
-  enabled=$(printf '%s' "${POJUN_RESOURCE_LIMITS:-1}" | tr '[:lower:]' '[:upper:]')
+  enabled=$(printf '%s' "${ZRECO_RESOURCE_LIMITS:-1}" | tr '[:lower:]' '[:upper:]')
   case "$enabled" in
     0|OFF|NO|FALSE) printf ''; return 0 ;;
   esac
 
   local mem_high mem_max cpu_quota tasks_max
-  if ! mem_high=$(normalize_mem_limit "${POJUN_MEM_HIGH:-}"); then
-    printf 'POJUN_MEM_HIGH 格式非法（示例 16G / 16384M）\n' >&2
+  if ! mem_high=$(normalize_mem_limit "${ZRECO_MEM_HIGH:-}"); then
+    printf 'ZRECO_MEM_HIGH 格式非法（示例 16G / 16384M）\n' >&2
     return 1
   fi
-  if ! mem_max=$(normalize_mem_limit "${POJUN_MEM_MAX:-}"); then
-    printf 'POJUN_MEM_MAX 格式非法（示例 24G / 24576M）\n' >&2
+  if ! mem_max=$(normalize_mem_limit "${ZRECO_MEM_MAX:-}"); then
+    printf 'ZRECO_MEM_MAX 格式非法（示例 24G / 24576M）\n' >&2
     return 1
   fi
-  if ! cpu_quota=$(normalize_cpu_quota "${POJUN_CPU_QUOTA:-}"); then
-    printf 'POJUN_CPU_QUOTA 格式非法（示例 6 或 600%%）\n' >&2
+  if ! cpu_quota=$(normalize_cpu_quota "${ZRECO_CPU_QUOTA:-}"); then
+    printf 'ZRECO_CPU_QUOTA 格式非法（示例 6 或 600%%）\n' >&2
     return 1
   fi
-  if ! tasks_max=$(normalize_tasks_max "${POJUN_TASKS_MAX:-4096}"); then
-    printf 'POJUN_TASKS_MAX 格式非法（正整数，0/off=不限制）\n' >&2
+  if ! tasks_max=$(normalize_tasks_max "${ZRECO_TASKS_MAX:-4096}"); then
+    printf 'ZRECO_TASKS_MAX 格式非法（正整数，0/off=不限制）\n' >&2
     return 1
   fi
 
@@ -1035,7 +1055,8 @@ warn_legacy_exposure(){
   case "$MODE" in
     binary)
       if [ "$IS_MAC" = "1" ]; then
-        local plist="$HOME/Library/LaunchAgents/com.pojun.plist"
+        local plist="$HOME/Library/LaunchAgents/com.4zreco.plist"
+        [ -f "$plist" ] || plist="$HOME/Library/LaunchAgents/$LEGACY_PLIST_LABEL.plist"   # rename-compat
         [ -f "$plist" ] || return 0
         # 旧 plist 不传 -addr，start.sh 于是吃到旧二进制默认的 :8787。
         # 有 -addr 时也要判断地址本身，不能只看到关键字就算「已收敛」。
@@ -1048,6 +1069,7 @@ warn_legacy_exposure(){
         fi
       else
         local unit="/etc/systemd/system/${SERVICE}.service"
+        [ -f "$unit" ] || unit="/etc/systemd/system/${LEGACY_SERVICE}.service"   # rename-compat
         [ -f "$unit" ] || return 0
         # 不能只认默认端口 8787：旧安装用 --listen=:9000 / <网卡IP>:8787 时同样
         # 是跨机可达，漏检会让升级后静默失联。
@@ -1140,9 +1162,9 @@ resolve_version(){
 # 固定临时目录（不再是 mktemp 随机目录）：断点续传要跨「重跑脚本」生效——
 # 17MB 包在弱网下经常一次装不完，重跑时从上次断点继续。启动时清理 7 天前的
 # 残留；装完在收尾处删除。
-TMP="/var/tmp/pojun-install-${PKG_ARCH}"
+TMP="/var/tmp/4zreco-install-${PKG_ARCH}"
 mkdir -p "$TMP" 2>/dev/null || TMP="$(mktemp -d)"
-find /var/tmp -maxdepth 1 -name 'pojun-install-*' -mtime +7 -exec rm -rf {} \; 2>/dev/null || true
+find /var/tmp -maxdepth 1 -name '4zreco-install-*' -mtime +7 -exec rm -rf {} \; 2>/dev/null || true
 
 # mirror_candidates 把 MIRROR（逗号/分号分隔）+ 内置候选整理成换行分隔清单。
 mirror_candidates(){
@@ -1179,7 +1201,7 @@ MIRRORS
 fetch_release(){
   resolve_version
   ok "目标版本: $VERSION"
-  local zip="pojun-${VERSION#v}-${PKG_ARCH}.zip"
+  local zip="4zreco-${VERSION#v}-${PKG_ARCH}.zip"
   info "下载 $zip"
   # 用原名落盘：SHA256SUMS 里写的就是这个名字，改名保存会让 sha256sum -c 找不到文件。
   #
@@ -1189,7 +1211,7 @@ fetch_release(){
   # 下载失败必须在这里 die：原来不判就往下走，最后报「解压失败（需要 unzip）」
   # ——把网络问题误导成包损坏，用户会去查错方向。
   fetch_asset "$zip" \
-    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理、POJUN_MIRROR 指定镜像；已下载的部分保留在 $TMP，重跑本脚本从断点继续）"
+    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理、ZRECO_MIRROR 指定镜像；已下载的部分保留在 $TMP，重跑本脚本从断点继续）"
 
   # SHA256SUMS 是供应链校验的凭据：取不到就**没有校验**，此时继续装等于
   # 接受未经校验的二进制。原来只 warn 然后跳过校验——那是硬伤。
@@ -1204,6 +1226,131 @@ fetch_release(){
   unzip -oq "$TMP/$zip" -d "$TMP/unpack" || die "解压失败（需要 unzip）"
 }
 
+# >>> LEGACY_HELPERS
+# ── 从改名前的布局迁移 ────────────────────────────
+# 迁移要动的系统路径。抽成变量只是为了 scripts/install_legacy_test.sh 能在
+# 临时目录里跑，运行时不要去改它们。
+HOSTD_BIN_DIR="${HOSTD_BIN_DIR:-/usr/local/bin}"
+HOSTD_LIB_PARENT="${HOSTD_LIB_PARENT:-/var/lib}"
+HOSTD_CACHE_PARENT="${HOSTD_CACHE_PARENT:-/var/cache}"
+RUN_PARENT="${RUN_PARENT:-/run}"
+UNIT_DIR="${UNIT_DIR:-/etc/systemd/system}"
+
+# 只认「确实是旧名安装」的目录：二进制形态有 config.json，Docker 形态有 .env 或
+# compose 文件。装在自定义目录（--dir）的老实例目录名没变，重跑时带上同一个
+# --dir 就是普通升级，不经过这里。
+legacy_layout_present(){
+  [ "$LEGACY_DIR" != "$INSTALL_DIR" ] || return 1
+  [ -L "$LEGACY_DIR" ] && return 1   # 上次迁移留下的软链
+  [ -d "$LEGACY_DIR" ] || return 1
+  [ -f "$LEGACY_DIR/config.json" ] || [ -f "$LEGACY_DIR/.env" ] || [ -f "$LEGACY_DIR/docker-compose.yml" ] || return 1
+  if [ -f "$INSTALL_DIR/config.json" ] || [ -f "$INSTALL_DIR/.env" ]; then
+    warn "旧目录 $LEGACY_DIR 与新目录 $INSTALL_DIR 各有一份安装，未合并；请人工确认保留哪一份"
+    return 1
+  fi
+  return 0
+}
+
+# set_env_line KEY VALUE：.env 里有该键就改值，没有就追加（保留文件权限）。
+set_env_line(){
+  local f="$INSTALL_DIR/.env"
+  if grep -q "^$1=" "$f"; then
+    awk -v k="$1" -v v="$2" 'substr($0, 1, length(k) + 1) == k "=" { print k "=" v; next } { print }' "$f" >"$f.tmp" \
+      && cat "$f.tmp" >"$f" && rm -f "$f.tmp"
+  else
+    printf '%s=%s\n' "$1" "$2" >>"$f"
+  fi
+}
+
+# 迁移顺序有讲究：先停旧服务（它占着端口和 socket），再挪目录，最后才装新程序。
+# 旧单元文件这里**不删**——warn_legacy_exposure 还要读它里面的监听地址，新服务
+# 起来后由 cleanup_legacy_units 收尾。
+migrate_legacy_layout(){
+  legacy_layout_present || return 0
+  local legacy="$LEGACY_DIR" moved=0
+  info "检测到改名前的安装（$legacy），迁移到 $INSTALL_DIR"
+  if [ "$IS_MAC" = "1" ]; then
+    launchctl bootout "gui/$(id -u)/$LEGACY_PLIST_LABEL" 2>/dev/null || true
+  else
+    systemctl disable --now "$LEGACY_SERVICE.service" "$LEGACY_SERVICE-hostd.service" 2>/dev/null || true
+  fi
+  # Docker 形态：先按旧 compose 收掉旧容器。卷不动——数据库在卷里。
+  if [ -f "$legacy/docker-compose.yml" ] && command -v docker >/dev/null 2>&1; then
+    ( cd "$legacy" && docker compose down --remove-orphans ) >/dev/null 2>&1 \
+      || warn "旧容器没能收掉；新容器若抢不到端口，先在 $legacy 执行 docker compose down"
+  fi
+
+  mkdir -p "$(dirname "$INSTALL_DIR")"
+  if [ ! -e "$INSTALL_DIR" ] || [ -z "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
+    rmdir "$INSTALL_DIR" 2>/dev/null || true
+    mv "$legacy" "$INSTALL_DIR" && moved=1
+  else
+    # 新目录已经有东西：只补它缺的文件，不动已有的（和「升级不覆盖」一个口径）。
+    cp -an "$legacy/." "$INSTALL_DIR/" 2>/dev/null || warn "从 $legacy 补文件时有失败，请人工核对"
+  fi
+  if [ "$moved" = "1" ]; then
+    ln -s "$INSTALL_DIR" "$legacy"
+    ok "目录已迁移：$legacy → $INSTALL_DIR（旧路径留了软链）"
+  fi
+  # 旧名的二进制与换装残留：新包用新名，留着只会让人误跑旧程序。
+  rm -f "$INSTALL_DIR/$LEGACY_SERVICE" "$INSTALL_DIR/$LEGACY_SERVICE-hostd" "$INSTALL_DIR/$LEGACY_SERVICE-maint" \
+        "$INSTALL_DIR/.$LEGACY_SERVICE-hostd.new" "$INSTALL_DIR/$LEGACY_SERVICE.new" \
+        "$INSTALL_DIR/$LEGACY_SERVICE.new.sha256" "$INSTALL_DIR/$LEGACY_SERVICE.upgrade.json"
+
+  if [ -f "$INSTALL_DIR/.env" ]; then
+    # .env 里的变量名跟着改（旧名前缀 → ZRECO_，一一对应）；镜像与标签按本次安装
+    # 重设，否则迁移后拉的还是旧仓库的镜像。
+    local envawk='index($0, "POJUN_") == 1 { sub(/^POJUN_/, "ZRECO_") } { print }'   # rename-compat
+    awk "$envawk" "$INSTALL_DIR/.env" >"$INSTALL_DIR/.env.tmp" \
+      && cat "$INSTALL_DIR/.env.tmp" >"$INSTALL_DIR/.env" && rm -f "$INSTALL_DIR/.env.tmp"
+    set_env_line ZRECO_IMAGE "$IMAGE"
+    set_env_line ZRECO_TAG "$VERSION"
+    # compose 项目名取自目录名。目录改了名，数据卷（<项目名>_pgdata）就对不上，
+    # 所以把旧项目名钉住。只有迁移来的部署会走到这里，新建的不受影响。
+    if ! grep -q '^COMPOSE_PROJECT_NAME=' "$INSTALL_DIR/.env"; then
+      printf '\n# 改名前的 compose 项目名：数据卷挂在它下面，改了对不上（rename-compat）\nCOMPOSE_PROJECT_NAME=%s\n' \
+        "$(basename "$legacy")" >>"$INSTALL_DIR/.env"
+    fi
+  fi
+
+  if [ "$IS_MAC" != "1" ]; then
+    # 特权助手的旧二进制、运行目录清掉；状态目录（防火墙租约、装工具时的 HOME）
+    # 挪到新名下，新单元的 StateDirectory 才接得上。
+    rm -f "$HOSTD_BIN_DIR/$LEGACY_SERVICE-hostd" "$HOSTD_BIN_DIR/.$LEGACY_SERVICE-hostd.new"
+    rm -rf "$RUN_PARENT/$LEGACY_SERVICE"
+    if [ -d "$HOSTD_LIB_PARENT/$LEGACY_SERVICE-hostd" ] && [ ! -e "$HOSTD_LIB_PARENT/$SERVICE-hostd" ]; then
+      mv "$HOSTD_LIB_PARENT/$LEGACY_SERVICE-hostd" "$HOSTD_LIB_PARENT/$SERVICE-hostd"
+    fi
+    if [ -d "$HOSTD_CACHE_PARENT/$LEGACY_SERVICE-hostd" ] && [ ! -e "$HOSTD_CACHE_PARENT/$SERVICE-hostd" ]; then
+      mv "$HOSTD_CACHE_PARENT/$LEGACY_SERVICE-hostd" "$HOSTD_CACHE_PARENT/$SERVICE-hostd"
+    fi
+    if id "$LEGACY_SERVICE" >/dev/null 2>&1; then
+      info "旧系统用户 $LEGACY_SERVICE 保留未删；确认不再需要后可 userdel $LEGACY_SERVICE"
+    fi
+  fi
+  return 0
+}
+
+cleanup_legacy_units(){
+  if [ "$IS_MAC" = "1" ]; then
+    rm -f "$HOME/Library/LaunchAgents/$LEGACY_PLIST_LABEL.plist"
+    return 0
+  fi
+  local u dropped=0
+  for u in "$LEGACY_SERVICE.service" "$LEGACY_SERVICE-hostd.service"; do
+    if [ -f "$UNIT_DIR/$u" ]; then rm -f "$UNIT_DIR/$u"; dropped=1; fi
+  done
+  if [ -d "$UNIT_DIR/$LEGACY_SERVICE.service.d" ]; then
+    warn "旧单元的 drop-in（$UNIT_DIR/$LEGACY_SERVICE.service.d）不会迁到 $SERVICE；需要的话重跑 scripts/apply-systemd-limits.sh"
+  fi
+  if [ "$dropped" = "1" ]; then
+    systemctl daemon-reload
+    ok "旧单元已移除（$LEGACY_SERVICE / $LEGACY_SERVICE-hostd）"
+  fi
+  return 0
+}
+# <<< LEGACY_HELPERS
+
 # ══════════════════════════════════════════════════
 # 二进制部署
 # ══════════════════════════════════════════════════
@@ -1212,8 +1359,11 @@ deploy_binary(){
   command -v systemctl >/dev/null 2>&1 || die "未检测到 systemd"
   command -v unzip   >/dev/null 2>&1 || { apt-get install -y unzip >/dev/null 2>&1 || dnf install -y unzip >/dev/null 2>&1 || die "需要 unzip"; }
 
+  # 老机器上改名前的安装先迁过来，否则下面会把它当成全新安装。
+  migrate_legacy_layout
+
   fetch_release
-  local src="$TMP/unpack/pojun-${VERSION#v}-${PKG_ARCH}"
+  local src="$TMP/unpack/4zreco-${VERSION#v}-${PKG_ARCH}"
   [ -d "$src" ] || die "发行包结构异常: 找不到 $src"
 
   mkdir -p "$INSTALL_DIR"
@@ -1221,7 +1371,7 @@ deploy_binary(){
   # 二进制不能直接 cp 覆盖正在运行的进程（Linux 报 ETXTBSY "Text file busy"），
   # 先落到同目录临时名再 rename——rename 对运行中的可执行文件是合法的。
   # 这一步之前漏了，导致「重跑 install.sh 即升级」在服务运行状态下必然失败。
-  for b in pojun pojun-hostd pojun-maint; do
+  for b in 4zreco 4zreco-hostd 4zreco-maint; do
     [ -f "$src/$b" ] || continue
     cp "$src/$b" "$INSTALL_DIR/.$b.new"
     chmod +x "$INSTALL_DIR/.$b.new"
@@ -1230,11 +1380,11 @@ deploy_binary(){
   # 其余文件（skills / README / start.sh / config.example.json）直接覆盖
   for f in "$src"/*; do
     base="$(basename "$f")"
-    case "$base" in pojun|pojun-hostd|pojun-maint) continue ;; esac
+    case "$base" in 4zreco|4zreco-hostd|4zreco-maint) continue ;; esac
     cp -r "$f" "$INSTALL_DIR/"
   done
   chmod +x "$INSTALL_DIR/start.sh"
-  ok "程序就绪: $INSTALL_DIR/pojun"
+  ok "程序就绪: $INSTALL_DIR/4zreco"
 
   # 运行用户
   if ! id "$RUN_USER" >/dev/null 2>&1; then
@@ -1269,7 +1419,7 @@ deploy_binary(){
     DB_PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
     # 角色已存在时**必须同步密码**，不能只跳过。
     #
-    # 踩过的坑（2026-10-22 真实安装）：机器上残留了旧的 pojun 角色（重装 /
+    # 踩过的坑（2026-10-22 真实安装）：机器上残留了旧的 4zreco 角色（重装 /
     # 换端口 / 忘了删角色），脚本走「角色已存在 → 跳过创建」这条分支，
     # 于是 config.json 里写的是**新生成**的密码，而库里的角色还是**旧密码**
     # → 服务起来就反复 SASL 认证失败退出，而报错完全指不到真因。
@@ -1277,29 +1427,29 @@ deploy_binary(){
     # 同步密码是安全的：config.json 由本脚本独占写入（不覆盖已有安装），
     # 密码以它为准。角色已存在但 config.json 也在时，install.sh 根本不会
     # 走到这里（见上面的「仅首次」判断），所以不会误改既有安装的密码。
-    if sudo -u "$PG_SUPER" psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='pojun'" | grep -q 1; then
-      info "数据库角色 pojun 已存在，同步密码"
-      sudo -u "$PG_SUPER" psql -c "ALTER ROLE pojun LOGIN PASSWORD '$DB_PASS'" >/dev/null
+    if sudo -u "$PG_SUPER" psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='zreco'" | grep -q 1; then
+      info "数据库角色 zreco 已存在，同步密码"
+      sudo -u "$PG_SUPER" psql -c "ALTER ROLE zreco LOGIN PASSWORD '$DB_PASS'" >/dev/null
     else
-      sudo -u "$PG_SUPER" psql -c "CREATE ROLE pojun LOGIN PASSWORD '$DB_PASS'"
+      sudo -u "$PG_SUPER" psql -c "CREATE ROLE zreco LOGIN PASSWORD '$DB_PASS'"
     fi
-    sudo -u "$PG_SUPER" psql -tAc "SELECT 1 FROM pg_database WHERE datname='pojun'" | grep -q 1 \
-      || sudo -u "$PG_SUPER" createdb -O pojun pojun
+    sudo -u "$PG_SUPER" psql -tAc "SELECT 1 FROM pg_database WHERE datname='zreco'" | grep -q 1 \
+      || sudo -u "$PG_SUPER" createdb -O zreco zreco
     cat > "$INSTALL_DIR/config.json" <<JSON
 {
   "database": {
     "host": "127.0.0.1",
     "port": 5432,
-    "user": "pojun",
+    "user": "zreco",
     "password": "$DB_PASS",
-    "dbname": "pojun",
+    "dbname": "zreco",
     "sslmode": "disable"
   }$UI_JSON
 }
 JSON
     chown "$RUN_USER:$RUN_USER" "$INSTALL_DIR/config.json"
     chmod 600 "$INSTALL_DIR/config.json"
-    ok "数据库 pojun 就绪（密码已写入 config.json，权限 600）"
+    ok "数据库 zreco 就绪（密码已写入 config.json，权限 600）"
   else
     ok "沿用既有 config.json（升级不覆盖）"
   fi
@@ -1329,13 +1479,13 @@ JSON
   RES_MEM_TOTAL_MB=$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || true)
   RES_CPU_CORES=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
   if ! RESOURCE_LIMITS=$(build_resource_limits "$RES_MEM_TOTAL_MB" "$RES_CPU_CORES"); then
-    die "资源护栏参数非法：请检查 POJUN_MEM_HIGH / POJUN_MEM_MAX / POJUN_CPU_QUOTA / POJUN_TASKS_MAX"
+    die "资源护栏参数非法：请检查 ZRECO_MEM_HIGH / ZRECO_MEM_MAX / ZRECO_CPU_QUOTA / ZRECO_TASKS_MAX"
   fi
   # 覆盖前先看旧 unit 是不是全接口：重写+重启会收回 loopback，必须让用户看见
   warn_legacy_exposure
   cat > "/etc/systemd/system/${SERVICE}.service" <<UNIT
 [Unit]
-Description=POJUN - AI Autonomous Penetration Testing System
+Description=4ZRECO - AI Autonomous Penetration Testing System
 Documentation=https://github.com/${REPO}
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
@@ -1344,7 +1494,7 @@ Wants=network-online.target postgresql.service
 # start.sh 自己也有崩溃次数上限（连续 5 次异常退出就放弃自拉起并非 0 退出），
 # 但那只是第一道防线：systemd 的 Restart=always 会立刻再拉起 start.sh，
 # 于是又变成「status 显示 active (running)、实际全挂」的状态（start.sh 活着，
-# pojun 本体在崩）。这里的 StartLimit 是第二道：达到上限后单元真正进入
+# 4zreco 本体在崩）。这里的 StartLimit 是第二道：达到上限后单元真正进入
 # failed，运维一眼能看出服务是坏的，而不是被「running」骗过去。
 StartLimitIntervalSec=300
 StartLimitBurst=5
@@ -1393,6 +1543,7 @@ UNIT
   # 才会用上新换的二进制。
   systemctl restart "$SERVICE"
   ok "systemd 服务已启动（${SERVICE}）"
+  cleanup_legacy_units
 
   # 内置 MCP 服务器随包落地（FOFA 资产测绘），并把 uv 备好，预设开箱即用。
   if [ -d "$INSTALL_DIR/mcp-servers/fofa" ]; then
@@ -1420,7 +1571,7 @@ UNIT
 #   - 服务化 systemd → launchd：LaunchAgents plist 拉 start.sh（KeepAlive）。
 #     start.sh 本身就是守护脚本（崩溃退避重拉 + 一键更新换装都在里面），
 #     launchd 只负责「开机自启 + 意外退出拉起」，不重复实现守护逻辑；
-#   - 不装 pojun-hostd（apt 体系工具安装不可用），不建系统用户；
+#   - 不装 4zreco-hostd（apt 体系工具安装不可用），不建系统用户；
 #   - 全程当前用户，不需要 sudo（sudo 反而会破坏 brew/launchd 的一致性）。
 deploy_binary_darwin(){
   # Homebrew：没有就装（官方安装器，需要交互确认一次密码给 /usr/local 写权限的
@@ -1457,12 +1608,13 @@ deploy_binary_darwin(){
   # psql 不带 -d 时默认连「与当前用户同名」的库（通常不存在）——显式钉到 postgres
   export PGDATABASE=postgres
 
+  migrate_legacy_layout
   fetch_release
-  local src="$TMP/unpack/pojun-${VERSION#v}-${PKG_ARCH}"
+  local src="$TMP/unpack/4zreco-${VERSION#v}-${PKG_ARCH}"
   [ -d "$src" ] || die "发行包结构异常: 找不到 $src"
 
   mkdir -p "$INSTALL_DIR"
-  for b in pojun pojun-hostd pojun-maint; do
+  for b in 4zreco 4zreco-hostd 4zreco-maint; do
     [ -f "$src/$b" ] || continue
     cp "$src/$b" "$INSTALL_DIR/.$b.new"
     chmod +x "$INSTALL_DIR/.$b.new"
@@ -1471,38 +1623,38 @@ deploy_binary_darwin(){
   local f base
   for f in "$src"/*; do
     base="$(basename "$f")"
-    case "$base" in pojun|pojun-hostd|pojun-maint) continue ;; esac
+    case "$base" in 4zreco|4zreco-hostd|4zreco-maint) continue ;; esac
     cp -r "$f" "$INSTALL_DIR/"
   done
   chmod +x "$INSTALL_DIR/start.sh"
-  ok "程序就绪: $INSTALL_DIR/pojun"
+  ok "程序就绪: $INSTALL_DIR/4zreco"
 
   # config.json（仅首次；升级不覆盖）
   if [ ! -f "$INSTALL_DIR/config.json" ]; then
     local DB_PASS
     DB_PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
     # brew 的 PostgreSQL superuser 就是当前用户，无需 sudo -u postgres
-    if psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='pojun'" 2>/dev/null | grep -q 1; then
-      info "数据库角色 pojun 已存在，同步密码"
-      psql -c "ALTER ROLE pojun LOGIN PASSWORD '$DB_PASS'" >/dev/null
+    if psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='zreco'" 2>/dev/null | grep -q 1; then
+      info "数据库角色 zreco 已存在，同步密码"
+      psql -c "ALTER ROLE zreco LOGIN PASSWORD '$DB_PASS'" >/dev/null
     else
-      psql -c "CREATE ROLE pojun LOGIN PASSWORD '$DB_PASS'" >/dev/null
+      psql -c "CREATE ROLE zreco LOGIN PASSWORD '$DB_PASS'" >/dev/null
     fi
-    psql -tAc "SELECT 1 FROM pg_database WHERE datname='pojun'" 2>/dev/null | grep -q 1       || createdb -O pojun pojun
+    psql -tAc "SELECT 1 FROM pg_database WHERE datname='zreco'" 2>/dev/null | grep -q 1       || createdb -O zreco zreco
     cat > "$INSTALL_DIR/config.json" <<JSON
 {
   "database": {
     "host": "127.0.0.1",
     "port": 5432,
-    "user": "pojun",
+    "user": "zreco",
     "password": "$DB_PASS",
-    "dbname": "pojun",
+    "dbname": "zreco",
     "sslmode": "disable"
   }$UI_JSON
 }
 JSON
     chmod 600 "$INSTALL_DIR/config.json"
-    ok "数据库 pojun 就绪（密码已写入 config.json，权限 600）"
+    ok "数据库 zreco 就绪（密码已写入 config.json，权限 600）"
   else
     ok "沿用既有 config.json（升级不覆盖）"
   fi
@@ -1510,7 +1662,7 @@ JSON
   # launchd 用户级服务（开机自启 + KeepAlive 崩溃拉起）
   # 拆开声明：local 是命令，同一行 `local A=1 B=$A` 的 $A 在 A 赋值前展开，
   # set -u 下直接报 unbound variable
-  local PLIST_LABEL="com.pojun"
+  local PLIST_LABEL="com.4zreco"
   local PLIST_DIR="$HOME/Library/LaunchAgents"
   local PLIST="$PLIST_DIR/$PLIST_LABEL.plist"
   mkdir -p "$PLIST_DIR"
@@ -1534,14 +1686,15 @@ JSON
   <key>WorkingDirectory</key><string>$INSTALL_DIR</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>$INSTALL_DIR/pojun.launchd.log</string>
-  <key>StandardErrorPath</key><string>$INSTALL_DIR/pojun.launchd.log</string>
+  <key>StandardOutPath</key><string>$INSTALL_DIR/4zreco.launchd.log</string>
+  <key>StandardErrorPath</key><string>$INSTALL_DIR/4zreco.launchd.log</string>
 </dict>
 </plist>
 PLIST
   launchctl bootout "gui/$(id -u)/$PLIST_LABEL" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchd 注册失败（$PLIST）"
   ok "launchd 服务已注册（开机自启，崩溃自动拉起）"
+  cleanup_legacy_units
 
   info "可选依赖（按需自装，不影响核心功能）："
   info "  brew install libreoffice --cask   # Word/证据渲染（装完 ln -sf "/Applications/LibreOffice.app/Contents/MacOS/soffice" "$BREW_PREFIX/bin/soffice"）"
@@ -1574,8 +1727,8 @@ except Exception:
     d = {}
 host = str(d.get("host") or "127.0.0.1")
 port = str(d.get("port") or 5432)
-user = str(d.get("user") or "pojun")
-dbname = str(d.get("dbname") or "pojun")
+user = str(d.get("user") or "zreco")
+dbname = str(d.get("dbname") or "zreco")
 password = str(d.get("password") or "")
 
 # SQL 字符串字面量转义:单引号翻倍。代理地址已过 URL 校验(仅 http/https/socks5
@@ -1601,21 +1754,21 @@ PYEOF
   fi
 }
 
-# ── 特权安装助手 pojun-hostd ─────────────────────
+# ── 特权安装助手 4zreco-hostd ─────────────────────
 # 主服务单元带 NoNewPrivileges + ProtectSystem=strict,进程无法提权、/usr 只读,
 # 所以「一键安装」做不了——必须在外面用一个 root 助手。它只监听一个 Unix socket,
 # 且只认 hosttools 里的白名单工具 id,不接受自由命令。
 install_hostd(){
-  if [ ! -f "$INSTALL_DIR/pojun-hostd" ]; then
-    warn "发行包里没有 pojun-hostd（旧版本包），跳过；体检仍可用，一键安装不可用"
+  if [ ! -f "$INSTALL_DIR/4zreco-hostd" ]; then
+    warn "发行包里没有 4zreco-hostd（旧版本包），跳过；体检仍可用，一键安装不可用"
     return 0
   fi
   # 同上：目标可能是正在运行的助手，先落临时名再 rename 避免 ETXTBSY。
-  install -m 0755 "$INSTALL_DIR/pojun-hostd" /usr/local/bin/.pojun-hostd.new
-  mv -f /usr/local/bin/.pojun-hostd.new /usr/local/bin/pojun-hostd
+  install -m 0755 "$INSTALL_DIR/4zreco-hostd" /usr/local/bin/.4zreco-hostd.new
+  mv -f /usr/local/bin/.4zreco-hostd.new /usr/local/bin/4zreco-hostd
   cat > "/etc/systemd/system/${SERVICE}-hostd.service" <<UNIT
 [Unit]
-Description=POJUN host tool installer (privileged helper)
+Description=4ZRECO host tool installer (privileged helper)
 Documentation=https://github.com/${REPO}
 After=network-online.target
 Wants=network-online.target
@@ -1623,15 +1776,15 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/pojun-hostd -socket /run/pojun/hostd.sock -socket-group ${RUN_USER}
+ExecStart=/usr/local/bin/4zreco-hostd -socket /run/4zreco/hostd.sock -socket-group ${RUN_USER}
 ${INSTALL_PROXY_ENV}
 Restart=always
 RestartSec=5
-# /run/pojun 由 systemd 建好并随停止清理;socket 本身被助手下调成 0660 root:${RUN_USER}
-RuntimeDirectory=pojun
+# /run/4zreco 由 systemd 建好并随停止清理;socket 本身被助手下调成 0660 root:${RUN_USER}
+RuntimeDirectory=4zreco
 RuntimeDirectoryMode=0755
 # ACME 临时放行的 lease 需要跨 hostd 重启保留（见 hostd/firewall.go 的 recover）。
-StateDirectory=pojun-hostd
+StateDirectory=4zreco-hostd
 StateDirectoryMode=0700
 # 助手要调 apt/dnf、写 /usr/local/bin,所以不能像主服务那样把根挂成只读。
 #
@@ -1669,7 +1822,7 @@ UNIT
   systemctl enable "${SERVICE}-hostd" 2>/dev/null || true
   # 同主服务：已在跑时要显式 restart 才会换成新装的二进制。
   systemctl restart "${SERVICE}-hostd"
-  ok "安装助手已启动（${SERVICE}-hostd）→ socket /run/pojun/hostd.sock"
+  ok "安装助手已启动（${SERVICE}-hostd）→ socket /run/4zreco/hostd.sock"
 }
 
 # ══════════════════════════════════════════════════
@@ -1681,9 +1834,10 @@ deploy_docker(){
   docker info >/dev/null 2>&1 || die "Docker 守护进程未运行（systemctl start docker）"
   command -v unzip >/dev/null 2>&1 || { apt-get install -y unzip >/dev/null 2>&1 || dnf install -y unzip >/dev/null 2>&1 || die "需要 unzip"; }
 
+  migrate_legacy_layout
   # skills 要挂进容器：空目录挂载会覆盖镜像内置的 /app/skills，所以先从发行包取一份
   fetch_release
-  local src="$TMP/unpack/pojun-${VERSION#v}-${PKG_ARCH}"
+  local src="$TMP/unpack/4zreco-${VERSION#v}-${PKG_ARCH}"
   mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/skills"
   if [ ! -f "$INSTALL_DIR/skills/.keep" ] && [ -z "$(ls -A "$INSTALL_DIR/skills" 2>/dev/null)" ]; then
     [ -d "$src/skills" ] && cp -r "$src/skills/." "$INSTALL_DIR/skills/"
@@ -1695,12 +1849,12 @@ deploy_docker(){
     local PG_PASS
     PG_PASS="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
     cat > "$INSTALL_DIR/.env" <<ENV
-POSTGRES_USER=pojun
+POSTGRES_USER=zreco
 POSTGRES_PASSWORD=$PG_PASS
-POSTGRES_DB=pojun
-POJUN_IMAGE=$IMAGE
-POJUN_TAG=$VERSION
-POJUN_INSTALL_PROXY=$INSTALL_PROXY
+POSTGRES_DB=zreco
+ZRECO_IMAGE=$IMAGE
+ZRECO_TAG=$VERSION
+ZRECO_INSTALL_PROXY=$INSTALL_PROXY
 ENV
     chmod 600 "$INSTALL_DIR/.env"
     ok "已生成 $INSTALL_DIR/.env（含随机数据库密码，权限 600）"
@@ -1709,11 +1863,7 @@ ENV
     # 但代理要跟着本次安装走：它不是"首次生成"的密钥，升级时也该同步，
     # 否则用户改了代理后重跑安装，旧 .env 里的旧代理还在生效。
     if [ -n "$INSTALL_PROXY" ]; then
-      if grep -q '^POJUN_INSTALL_PROXY=' "$INSTALL_DIR/.env"; then
-        sed -i "s|^POJUN_INSTALL_PROXY=.*|POJUN_INSTALL_PROXY=$INSTALL_PROXY|" "$INSTALL_DIR/.env"
-      else
-        printf 'POJUN_INSTALL_PROXY=%s\n' "$INSTALL_PROXY" >> "$INSTALL_DIR/.env"
-      fi
+      set_env_line ZRECO_INSTALL_PROXY "$INSTALL_PROXY"
       ok "已同步 .env 里的装机代理"
     fi
   fi
@@ -1730,37 +1880,37 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: \${POSTGRES_USER:-pojun}
+      POSTGRES_USER: \${POSTGRES_USER:-pojun}   # rename-compat
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
-      POSTGRES_DB: \${POSTGRES_DB:-pojun}
+      POSTGRES_DB: \${POSTGRES_DB:-pojun}   # rename-compat
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-pojun} -d \${POSTGRES_DB:-pojun}"]
+      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-pojun} -d \${POSTGRES_DB:-pojun}"]   # rename-compat
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
 
-  pojun:
-    image: \${POJUN_IMAGE}:\${POJUN_TAG}
+  4zreco:
+    image: \${ZRECO_IMAGE:-\${POJUN_IMAGE:?ZRECO_IMAGE 未设置}}:\${ZRECO_TAG:-latest}   # rename-compat
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      POJUN_PG_DSN: postgres://\${POSTGRES_USER:-pojun}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB:-pojun}?sslmode=disable
+      ZRECO_PG_DSN: postgres://\${POSTGRES_USER:-pojun}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB:-pojun}?sslmode=disable   # rename-compat
       ANTHROPIC_API_KEY: \${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: \${OPENAI_API_KEY:-}
-      POJUN_LLM_PROVIDER: \${POJUN_LLM_PROVIDER:-}
-      POJUN_LLM_MODEL: \${POJUN_LLM_MODEL:-}
-      POJUN_LLM_BASE_URL: \${POJUN_LLM_BASE_URL:-}
-      POJUN_LLM_PROXY: \${POJUN_LLM_PROXY:-}
+      ZRECO_LLM_PROVIDER: \${ZRECO_LLM_PROVIDER:-\${POJUN_LLM_PROVIDER:-}}   # rename-compat
+      ZRECO_LLM_MODEL: \${ZRECO_LLM_MODEL:-\${POJUN_LLM_MODEL:-}}   # rename-compat
+      ZRECO_LLM_BASE_URL: \${ZRECO_LLM_BASE_URL:-\${POJUN_LLM_BASE_URL:-}}   # rename-compat
+      ZRECO_LLM_PROXY: \${ZRECO_LLM_PROXY:-\${POJUN_LLM_PROXY:-}}   # rename-compat
       # 更新专用代理：只作用于版本检查/整包下载/hostd 跟随升级。留空则按
       # 「装机代理 → 全局代理 → 直连」回退；目标流量出口不受影响。
-      POJUN_UPDATE_PROXY: \${POJUN_UPDATE_PROXY:-}
+      ZRECO_UPDATE_PROXY: \${ZRECO_UPDATE_PROXY:-\${POJUN_UPDATE_PROXY:-}}   # rename-compat
       # 装机代理：宿主环境页的「一键安装」和后台情报同步用。Docker 形态没有
       # config.json，只能走环境变量；服务端读它作为数据库 setting 的兜底。
-      POJUN_INSTALL_PROXY: \${POJUN_INSTALL_PROXY:-}
+      ZRECO_INSTALL_PROXY: \${ZRECO_INSTALL_PROXY:-}
     ports:
       - "${PORTMAP}"
       - "127.0.0.1:${PROXY_PORT}:8788"
@@ -1779,7 +1929,8 @@ COMPOSE
   ok "已生成 $INSTALL_DIR/docker-compose.yml"
   info "拉取镜像 $IMAGE:$VERSION ..."
   ( cd "$INSTALL_DIR" && docker compose pull )
-  ( cd "$INSTALL_DIR" && docker compose up -d )
+  # --remove-orphans：改名前的服务名变了，旧容器不清掉会一直占着端口。
+  ( cd "$INSTALL_DIR" && docker compose up -d --remove-orphans )
   ok "容器已启动"
 }
 
@@ -1872,16 +2023,16 @@ install_tools(){
 # 为什么放在最后一棒：apt 基础包与 GitHub 表驱动安装是验证最久的路径，
 # catalog 只补它们没覆盖的工具（幂等：已可用的会跳过）。
 install_catalog_tools(){
-  local bin="/usr/local/bin/pojun-hostd"
+  local bin="/usr/local/bin/4zreco-hostd"
   if [ ! -x "$bin" ]; then
-    warn "  未安装 pojun-hostd，跳过 catalog 预装（Web 端仍可一键安装）"
+    warn "  未安装 4zreco-hostd，跳过 catalog 预装（Web 端仍可一键安装）"
     return 0
   fi
   info "按 catalog 预装缺失工具（首次较慢：apt/pip/GitHub 全量）..."
   local was_active=0
-  if systemctl is-active --quiet pojun-hostd 2>/dev/null; then
+  if systemctl is-active --quiet 4zreco-hostd 2>/dev/null; then
     was_active=1
-    systemctl stop pojun-hostd 2>/dev/null || true
+    systemctl stop 4zreco-hostd 2>/dev/null || true
   fi
   # 弱网下 GitHub/pip 抖动是常态：失败项自动重试三轮（每轮只重装缺失项，
   # 已装好的直接跳过），大幅提高无人值守安装的成功率。
@@ -1900,7 +2051,7 @@ install_catalog_tools(){
   if [ "$ok_any" != "1" ]; then
     warn "catalog 工具预装仍有失败项；可在 Web「系统 → 宿主环境」逐项重试"
   fi
-  [ "$was_active" = "1" ] && systemctl start pojun-hostd 2>/dev/null || true
+  [ "$was_active" = "1" ] && systemctl start 4zreco-hostd 2>/dev/null || true
 }
 
 # ── 公文字体：报告 PDF 渲染 ────────────────────────
@@ -1955,7 +2106,7 @@ OWASP/Amass|amass_linux_{arch}.tar.gz|amass
 hahwul/dalfox|dalfox-{verv}-linux-{arch2}.tar.gz|dalfox
 epi052/feroxbuster|{arch2}-linux-feroxbuster.tar.gz|feroxbuster
 OJ/gobuster|gobuster_Linux_{lin}.tar.gz|gobuster
-chu0119/Pojun|killwxapkg_linux_{arch}|killwxapkg
+c1ayooo/4zreco|killwxapkg_linux_{arch}|killwxapkg
 "
   local spec repo tmpl bin tag ver url asset file tmpd
   for spec in $specs; do
@@ -2038,7 +2189,7 @@ install_wordlists(){
 
 # uv：内置 MCP「FOFA 资产测绘」用它拉起 stdio server（相对路径 mcp-servers/fofa）。
 #
-# 关键点（真实踩坑）：pojun 服务是 systemd 用户，PATH 只保证
+# 关键点（真实踩坑）：4zreco 服务是 systemd 用户，PATH 只保证
 # /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin；pipx 以 root 安装
 # 会把 uv 放到 /root/.local/bin（服务用户既无权穿越 /root 也不在 PATH）——必须
 # 把二进制统一落到 /usr/local/bin，否则「预设能加、MCP 起不来」。best-effort：
@@ -2112,7 +2263,7 @@ uv|uv"
 # 再预置 chromium 浏览器，否则首次启动还要联网下载。
 #
 # 浏览器装到 /opt/ms-playwright 而不是 ~/.cache/ms-playwright：
-# 服务以 pojun 用户跑，root 家目录里的缓存它看不见。
+# 服务以 zreco 用户跑，root 家目录里的缓存它看不见。
 install_browser_mcp(){
   command -v node >/dev/null 2>&1 || { warn "  没有 node，browser MCP 跳过"; return 0; }
   command -v npm >/dev/null 2>&1 || { warn "  没有 npm，browser MCP 跳过"; return 0; }
@@ -2225,8 +2376,8 @@ for _n in $(seq 1 30); do
     t next.steps
     if [ "$MODE" = "binary" ]; then
       if [ "$IS_MAC" = "1" ]; then
-        tail -5 "$INSTALL_DIR/pojun.launchd.log" 2>/dev/null || true
-        info "服务管理：launchctl kickstart -k gui/$(id -u)/com.pojun 重启 | launchctl bootout gui/$(id -u)/com.pojun 停止 | tail -f $INSTALL_DIR/pojun.launchd.log 看日志"
+        tail -5 "$INSTALL_DIR/4zreco.launchd.log" 2>/dev/null || true
+        info "服务管理：launchctl kickstart -k gui/$(id -u)/com.4zreco 重启 | launchctl bootout gui/$(id -u)/com.4zreco 停止 | tail -f $INSTALL_DIR/4zreco.launchd.log 看日志"
       else
         systemctl --no-pager status "$SERVICE" | head -5
       fi
@@ -2241,7 +2392,7 @@ for _n in $(seq 1 30); do
 done
 if [ "$MODE" = "binary" ]; then
   if [ "$IS_MAC" = "1" ]; then
-    warn "60s 内未就绪，查看日志: tail -n 50 $INSTALL_DIR/pojun.launchd.log"
+    warn "60s 内未就绪，查看日志: tail -n 50 $INSTALL_DIR/4zreco.launchd.log"
   else
     warn "60s 内未就绪，查看日志: journalctl -u $SERVICE -n 50"
   fi

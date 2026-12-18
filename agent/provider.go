@@ -1,5 +1,5 @@
 // Package agent wires real LLM-driven planner and work agents (on top of the
-// agent-core SDK) to the dual SQLite graph. See docs/POJUN-架构设计.md
+// agent-core SDK) to the dual SQLite graph. See docs/4ZRECO-架构设计.md
 // §4.3 (planner) and §4.4 (work agent).
 //
 // Provider configuration is read from the environment so the system runs with
@@ -25,7 +25,8 @@ import (
 	"github.com/Autumn-27/norma/llm"
 	acperm "github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/transcript"
-	"github.com/chu0119/pojun/llmrec"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/llmrec"
 )
 
 // Config describes the LLM backend resolved from the environment.
@@ -217,13 +218,13 @@ func compactionConfig(windowTokens int) *compaction.Config {
 
 // FromEnv resolves the LLM provider config:
 //
-//	POJUN_LLM_PROVIDER = anthropic|openai (default: inferred from keys)
-//	POJUN_LLM_MODEL    = model id        (default: per provider)
-//	POJUN_LLM_BASE_URL = endpoint        (optional)
-//	POJUN_LLM_PROXY    = proxy URL        (optional; http/https/socks5)
+//	ZRECO_LLM_PROVIDER = anthropic|openai (default: inferred from keys)
+//	ZRECO_LLM_MODEL    = model id        (default: per provider)
+//	ZRECO_LLM_BASE_URL = endpoint        (optional)
+//	ZRECO_LLM_PROXY    = proxy URL        (optional; http/https/socks5)
 //	ANTHROPIC_API_KEY / OPENAI_API_KEY         = credentials
 func FromEnv() (Config, bool) {
-	prov := os.Getenv("POJUN_LLM_PROVIDER")
+	prov := envcompat.Get("LLM_PROVIDER")
 	anthKey := os.Getenv("ANTHROPIC_API_KEY")
 	oaiKey := os.Getenv("OPENAI_API_KEY")
 
@@ -239,11 +240,11 @@ func FromEnv() (Config, bool) {
 	}
 
 	c := Config{
-		BaseURL: os.Getenv("POJUN_LLM_BASE_URL"),
-		Model:   os.Getenv("POJUN_LLM_MODEL"),
-		Proxy:   strings.TrimSpace(os.Getenv("POJUN_LLM_PROXY")),
-		// 默认流式;POJUN_LLM_STREAM=false/0/off 显式关闭走非流式。
-		Stream: !isFalsy(os.Getenv("POJUN_LLM_STREAM")),
+		BaseURL: envcompat.Get("LLM_BASE_URL"),
+		Model:   envcompat.Get("LLM_MODEL"),
+		Proxy:   strings.TrimSpace(envcompat.Get("LLM_PROXY")),
+		// 默认流式;ZRECO_LLM_STREAM=false/0/off 显式关闭走非流式。
+		Stream: !isFalsy(envcompat.Get("LLM_STREAM")),
 	}
 	switch prov {
 	case "openai":

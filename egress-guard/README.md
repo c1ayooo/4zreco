@@ -1,6 +1,6 @@
-# egress-guard —— 出站流量白名单（Pojun 移植版）
+# egress-guard —— 出站流量白名单（4zreco 移植版）
 
-基于 DNS 驱动的出站白名单，为 Pojun 平台提供「防敏感信息外传」的最后一道硬闸：
+基于 DNS 驱动的出站白名单，为 4zreco 平台提供「防敏感信息外传」的最后一道硬闸：
 流量只允许去 **要评估的目标 + 常用工具站**，其余目的地全部掐断。即使有风险脚本混进
 系统（例如恶意 PoC 想外传密钥），只要目标不在白名单内，数据就出不去。
 
@@ -9,7 +9,7 @@
 > 详见 [部署文档](../docs/egress-guard-部署与运维.md)。
 
 移植自上游仓库 BaaRai-ARTEX 的 egress-guard（entrypoint.sh / selftest.sh / report.sh /
-域名与 CIDR 清单 + 204 行 dnsmasq+ipset 核心逻辑），针对 Pojun 做了如下适配：
+域名与 CIDR 清单 + 204 行 dnsmasq+ipset 核心逻辑），针对 4zreco 做了如下适配：
 
 1. **SIGUSR1 热重载**（新增）：`scripts/egress_guard_sync.sh` 改写任务范围清单后，
    向 guard 容器发 SIGUSR1（经 tini 转发给 entrypoint）即可重灌白名单，无需重启容器；
@@ -17,12 +17,12 @@
    compose healthcheck 使用；
 3. **任务范围联动**：`lists/scope-domains.txt` / `lists/scope-cidrs.txt` 由同步脚本
    从 PostgreSQL 的 `task_scope` 表自动生成——评估哪个站，该站域名/CIDR 自动加白；
-4. **base-domains.txt** 保留常用工具站并补充 Pojun 自身依赖（GitHub 更新源与镜像、
+4. **base-domains.txt** 保留常用工具站并补充 4zreco 自身依赖（GitHub 更新源与镜像、
    LLM 供应商、漏洞情报源、nuclei-templates 下载源、通知渠道域名等），逐条注释用途。
 
 ## 工作原理
 
-1. Pojun 容器的 DNS 指向本服务的 dnsmasq（compose 里 `dns: 172.31.250.1`）；
+1. 4zreco 容器的 DNS 指向本服务的 dnsmasq（compose 里 `dns: 172.31.250.1`）；
    发往其它 DNS 服务器（dnsx、bbot、`dig @8.8.8.8`）的查询也会被 iptables 重定向回来。
 2. 命中 `lists/base-domains.txt` 或 `lists/scope-domains.txt` 后缀的域名，其解析出的
    IP 被加入 `artex_allow` ipset（自最后一次查询起 6 小时过期）。
@@ -41,7 +41,7 @@
 **白名单只在 `enforce` 下限制出站。** 默认 `monitor` 是校准用的演练模式，不提供保护。
 校准无误后在 compose override 里设 `EGRESS_MODE=enforce` 并重启该服务。enforce 下启动
 是 **fail-closed**：先装「整网段出站全拒」，白名单建好后才撤掉；任何一步失败都会保留
-全拒规则并以非零码退出（Docker 自动重启），Pojun 容器将失去出站能力（DNS 除外）直到
+全拒规则并以非零码退出（Docker 自动重启），4zreco 容器将失去出站能力（DNS 除外）直到
 guard 干净地启动。
 
 ## 日常操作
@@ -79,7 +79,7 @@ selftest.sh             容器内自检（真实 ipset/iptables，不动宿主�
 report.sh               校准报告（内核日志拦截记录 + 白名单外解析域名）
 test_entrypoint_shim.sh 离线回归测试（shim 掉 iptables/ipset/dnsmasq）
 Dockerfile              alpine 3.20 + dnsmasq/iptables/ipset
-lists/base-domains.txt  常用工具站 + Pojun 依赖（人工维护）
+lists/base-domains.txt  常用工具站 + 4zreco 依赖（人工维护）
 lists/scope-domains.txt 评估目标域名（由 scripts/egress_guard_sync.sh 自动生成）
 lists/scope-cidrs.txt   评估目标 CIDR（由 scripts/egress_guard_sync.sh 自动生成）
 logs/                   dnsmasq 查询日志（compose 挂载到宿主机）

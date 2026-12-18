@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/chu0119/pojun/resource"
+	"github.com/c1ayooo/4zreco/resource"
 )
 
 func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {

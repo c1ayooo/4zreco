@@ -12,7 +12,7 @@
 /** 同一标签页两次自动重载的最小间隔。 */
 export const RELOAD_COOLDOWN_MS = 30_000;
 
-const STORAGE_KEY = "pojun:last-reload-at";
+const STORAGE_KEY = "4zreco:last-reload-at";
 
 /** 本次页面生命周期内已排过一次重载。 */
 let scheduled = false;

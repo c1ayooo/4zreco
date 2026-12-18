@@ -17,7 +17,7 @@
 # 环境变量：
 #   REA_REPO      上游仓库（默认 https://github.com/morluto/rea.git）
 #   REA_PIN       上游 pin（commit/tag；默认读 skills/rea-version.json，再退回内置默认）
-#   REA_CACHE_DIR 缓存目录（默认 $POJUN_CACHE_DIR/rea-upstream 或 ~/.cache/pojun/rea-upstream）
+#   REA_CACHE_DIR 缓存目录（默认 $ZRECO_CACHE_DIR/rea-upstream 或 ~/.cache/4zreco/rea-upstream）
 #   REA_RETRIES   拉取重试次数（默认 3）
 #   REA_GIT_PROXY git 代理（如 http://127.0.0.1:7897）：默认配置与直连都失败时启用
 set -euo pipefail
@@ -32,8 +32,21 @@ REA_SKILL_PATH=".agents/skills/reverse-engineer-anything"
 
 REA_REPO="${REA_REPO:-$REA_REPO_DEFAULT}"
 REA_RETRIES="${REA_RETRIES:-3}"
-POJUN_CACHE_DIR="${POJUN_CACHE_DIR:-${HOME:-/tmp}/.cache/pojun}"
-REA_CACHE_DIR="${REA_CACHE_DIR:-$POJUN_CACHE_DIR/rea-upstream}"
+ZRECO_CACHE_DIR="${ZRECO_CACHE_DIR:-${HOME:-/tmp}/.cache/4zreco}"
+# 改名前的环境变量名仍然认：ZRECO_<名> 没设时取 POJUN_<名>（rename-compat）。
+zreco_env_fallback(){
+  local name cur old
+  for name in "$@"; do
+    eval "cur=\${ZRECO_$name:-} old=\${POJUN_$name:-}"   # rename-compat
+    [ -n "$cur" ] || [ -z "$old" ] && continue
+    eval "export ZRECO_$name=\$old"
+  done
+}
+
+zreco_env_fallback CACHE_DIR
+
+
+REA_CACHE_DIR="${REA_CACHE_DIR:-$ZRECO_CACHE_DIR/rea-upstream}"
 
 # 网络卡死时快速失败（10 秒内速度 <1KB/s 即中断），让代理阶梯尽快换下一档。
 export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}"

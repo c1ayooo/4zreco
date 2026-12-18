@@ -2,7 +2,7 @@ import type { Finding } from "./types";
 
 /**
  * 漏洞日历热力图的纯聚合：把漏洞条目按「浏览器本地时间」落到日格或小时/分钟格。
- * 移植自 4zrcin web/src/lib/vuln-calendar.ts，数据源换成 Pojun 的 Finding
+ * 移植自 4zrcin web/src/lib/vuln-calendar.ts，数据源换成 4zreco 的 Finding
  * （时间字段 created_at → ts；severity 枚举两端一致）。
  *
  * 判定边界：这里只按 ts 聚合与按 severity 取主色，不改漏洞等级、不判断结论是否

@@ -15,41 +15,44 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-pojun}
+      # 默认值沿用改名前的角色名/库名（rename-compat）：没在 .env 里写死这两项的老
+      # 部署，数据卷里就是这个名字，换了对不上。新装照 .env.example 写 zreco。
+      POSTGRES_USER: ${POSTGRES_USER:-pojun}   # rename-compat
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-pojun}
+      POSTGRES_DB: ${POSTGRES_DB:-pojun}   # rename-compat
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pojun} -d ${POSTGRES_DB:-pojun}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pojun} -d ${POSTGRES_DB:-pojun}"]   # rename-compat
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
 
-  pojun:
+  4zreco:
     # 镜像在 GHCR 与 Docker Hub 双源发布；默认走 GHCR（发布工作流必然推送），
-    # 需要换源时用 POJUN_IMAGE 覆盖。
-    image: ${POJUN_IMAGE:-ghcr.io/chu0119/pojun}:${POJUN_TAG:-latest}
+    # 需要换源时用 ZRECO_IMAGE 覆盖。带 POJUN_ 前缀的旧变量名仍然认（rename-compat）：
+    # 改名前复制出去的 .env 不会被升级改写，新名没设就取旧名。
+    image: ${ZRECO_IMAGE:-${POJUN_IMAGE:-ghcr.io/c1ayooo/4zreco}}:${ZRECO_TAG:-${POJUN_TAG:-latest}}   # rename-compat
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      POJUN_PG_DSN: postgres://${POSTGRES_USER:-pojun}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pojun}?sslmode=disable
+      ZRECO_PG_DSN: postgres://${POSTGRES_USER:-pojun}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pojun}?sslmode=disable   # rename-compat
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      POJUN_LLM_PROVIDER: ${POJUN_LLM_PROVIDER:-}
-      POJUN_LLM_MODEL: ${POJUN_LLM_MODEL:-}
-      POJUN_LLM_BASE_URL: ${POJUN_LLM_BASE_URL:-}
-      POJUN_LLM_PROXY: ${POJUN_LLM_PROXY:-}
+      ZRECO_LLM_PROVIDER: ${ZRECO_LLM_PROVIDER:-${POJUN_LLM_PROVIDER:-}}   # rename-compat
+      ZRECO_LLM_MODEL: ${ZRECO_LLM_MODEL:-${POJUN_LLM_MODEL:-}}   # rename-compat
+      ZRECO_LLM_BASE_URL: ${ZRECO_LLM_BASE_URL:-${POJUN_LLM_BASE_URL:-}}   # rename-compat
+      ZRECO_LLM_PROXY: ${ZRECO_LLM_PROXY:-${POJUN_LLM_PROXY:-}}   # rename-compat
       # 更新专用代理：只作用于版本检查/整包下载/hostd 跟随升级；不改变目标流量出口。
       # 留空则按「装机代理 → 全局代理 → 直连」回退。
-      POJUN_UPDATE_PROXY: ${POJUN_UPDATE_PROXY:-}
+      ZRECO_UPDATE_PROXY: ${ZRECO_UPDATE_PROXY:-${POJUN_UPDATE_PROXY:-}}   # rename-compat
     ports:
       # 默认仅本机：控制台能在宿主机执行命令，暴露必须是显式选择。
-      # 局域网直连：POJUN_BIND_IP=0.0.0.0 docker compose up -d（不推荐，优先 HTTPS 反代）。
+      # 局域网直连：ZRECO_BIND_IP=0.0.0.0 docker compose up -d（不推荐，优先 HTTPS 反代）。
       # 容器内仍监听 0.0.0.0:8787（镜像 CMD），这里只限宿主机侧的发布地址。
-      - "${POJUN_BIND_IP:-127.0.0.1}:8787:8787"
+      - "${ZRECO_BIND_IP:-${POJUN_BIND_IP:-127.0.0.1}}:8787:8787"   # rename-compat
       - "127.0.0.1:8788:8788"
       # 回连端口映射(按需放开):容器内 MSF/listener 监听的端口要映射到宿主,
       # agent 才能收到 reverse shell。示例(解除注释并按需改):

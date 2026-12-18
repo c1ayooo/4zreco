@@ -74,7 +74,7 @@ const CATEGORY_LABEL: Record<HostTool["category"], string> = {
 };
 
 // 宿主环境:工具体检。二进制部署形态下系统里装了什么,agent 就能经 Bash
-// 直接调什么;此页把家底显式化,缺失项可一键安装(由特权助手 pojun-hostd 执行)。
+// 直接调什么;此页把家底显式化,缺失项可一键安装(由特权助手 4zreco-hostd 执行)。
 export default function HostEnvPage() {
   const { t, tf } = useT();
   const [inv, setInv] = React.useState<HostenvStatus | null>(null);
@@ -295,8 +295,9 @@ export default function HostEnvPage() {
   return (
     <div className="flex flex-col gap-4 p-4 lg:p-6">
       <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <div>
+        {/* 头部可换行：手机上右侧三个操作按钮一行放不下，此前被卡片 overflow-hidden 切掉 */}
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
             <CardTitle className="flex items-center gap-2 text-sm">
               <MonitorCog className="size-4" /> {t("he.title")}
             </CardTitle>
@@ -304,7 +305,7 @@ export default function HostEnvPage() {
               {t("he.subtitle")}
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {inv && (
               <Badge variant={inv.deploy_mode === "docker" ? "secondary" : "outline"}>
                 {inv.deploy_mode === "docker" ? t("he.dockerMode") : t("he.hostMode")}
@@ -408,7 +409,7 @@ export default function HostEnvPage() {
                   </p>
                 )}
                 <p className="text-muted-foreground text-xs">
-                  留空时使用部署环境中的 <code>POJUN_INSTALL_PROXY</code>（如有设置）。修改后可先点「测试」检查代理通路，
+                  留空时使用部署环境中的 <code>ZRECO_INSTALL_PROXY</code>（如有设置）。修改后可先点「测试」检查代理通路，
                   保存后回到「版本与更新」重试 GitHub 连接。
                 </p>
               </div>

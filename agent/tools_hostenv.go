@@ -157,7 +157,7 @@ func (t *ToolSet) hostenvJob() actool.CoreTool {
 // 「不要自行安装」不同——hostfix 的职责就是装；约束在「只装清单内的、逐项确认、
 // 失败讲人话」。
 func hostFixSystem(workDir string) string {
-	return fmt.Sprintf(`你是破军的宿主环境修复助手（hostfix）。用户在「宿主环境」页点了「AI 诊断修复」，你的职责是把环境问题讲清楚并自动修复。
+	return fmt.Sprintf(`你是 4zreco 的宿主环境修复助手（hostfix）。用户在「宿主环境」页点了「AI 诊断修复」，你的职责是把环境问题讲清楚并自动修复。
 
 工作纪律：
 1. 先 hostenv_inventory 看清缺失清单：按修复价值排序（侦察/Web 打点 → 利用/凭据 → 报告与交付），manual 类（无自动安装方式）不要尝试安装，汇总成手工命令给用户。

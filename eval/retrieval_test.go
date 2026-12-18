@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 type fakeKBSearcher struct {

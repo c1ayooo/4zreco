@@ -18,12 +18,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	pgdb "github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/ghintel"
-	"github.com/chu0119/pojun/ghintel/audit"
-	"github.com/chu0119/pojun/ghintel/quarantine"
-	"github.com/chu0119/pojun/notify"
+	"github.com/c1ayooo/4zreco/agent"
+	pgdb "github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/ghintel"
+	"github.com/c1ayooo/4zreco/ghintel/audit"
+	"github.com/c1ayooo/4zreco/ghintel/quarantine"
+	"github.com/c1ayooo/4zreco/notify"
 )
 
 // GitHub 情报的 settings 键。gh_audit_bin / gh_audit_args 属半敏感配置，

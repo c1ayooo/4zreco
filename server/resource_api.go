@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/resource"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/resource"
 )
 
 // 资源自适应：容量探测、计划推导与设置读写。

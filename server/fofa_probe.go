@@ -155,7 +155,7 @@ func probeFOFAOnce(r *http.Request, client *http.Client, base string, acc fofaPr
 		return 0, err.Error(), 0
 	}
 	probe.Header.Set("Accept", "application/json")
-	probe.Header.Set("User-Agent", "pojun-fofa-probe/1.0")
+	probe.Header.Set("User-Agent", "4zreco-fofa-probe/1.0")
 	resp, err := client.Do(probe)
 	if err != nil {
 		return 0, "连接失败：" + err.Error(), 0

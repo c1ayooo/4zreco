@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# egress-guard 任务范围联动：把 Pojun 的任务范围（PostgreSQL task_scope 表）同步成
+# egress-guard 任务范围联动：把 4zreco 的任务范围（PostgreSQL task_scope 表）同步成
 # egress-guard 的白名单清单，并对运行中的 guard 做 SIGUSR1 热重载。
 #
-# 数据来源（Pojun 唯一存储 = PostgreSQL，本脚本通过 compose 进 postgres 容器读库）：
+# 数据来源（4zreco 唯一存储 = PostgreSQL，本脚本通过 compose 进 postgres 容器读库）：
 #   task_scope（kind ∈ root_domain/subdomain → scope-domains.txt；
 #               kind ∈ ip/cidr            → scope-cidrs.txt）
 #   + kind=company 的任务范围 → 该公司名下资产（assets.root_domain/domain/ip）折算进两份清单
@@ -22,7 +22,7 @@
 # 仅 Linux/Docker：Windows/macOS Docker Desktop 不支持 egress-guard（host 网络模式）。
 #
 # 环境变量（可选）：
-#   POJUN_DB_NAME  数据库名（默认取 .env 的 POSTGRES_DB，再默认 pojun）
+#   ZRECO_DB_NAME  数据库名（默认取 .env 的 POSTGRES_DB，再默认 compose 的默认库名）
 #   COMPOSE_FILE   追加 compose 文件（默认 docker-compose.yml + docker-compose.egress-guard.yml）
 set -euo pipefail
 
@@ -54,12 +54,23 @@ done
 
 command -v docker >/dev/null 2>&1 || die "docker 不在 PATH"
 
-# 数据库名：环境变量 > .env 的 POSTGRES_DB > pojun
-DB_NAME="${POJUN_DB_NAME:-}"
+# 改名前的环境变量名仍然认：ZRECO_<名> 没设时取 POJUN_<名>（rename-compat）。
+zreco_env_fallback(){
+  local name cur old
+  for name in "$@"; do
+    eval "cur=\${ZRECO_$name:-} old=\${POJUN_$name:-}"   # rename-compat
+    [ -n "$cur" ] || [ -z "$old" ] && continue
+    eval "export ZRECO_$name=\$old"
+  done
+}
+
+# 数据库名：环境变量 > .env 的 POSTGRES_DB > compose 的默认库名
+zreco_env_fallback DB_NAME
+DB_NAME="${ZRECO_DB_NAME:-}"
 if [ -z "$DB_NAME" ] && [ -f .env ]; then
   DB_NAME="$(sed -n 's/^POSTGRES_DB=//p' .env | head -1 | tr -d '"' | tr -d "'")"
 fi
-DB_NAME="${DB_NAME:-pojun}"
+DB_NAME="${DB_NAME:-pojun}"   # rename-compat：与 docker-compose.yml 的默认库名一致
 
 COMPOSE=(docker compose "${COMPOSE_FILES[@]}")
 [ -n "${COMPOSE_FILE:-}" ] && COMPOSE=(docker compose "${COMPOSE_FILES[@]}" -f "$COMPOSE_FILE")
@@ -111,7 +122,7 @@ run_query() {
   local sql="$1"
   "${PSQL[@]}" -c "$sql" 2>/tmp/egress_sync_psql.err || {
     warn "psql 查询失败（$DB_NAME）："; sed 's/^/    /' /tmp/egress_sync_psql.err >&2 || true
-    die "读取任务范围失败：确认 compose 服务 postgres 已启动、数据库名正确（POJUN_DB_NAME=$DB_NAME）"
+    die "读取任务范围失败：确认 compose 服务 postgres 已启动、数据库名正确（ZRECO_DB_NAME=$DB_NAME）"
   }
 }
 

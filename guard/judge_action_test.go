@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // 规则命中 action=judge 时，guard 必须把这次调用交给模型裁决，并把裁决结果

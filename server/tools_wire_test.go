@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 func names(tools []actool.CoreTool) map[string]actool.CoreTool {

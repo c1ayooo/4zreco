@@ -49,7 +49,7 @@ func TestIsHostdUnavailable(t *testing.T) {
 	if isHostdUnavailable(nil) {
 		t.Fatal("nil 不应判为不可用")
 	}
-	if !isHostdUnavailable(errors.New("dial unix /run/pojun/hostd.sock: connect: no such file or directory")) {
+	if !isHostdUnavailable(errors.New("dial unix /run/4zreco/hostd.sock: connect: no such file or directory")) {
 		t.Fatal("缺少 socket 应判为不可用")
 	}
 	if isHostdUnavailable(errors.New("宿主助手返回 HTTP 500")) {

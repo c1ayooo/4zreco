@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // ghTestHarness 起一个带假 GitHub API 的测试环境（无 PG 跳过）。

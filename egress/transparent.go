@@ -1,7 +1,7 @@
 package egress
 
 // 透明代理转发（出站身份隐藏核心）：移植自 ARTEX-CC 的 traffic/socks5.go 与
-// traffic/transparent.go 设计（原仓库代码完整但无调用方），在 Pojun egress
+// traffic/transparent.go 设计（原仓库代码完整但无调用方），在 4zreco egress
 // 链路上重新实现并接线。
 //
 // 组成（Transparent.Open 依次拉起）：

@@ -236,7 +236,7 @@ proxy-groups:
 	}
 }
 
-// Clash 节点管理模式：轮询/测速/故障转移在所选节点上建 POJUN-AUTO 组，
+// Clash 节点管理模式：轮询/测速/故障转移在所选节点上建 4ZRECO-AUTO 组，
 // MATCH 到该组；指定节点模式必须命中订阅里的名字。
 func TestWriteConfigOutboundModes(t *testing.T) {
 	m := New(t.TempDir())
@@ -395,7 +395,7 @@ func TestDelayOneAndProxyNames(t *testing.T) {
 				"node-a":{"type":"Vmess"},
 				"HK 01":{"type":"Shadowsocks"},
 				"🌐︎ 官网: x":{"type":"Shadowsocks"},
-				"POJUN-AUTO":{"type":"LoadBalance"},
+				"4ZRECO-AUTO":{"type":"LoadBalance"},
 				"DIRECT":{"type":"Direct"}}}`))
 		case strings.HasPrefix(r.URL.Path, "/proxies/"):
 			_, _ = w.Write([]byte(`{"delay":123}`))
@@ -416,7 +416,7 @@ func TestDelayOneAndProxyNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(names, ",")
-	if strings.Contains(joined, "官网") || strings.Contains(joined, "POJUN-AUTO") || strings.Contains(joined, "DIRECT") {
+	if strings.Contains(joined, "官网") || strings.Contains(joined, "4ZRECO-AUTO") || strings.Contains(joined, "DIRECT") {
 		t.Fatalf("过滤异常: %v", names)
 	}
 	if len(names) != 2 {

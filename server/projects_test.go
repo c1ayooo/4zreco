@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // newProjectTestServer 起一个带真 PG 的 Server 并返回带鉴权的 HTTP 助手。

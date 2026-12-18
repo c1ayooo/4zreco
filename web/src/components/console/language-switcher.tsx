@@ -15,7 +15,7 @@ import { LOCALE_OPTIONS, type LocaleKey } from "@/lib/i18n/core";
 import { useLocaleState } from "@/lib/i18n/locale-state";
 
 // 顶栏语言切换（v0.4.138）：仿 theme-switcher 的极简图标按钮 + 下拉五选。
-// 保存即写 pojun_locale cookie 并即时应用；登录前也可用（登录页角标同款）。
+// 保存即写 ui_locale cookie 并即时应用；登录前也可用（登录页角标同款）。
 export function LanguageSwitcher() {
   const { locale, setLocale } = useLocaleState();
   const current = LOCALE_OPTIONS.find((o) => o.value === locale);

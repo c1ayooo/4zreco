@@ -2,16 +2,15 @@
 
 [🇨🇳 中文](README.md) | [🇬🇧 English](README.en.md) | **🇷🇺 Русский** | [🇯🇵 日本語](README.ja.md) | [🇰🇷 한국어](README.ko.md)
 
-<img src="screenshots/pojun-logo.png" width="88" alt="Pojun"/>
+<img src="screenshots/4zreco-logo.png" width="88" alt="4zreco"/>
 
-# Pojun · 破军
+# 4zreco
 
 **Платформа автономного тестирования на проникновение с ИИ · от цели в одну строку до готового отчёта об уязвимостях**
 
-> 破军 (Поюнь) — седьмая звезда Большой Медведицы, звезда решительных действий.<br/>
 > Найдите брешь в периметре — и докажите её.
 
-[![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
+[![CI](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml/badge.svg)](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Docker-lightgrey)
@@ -19,11 +18,11 @@
 
 **Монолит на Go** · **Фронтенд Next.js (встроен в бинарник)** · **PostgreSQL** · **Мультиагентное автономное выполнение** · **Полная цепочка доказательств**
 
-📦 [Установка одной командой](#быстрый-старт) · 🧠 [Одно-скилловая версия pojun-skill](https://github.com/chu0119/pojun-skill) — методология платформы одним скиллом для любого AI-агента
+📦 [Установка одной командой](#быстрый-старт) · 🧠 [Одно-скилловая версия ](https://github.com/chu0119/pojun-skill)<!-- rename-compat: 上游技能仓库仍在旧名下 --> — методология платформы одним скиллом для любого AI-агента
 
 📊 **Полевая база (реальный авторизованный проект, Kali)**: 12 задач · 56 000+ вызовов инструментов · **295 подтверждённых уязвимостей** (28 критических / 140 высоких) — полностью без присмотра
 
-<img src="screenshots/ru/pojun-dashboard.png" width="860" alt="Pojun — оперативная обстановка"/>
+<img src="screenshots/ru/4zreco-dashboard.png" width="860" alt="4zreco — оперативная обстановка"/>
 
 <sub>↑ Оперативная консоль · интерфейс на 中文 / English / Русский / 日本語 / 한국어 (синтетические демо-данные, см. [Интерфейс](#интерфейс))</sub>
 
@@ -41,7 +40,7 @@
 **Linux (Debian / Ubuntu / RHEL / Kali, root, полностью автоматическая интерактивная установка):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 Установщик сначала спрашивает **язык интерфейса** (中文 / English / Русский /
@@ -54,7 +53,7 @@ curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh 
 **macOS 13+ (Apple Silicon / Intel, одна команда, без sudo):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | bash
 ```
 
 Автоматически: проверка Homebrew → установка PostgreSQL 16 и сервис → загрузка и
@@ -64,7 +63,7 @@ curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh 
 **Windows / Docker (инструменты в образе, нулевая установка на хост):**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
 cp .env.example .env    # минимум — задать POSTGRES_PASSWORD
 # Windows (Docker Desktop, WSL2):
 docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
@@ -91,7 +90,7 @@ docker compose up -d
 ---
 
 
-## Почему Pojun
+## Почему 4zreco
 
 «Автономный пентест-агент» легко представить как «LLM в цикле вызывает сканеры».
 Кто вёл авторизованные проекты, знает: сложность не в запуске сканов, а в четырёх вопросах:
@@ -107,18 +106,18 @@ docker compose up -d
    браузер и прокси идут кто в лес, кто по дрова — платформа не знает реального канала
    и реальных запросов.
 
-**Эти четыре вопроса конкуренты обычно отдают промптам; Pojun превращает их все в
+**Эти четыре вопроса конкуренты обычно отдают промптам; 4zreco превращает их все в
 механизмы на уровне кода** — шлюз целей, градация доказательств и регрессия, трёхслойный
 контекст, guard записи и квитанции канала — подробно ниже.
 
-Цель Pojun — не «больше вызовов инструментов за прогон», а разложить работу
+Цель 4zreco — не «больше вызовов инструментов за прогон», а разложить работу
 дисциплинированного пентестера на механизмы: **цели — проверяемые, находки — доказуемые,
 цепочки атак — продолжаемые, объём — закреплённый в коде, длинные задачи — под контролем,
 стоимость — прозрачная.**
 
 ### Отличие от связки «AI + сканер»
 
-| | Обычный подход | Pojun |
+| | Обычный подход | 4zreco |
 |---|---|---|
 | Завершение задачи | Самооценка модели / кончился лимит раундов | Цель + критерии приёмки + шлюз `goal_met`; невыполненное — «не завершено» |
 | Подтверждение уязвимостей | Вывод сканера сразу в базу | Градация доказательств + механическая верификация + adversarial self-check; critical/high — воспроизводимые |
@@ -130,7 +129,7 @@ docker compose up -d
 | Поверхность атаки | Веб-сканирование | Мини-программы / APK / исходники / JS / LLM / облако / AD / middleware / радио / контракты |
 | Стоимость | Один канал выжигает лимит | Многоканальная ротация + предохранитель + маршрутизация по ролям + бюджетные шлюзы + обучение маршрутов инструментов |
 
-> Pojun не стремится «взломать всё одной кнопкой». В рамках авторизации он доказывает то,
+> 4zreco не стремится «взломать всё одной кнопкой». В рамках авторизации он доказывает то,
 > что может, понижает то, что не может, и честно помечает незавершённое.
 
 Полевая база (реальный авторизованный проект, развёртывание на Kali): 12 задач, 56 000+
@@ -157,7 +156,7 @@ docker compose up -d
 
 ## 60-секундная версия
 
-| Этап | Что делает Pojun |
+| Этап | Что делает 4zreco |
 |---|---|
 | **Ввод** | Цель в одну строку + объём (домены/IP/компания); опционально SRC Program Profile (платформа, scope, excluded, RPS, окно, параллелизм, dry-run) |
 | **Поверхность** | Мини-программа (wxapkg) / APK / исходники / JS / AI-LLM / облако-K8s / AD / протоколы middleware / радио / контракты — каждая со своими скиллами и инструментами, без навязывания веб-конвейера |
@@ -183,57 +182,57 @@ docker compose up -d
 
 | Оперативный обзор: ожидающие находки, проблемные задачи, токены, активность — на одном экране | Список задач: статусы, прогресс целей, распределение находок, воркеры |
 | :---: | :---: |
-| ![Обзор](screenshots/ru/pojun-dashboard.png) | ![Задачи](screenshots/ru/pojun-tasks.png) |
+| ![Обзор](screenshots/ru/4zreco-dashboard.png) | ![Задачи](screenshots/ru/4zreco-tasks.png) |
 
 **Выполнение задач и человек в контуре**
 
 | Консоль задачи: рассуждения planner и сессии worker в реальном времени | Обзор задачи: статус целей, квитанция канала, Program Profile, учётные данные |
 | :---: | :---: |
-| ![Консоль задачи](screenshots/ru/pojun-task-detail.png) | ![Обзор задачи](screenshots/ru/pojun-task-overview.png) |
+| ![Консоль задачи](screenshots/ru/4zreco-task-detail.png) | ![Обзор задачи](screenshots/ru/4zreco-task-overview.png) |
 
 | Граф покрытия активов: протестировано/нет и пробелы покрытия, force-directed | Находки по задачам: статистика по критичности, принадлежность, регрессия/углубление |
 | :---: | :---: |
-| ![Покрытие](screenshots/ru/pojun-task-coverage.png) | ![Находки](screenshots/ru/pojun-findings.png) |
+| ![Покрытие](screenshots/ru/4zreco-task-coverage.png) | ![Находки](screenshots/ru/4zreco-findings.png) |
 
 **Находки, доказательства и red team**
 
 | Детали находки: резюме, команды воспроизведения, PoC, статус-карта, экспорт Word | Глобальный трафик: каждый HTTP(S)-обмен сохранён по-запросно |
 | :---: | :---: |
-| ![Детали находки](screenshots/ru/pojun-finding-detail.png) | ![Трафик](screenshots/ru/pojun-traffic.png) |
+| ![Детали находки](screenshots/ru/4zreco-finding-detail.png) | ![Трафик](screenshots/ru/4zreco-traffic.png) |
 
 | Нативный C2: слушатели, одобрение имплантов, консоль задач, режимы канала | Глобальные активы: компании / корневые домены / IP / поддомены / приложения / сервисы / эндпоинты |
 | :---: | :---: |
-| ![C2](screenshots/ru/pojun-c2.png) | ![Активы](screenshots/ru/pojun-assets.png) |
+| ![C2](screenshots/ru/4zreco-c2.png) | ![Активы](screenshots/ru/4zreco-assets.png) |
 
 **Конфигурация платформы и качество**
 
 | Intel по уязвимостям: потоки NVD / KEV / GHSA / PoC, оценки EPSS, уровень синхронизации | Скиллы: методологии, рейтинг вызовов, алерты промахов |
 | :---: | :---: |
-| ![Intel](screenshots/ru/pojun-vulnintel.png) | ![Скиллы](screenshots/ru/pojun-skills.png) |
+| ![Intel](screenshots/ru/4zreco-vulnintel.png) | ![Скиллы](screenshots/ru/4zreco-skills.png) |
 
 | MCP: пресеты, видимость по агентам, health-check и задержка | Агенты: встроенные роли + свои, модель/скиллы/MCP/инструменты на роль |
 | :---: | :---: |
-| ![MCP](screenshots/ru/pojun-mcp.png) | ![Агенты](screenshots/ru/pojun-agents.png) |
+| ![MCP](screenshots/ru/4zreco-mcp.png) | ![Агенты](screenshots/ru/4zreco-agents.png) |
 
 | Модели и маршрутизация: ротация каналов, предохранитель, failover, квоты | Среда хоста: проверка 92 инструментов, прокси установки и зеркала, установка в один клик |
 | :---: | :---: |
-| ![Модели](screenshots/ru/pojun-llm.png) | ![Среда хоста](screenshots/ru/pojun-hostenv.png) |
+| ![Модели](screenshots/ru/4zreco-llm.png) | ![Среда хоста](screenshots/ru/4zreco-hostenv.png) |
 
 | Настройки: укрепление безопасности, удержание уведомлений, язык интерфейса (5) | Вход: язык выбирается при первой установке — 5 языков из коробки |
 | :---: | :---: |
-| ![Настройки](screenshots/ru/pojun-settings.png) | ![Вход](screenshots/ru/pojun-login.png) |
+| ![Настройки](screenshots/ru/4zreco-settings.png) | ![Вход](screenshots/ru/4zreco-login.png) |
 
 | Чат и совместная работа: вопросы по задаче, разовый анализ, контекст нескольких сессий | Состояние egress: формы записывающего прокси / пула / глобального / прямого и вердикт об утечке |
 | :---: | :---: |
-| ![Чат](screenshots/ru/pojun-chat.png) | ![Состояние egress](screenshots/ru/pojun-egress.png) |
+| ![Чат](screenshots/ru/4zreco-chat.png) | ![Состояние egress](screenshots/ru/4zreco-egress.png) |
 
 | Конфигурация FOFA: адрес реле, ротация нескольких ключей, проверка связи в один клик | Системные журналы: поток событий движка/сервисов для аудита и диагностики |
 | :---: | :---: |
-| ![Конфиг FOFA](screenshots/ru/pojun-mcp-fofa.png) | ![Системные журналы](screenshots/ru/pojun-logs.png) |
+| ![Конфиг FOFA](screenshots/ru/4zreco-mcp-fofa.png) | ![Системные журналы](screenshots/ru/4zreco-logs.png) |
 
 | Расширенные настройки: инъекция ограничений / мягкий бюджет интентов / пик-вэл планирование / сжатие / эксперименты — по необходимости | Мобильный: чат / задачи / настройки при 390px |
 | :---: | :---: |
-| ![Расширенные настройки](screenshots/ru/pojun-settings-advanced.png) | ![Мобильный](screenshots/ru/pojun-mobile-chat.png) |
+| ![Расширенные настройки](screenshots/ru/4zreco-settings-advanced.png) | ![Мобильный](screenshots/ru/4zreco-mobile-chat.png) |
 
 ---
 
@@ -279,18 +278,18 @@ docker compose up -d
 | Качество и эксплуатация | Шлюз целей, градация доказательств, регрессия, eval-harness, OTel, аудит | Приемлемо, перепроверяемо, отлаживаемо |
 
 > Большинство аналогов покрывают одну-две строки этой таблицы и останавливаются на
-> «выводе инструмента». Pojun подключает каждую строку к графу активов, цепочке
+> «выводе инструмента». 4zreco подключает каждую строку к графу активов, цепочке
 > доказательств, находкам и отчёту.
 
 ---
 
 ## Архитектура
 
-**Монолит на Go** (`cmd/pojun`): HTTP-сервер + планировщик движка + MITM-прокси + выполнение инструментов.
+**Монолит на Go** (`cmd/4zreco`): HTTP-сервер + планировщик движка + MITM-прокси + выполнение инструментов.
 **Фронтенд Next.js** (`web/`): статический экспорт, встраивается через `go:embed`, раздаётся тем же бинарником.
 **PostgreSQL**: единственное хранилище; двухграфовая модель (активы × исследование) со сшивкой якорями.
 
-| Измерение | Обычный подход | Выбор Pojun |
+| Измерение | Обычный подход | Выбор 4zreco |
 |---|---|---|
 | Рантайм | Python-скрипты + фреймворки + Node-фронтенд + Redis/Celery | **Монолит на Go** + встроенный через `go:embed` фронтенд; один бинарник |
 | Состояние | Память процесса / история диалогов | **PostgreSQL — единственный источник истины**: задачи, графы, намерения, находки, доказательства |
@@ -330,7 +329,7 @@ docker compose up -d
 **Способ 1 — одна команда (Linux, рекомендуется):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 Интерактивно (Enter — значения по умолчанию): форма развертывания (бинарник или Docker) →
@@ -347,25 +346,25 @@ curl -fsSL .../install.sh | sudo bash -s -- --mode=docker
 ```
 
 Идемпотентно: повторный запуск — обновление на месте; config.json / jwt.key / данные не
-затрагиваются. Удаление: `systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun`.
+затрагиваются. Удаление: `systemctl disable --now 4zreco 4zreco-hostd && rm -rf /opt/4zreco`.
 
 **Способ 2 — Docker Compose (опубликованные образы):**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
-cp .env.example .env      # минимум — POSTGRES_PASSWORD; POJUN_TAG фиксирует версию
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
+cp .env.example .env      # минимум — POSTGRES_PASSWORD; ZRECO_TAG фиксирует версию
 docker compose up -d      # → http://127.0.0.1:8787
 ```
 
-Образ `ghcr.io/chu0119/pojun`, amd64/arm64, `POJUN_TAG` по умолчанию `latest`; набор
+Образ `ghcr.io/c1ayooo/4zreco`, amd64/arm64, `ZRECO_TAG` по умолчанию `latest`; набор
 инструментов — в образе (тот же, что `--with-tools`). Данные — в `./data`, БД — в томе
 `pgdata`. Обновление: `docker compose pull && docker compose up -d`. Для Windows —
 override `-f docker-compose.windows.yml` (named volume; порты 4444-4450 предмаппированы;
 режим C2 — `manual` с LAN-IP хоста).
 
 **Способ 3 — готовые пакеты (Linux / macOS, amd64 и arm64):** скачайте
-`pojun-<версия>-<ос>-<арх>.zip` (+SHA256SUMS) из
-[Releases](https://github.com/chu0119/Pojun/releases), затем:
+`4zreco-<версия>-<ос>-<арх>.zip` (+SHA256SUMS) из
+[Releases](https://github.com/c1ayooo/4zreco/releases), затем:
 
 ```bash
 cp config.example.json config.json   # заполните подключение к БД
@@ -379,8 +378,8 @@ cp config.example.json config.json   # заполните подключение
 ```bash
 cd web && npm ci && npm run build:static && cd ..
 cp -r web/out server/webui/dist
-CGO_ENABLED=0 go build -tags embedui -o pojun ./cmd/pojun
-CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # опционально (Linux)
+CGO_ENABLED=0 go build -tags embedui -o 4zreco ./cmd/4zreco
+CGO_ENABLED=0 go build -o 4zreco-hostd ./cmd/4zreco-hostd   # опционально (Linux)
 ./start.sh
 ```
 
@@ -391,18 +390,21 @@ CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # опциональн
 
 **Обновления**: «Обновить в один клик» в настройках: загрузка → проверка SHA256 →
 смоук → атомарная подмена → автоматический откат при сбое. Данные не трогаются,
-миграции схемы идемпотентны. Прокси только для обновлений (`POJUN_UPDATE_PROXY` или
+миграции схемы идемпотентны. Прокси только для обновлений (`ZRECO_UPDATE_PROXY` или
 в настройках) действует на проверку версий и загрузку пакетов — никогда на трафик задач.
+Обновление с версии до переименования (≤ v0.4.140): её обновитель ищет старые имена
+пакетов — один раз повторите команду установки, каталоги, службы и данные мигрируют
+автоматически.
 
 ---
 
 ## Шпаргалка по конфигурации
 
-**База данных** (`config.json` или `POJUN_PG_DSN`):
+**База данных** (`config.json` или `ZRECO_PG_DSN`):
 
 ```json
-{ "database": { "host": "127.0.0.1", "port": 5432, "user": "pojun",
-                "password": "…", "dbname": "pojun", "sslmode": "disable" } }
+{ "database": { "host": "127.0.0.1", "port": 5432, "user": "zreco",
+                "password": "…", "dbname": "zreco", "sslmode": "disable" } }
 ```
 
 **LLM**: переменные `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` как fallback; многоканальность
@@ -418,7 +420,7 @@ CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # опциональн
 неупомянутый трафик старше N дней; dry-run; набор защиты читается из снапшотов
 доказательств / регрессий / таймлайна находок / графа — fail-closed.
 
-**Видимость инструментов (опционально)**: `POJUN_TOOL_VISIBILITY_LIMIT`
+**Видимость инструментов (опционально)**: `ZRECO_TOOL_VISIBILITY_LIMIT`
 (по умолчанию 0 = выкл) ограничивает число injected-схем; остальные — через BM25 +
 deferred tools.
 
@@ -487,7 +489,7 @@ DeepSeek (`POST /v1/tools/search`) — оплата за успешный зап
 
 ## Что реально отличается
 
-| Измерение | Типичные аналоги | Pojun |
+| Измерение | Типичные аналоги | 4zreco |
 |---|---|---|
 | Завершение | Самооценка LLM закрывает задачу | Цель + критерии + шлюз `goal_met`; невыполненное — «не завершено» |
 | Доверие к находкам | Вывод сканера сразу в базу | Механическая верификация + L1–L4 + adversarial self-check; critical/high требуют L3+ |
@@ -592,6 +594,6 @@ Issue и PR приветствуются: исправления и докуме
 
 <div align="center">
 
-**Pojun** — найдите брешь в периметре, и докажите её.
+**4zreco** — найдите брешь в периметре, и докажите её.
 
 </div>

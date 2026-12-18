@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # =============================================================================
-# POJUN 管理员密码重置脚本
+# 4ZRECO 管理员密码重置脚本
 #
-# 登录用户名固定为 POJUN；密码以 bcrypt 哈希存放在数据库 settings 表的
+# 登录用户名固定为 4ZRECO；密码以 bcrypt 哈希存放在数据库 settings 表的
 # auth.password_hash 键。本脚本连上数据库后，用 pgcrypto 在库内生成 bcrypt 哈希
 # 并写回该键——与后端登录校验（golang.org/x/crypto/bcrypt）完全兼容。
 #
 # 两种部署：
 #   local （默认）—— 宿主机直接用 psql 连数据库。连接信息按以下优先级获取：
-#                    命令行参数 > --dsn/$POJUN_PG_DSN > config.json 的 database.*
+#                    命令行参数 > --dsn/$ZRECO_PG_DSN > config.json 的 database.*
 #   docker        —— 通过 `docker compose exec`（或 `docker exec`）在 postgres
 #                    容器内执行 psql（compose 默认不对宿主暴露 5432，故走容器内）。
 #
 # 用法示例：
 #   ./reset-password.sh                          # 本地，自动读 config.json/环境，交互输入新密码
 #   ./reset-password.sh -p 'NewPass!'            # 本地，直接给定新密码
-#   ./reset-password.sh --dsn postgres://u:p@h:5432/pojun
-#   ./reset-password.sh -H 127.0.0.1 -P 5433 -U autopentest -W pass -d pojun
+#   ./reset-password.sh --dsn postgres://u:p@h:5432/zreco
+#   ./reset-password.sh -H 127.0.0.1 -P 5433 -U autopentest -W pass -d zreco
 #   ./reset-password.sh -m docker                # docker 部署（读 .env 的 POSTGRES_*）
 #   ./reset-password.sh -m docker -c pg容器名 --exec docker
 #   ./reset-password.sh --clear-totp           # 同时清除 TOTP 第二因子（需能访问 data/mfa）
-#   ./reset-password.sh --clear-totp --data /opt/pojun/data   # 指定数据目录
+#   ./reset-password.sh --clear-totp --data /opt/4zreco/data   # 指定数据目录
 #
 # 安全：新密码经环境变量 + psql \getenv 传入（不进入进程 argv），并用 :'var'
 # 自动转义（防 SQL 注入）；数据库密码经 PGPASSWORD 传递，同样不进 argv。
@@ -116,9 +116,22 @@ apply_config_fields() {
   done
 }
 
+# 改名前的环境变量名仍然认：ZRECO_<名> 没设时取 POJUN_<名>（rename-compat）。
+zreco_env_fallback(){
+  local name cur old
+  for name in "$@"; do
+    eval "cur=\${ZRECO_$name:-} old=\${POJUN_$name:-}"   # rename-compat
+    [ -n "$cur" ] || [ -z "$old" ] && continue
+    eval "export ZRECO_$name=\$old"
+  done
+}
+
+zreco_env_fallback PG_DSN
+
+
 # ---- 自动判定模式 ---------------------------------------------------------
 if [[ -z "$MODE" ]]; then
-  if [[ -n "$DSN$HOST$USER$DBNAME" || -n "${POJUN_PG_DSN:-}" || -f "${CONFIG:-config.json}" ]]; then
+  if [[ -n "$DSN$HOST$USER$DBNAME" || -n "${ZRECO_PG_DSN:-}" || -f "${CONFIG:-config.json}" ]]; then
     MODE="local"
   elif command -v docker >/dev/null 2>&1 && [[ -f docker-compose.yml ]]; then
     MODE="docker"
@@ -130,7 +143,7 @@ info "部署模式：$MODE"
 
 # ---- 采集新密码 -----------------------------------------------------------
 if [[ -z "$NEWPASS" ]]; then
-  read -r -s -p "输入新密码（用户名固定为 POJUN）：" NEWPASS; echo >&2
+  read -r -s -p "输入新密码（用户名固定为 4ZRECO）：" NEWPASS; echo >&2
   [[ -n "$NEWPASS" ]] || die "密码不能为空"
   read -r -s -p "再次输入以确认：" NEWPASS2; echo >&2
   [[ "$NEWPASS" == "$NEWPASS2" ]] || die "两次输入不一致"
@@ -138,13 +151,13 @@ fi
 [[ -n "$NEWPASS" ]] || die "密码不能为空"
 
 # 通过环境变量把密码交给 psql（\getenv 读取，不进入 argv/ps）
-export POJUN_RESET_NEWPASS="$NEWPASS"
+export ZRECO_RESET_NEWPASS="$NEWPASS"
 
 # 库内生成 bcrypt 并 upsert；密码用 :'newpw' 自动转义。CREATE EXTENSION 幂等，
 # 若数据库角色无建扩展权限会在此报错（提示见下方 run 的失败分支）。
 SQL=$(cat <<SQL
 \\set ON_ERROR_STOP on
-\\getenv newpw POJUN_RESET_NEWPASS
+\\getenv newpw ZRECO_RESET_NEWPASS
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 INSERT INTO settings(key, value)
 VALUES ('$PASS_KEY', crypt(:'newpw', gen_salt('bf', $BCRYPT_COST)))
@@ -154,9 +167,9 @@ SQL
 
 # ---- 执行 -----------------------------------------------------------------
 if [[ "$MODE" == "local" ]]; then
-  # 连接信息优先级：命令行 > --dsn/$POJUN_PG_DSN > config.json
+  # 连接信息优先级：命令行 > --dsn/$ZRECO_PG_DSN > config.json
   if [[ -z "$DSN" && -z "$HOST$USER$DBNAME" ]]; then
-    [[ -n "${POJUN_PG_DSN:-}" ]] && DSN="$POJUN_PG_DSN"
+    [[ -n "${ZRECO_PG_DSN:-}" ]] && DSN="$ZRECO_PG_DSN"
   fi
   if [[ -z "$DSN" && -z "$HOST$USER$DBNAME" ]]; then
     cfg="${CONFIG:-config.json}"
@@ -184,7 +197,7 @@ if [[ "$MODE" == "local" ]]; then
 
   info "目标数据库：$target"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
-    read -r -p "确认在该库重置 POJUN 密码？[y/N] " ans
+    read -r -p "确认在该库重置 4ZRECO 密码？[y/N] " ans
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "已取消"
   fi
 
@@ -206,29 +219,29 @@ else
     fi
   fi
 
-  # 容器内的 psql 凭据：优先命令行，其次 .env 的 POSTGRES_*，再退回 compose 默认(pojun)
+  # 容器内的 psql 凭据：优先命令行，其次 .env 的 POSTGRES_*，再退回 compose 默认值
   if [[ -f .env ]]; then
     # shellcheck disable=SC1091
     set -a; . ./.env; set +a
   fi
-  DUSER="${USER:-${POSTGRES_USER:-pojun}}"
-  DNAME="${DBNAME:-${POSTGRES_DB:-pojun}}"
+  DUSER="${USER:-${POSTGRES_USER:-pojun}}"   # rename-compat：与 docker-compose.yml 的默认值一致
+  DNAME="${DBNAME:-${POSTGRES_DB:-pojun}}"   # rename-compat
   [[ -n "$DBPASS" ]] && export PGPASSWORD="$DBPASS"
   [[ -z "${PGPASSWORD:-}" && -n "${POSTGRES_PASSWORD:-}" ]] && export PGPASSWORD="$POSTGRES_PASSWORD"
 
   info "目标：容器 $CONTAINER 内 psql -U $DUSER -d $DNAME（exec=$EXEC_KIND）"
   if [[ "$ASSUME_YES" -ne 1 ]]; then
-    read -r -p "确认在该容器数据库重置 POJUN 密码？[y/N] " ans
+    read -r -p "确认在该容器数据库重置 4ZRECO 密码？[y/N] " ans
     [[ "$ans" == "y" || "$ans" == "Y" ]] || die "已取消"
   fi
 
   # -e 只带名字不带值 → 从当前环境继承，密码不出现在 docker 命令 argv 里。
   declare -a EXEC_CMD
   if [[ "$EXEC_KIND" == "compose" ]]; then
-    EXEC_CMD=(docker compose exec -T -e POJUN_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
+    EXEC_CMD=(docker compose exec -T -e ZRECO_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
               psql -U "$DUSER" -d "$DNAME" -v ON_ERROR_STOP=1 -q)
   else
-    EXEC_CMD=(docker exec -i -e POJUN_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
+    EXEC_CMD=(docker exec -i -e ZRECO_RESET_NEWPASS -e PGPASSWORD "$CONTAINER"
               psql -U "$DUSER" -d "$DNAME" -v ON_ERROR_STOP=1 -q)
   fi
 
@@ -237,8 +250,8 @@ else
   fi
 fi
 
-unset POJUN_RESET_NEWPASS
-echo "✓ 已重置 POJUN 管理员密码。请用用户名 POJUN + 新密码登录（无需重启服务）。"
+unset ZRECO_RESET_NEWPASS
+echo "✓ 已重置 4ZRECO 管理员密码。请用用户名 4ZRECO + 新密码登录（无需重启服务）。"
 
 if [[ "$CLEAR_TOTP" -eq 1 ]]; then
   DD="$DATA_DIR"
@@ -255,6 +268,6 @@ if [[ "$CLEAR_TOTP" -eq 1 ]]; then
   elif rm -f "$DD/mfa/totp.json" 2>/dev/null; then
     echo "✓ 已清除 TOTP 第二因子状态：$DD/mfa/totp.json（立即生效）"
   else
-    echo "警告：无法删除 $DD/mfa/totp.json（权限不足？）。请手工删除，或运行 pojun-maint reset-admin-mfa。" >&2
+    echo "警告：无法删除 $DD/mfa/totp.json（权限不足？）。请手工删除，或运行 4zreco-maint reset-admin-mfa。" >&2
   fi
 fi

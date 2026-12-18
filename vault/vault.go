@@ -4,7 +4,7 @@ package vault
 //
 // 设计目标：
 //   - 落库即加密（XChaCha20-Poly1305），主密钥在 data/vault.key（0600），
-//     也可用环境变量 POJUN_VAULT_KEY（32 字节 hex/base64）覆盖；
+//     也可用环境变量 ZRECO_VAULT_KEY（32 字节 hex/base64）覆盖；
 //   - API/工具默认只返回掩码，取明文必须显式 reveal 并写审计；
 //   - 按任务隔离：worker 只能看本任务或全局（task_id=0）的凭据；
 //   - 记录 admin/root 等级别，便于攻击链判断“这条凭据能做什么”。
@@ -26,10 +26,13 @@ import (
 
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
-var aad = []byte("pojun-vault-v1")
+// aad 是每条密文的附加认证数据，参与完整性校验：改动它，库里已有的密文会
+// 全部解不开。所以它不随项目改名（rename-compat）。
+var aad = []byte("pojun-vault-v1") // rename-compat
 
 type Store struct {
 	key []byte
@@ -89,14 +92,15 @@ func Open(keyDir, dataDir string, pg *db.DB) (*Store, error) {
 }
 
 func loadKey(keyDir, dataDir string) ([]byte, error) {
-	if raw := strings.TrimSpace(os.Getenv("POJUN_VAULT_KEY")); raw != "" {
+	raw, from := envcompat.GetNamed("VAULT_KEY")
+	if raw = strings.TrimSpace(raw); raw != "" {
 		if b, err := hex.DecodeString(raw); err == nil && len(b) == chacha20poly1305.KeySize {
 			return b, nil
 		}
 		if b, err := base64.StdEncoding.DecodeString(raw); err == nil && len(b) == chacha20poly1305.KeySize {
 			return b, nil
 		}
-		return nil, fmt.Errorf("POJUN_VAULT_KEY 必须是 %d 字节的 hex/base64", chacha20poly1305.KeySize)
+		return nil, fmt.Errorf("%s 必须是 %d 字节的 hex/base64", from, chacha20poly1305.KeySize)
 	}
 	if keyDir == "" {
 		keyDir = dataDir

@@ -2,16 +2,15 @@
 
 [🇨🇳 中文](README.md) | **🇬🇧 English** | [🇷🇺 Русский](README.ru.md) | [🇯🇵 日本語](README.ja.md) | [🇰🇷 한국어](README.ko.md)
 
-<img src="screenshots/pojun-logo.png" width="88" alt="Pojun"/>
+<img src="screenshots/4zreco-logo.png" width="88" alt="4zreco"/>
 
-# Pojun
+# 4zreco
 
 **AI-powered autonomous penetration testing platform · from a one-line objective to a deliverable vulnerability report**
 
-> Pojun — the seventh star of the Big Dipper, the star of decisive action.<br/>
 > Find the crack in the perimeter, and prove it.
 
-[![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
+[![CI](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml/badge.svg)](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Docker-lightgrey)
@@ -19,11 +18,11 @@
 
 **Go monolith backend** · **Next.js embedded frontend** · **PostgreSQL** · **Multi-agent autonomous execution** · **Full evidence trail**
 
-📦 [One-command install](#quick-start) · 🧠 [Single-skill edition pojun-skill](https://github.com/chu0119/pojun-skill) — the platform's methodology as one installable skill for any AI agent
+📦 [One-command install](#quick-start) · 🧠 [Single-skill edition ](https://github.com/chu0119/pojun-skill)<!-- rename-compat: 上游技能仓库仍在旧名下 --> — the platform's methodology as one installable skill for any AI agent
 
 📊 **Field baseline (real authorized engagement, Kali deployment)**: 12 tasks · 56,000+ tool calls · **295 confirmed vulnerabilities** (28 critical / 140 high) — fully unattended
 
-<img src="screenshots/en/pojun-dashboard.png" width="860" alt="Pojun — Operations Situation"/>
+<img src="screenshots/en/4zreco-dashboard.png" width="860" alt="4zreco — Operations Situation"/>
 
 <sub>↑ Operations console · UI in 中文 / English / Русский / 日本語 / 한국어 (synthetic demo data, see [Interface](#interface))</sub>
 
@@ -41,7 +40,7 @@
 **Linux (Debian / Ubuntu / RHEL / Kali, root, fully automated interactive install):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 The installer first asks for the **interface language** (中文 / English / Русский /
@@ -53,7 +52,7 @@ and the installed console comes up in it. Then it walks through deployment mode
 **macOS 13+ (Apple Silicon / Intel, one command, no sudo):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | bash
 ```
 
 Automated: Homebrew detection → PostgreSQL 16 install & service → download & verify the
@@ -64,7 +63,7 @@ as needed; missing tools are honestly reported on the Host Environment page.
 **Windows / Docker (toolchain inside the image, zero host install):**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
 cp .env.example .env    # Windows: use copy; at minimum set POSTGRES_PASSWORD
 # Windows (Docker Desktop, WSL2 backend):
 docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
@@ -91,7 +90,7 @@ docker compose up -d
 ---
 
 
-## Why Pojun
+## Why 4zreco
 
 "Autonomous pentest agent" is easily misunderstood as "let an LLM call scanners in a
 loop". Anyone who has run authorized engagements knows the hard part is not launching
@@ -108,18 +107,18 @@ scans — it is these four problems:
    browser and proxy all go their own way — the platform doesn't know the real egress
    or the real requests.
 
-**These four problems, competitors mostly leave to prompts; Pojun turns all of them into code-level mechanisms** — goal gate,
+**These four problems, competitors mostly leave to prompts; 4zreco turns all of them into code-level mechanisms** — goal gate,
 evidence grading & regression, three-layer context, write-back guard and egress
 receipts — detailed below.
 
-Pojun's goal is not "more tool calls per run". It decomposes the working style of a
+4zreco's goal is not "more tool calls per run". It decomposes the working style of a
 disciplined penetration engineer into mechanisms: **goals must be acceptable, findings
 must be provable, attack chains must continue, scope must be enforced in code, long
 tasks must stay under control, and cost must be accountable.**
 
 ### The difference vs "AI + scanner"
 
-| | Common approach | Pojun |
+| | Common approach | 4zreco |
 |---|---|---|
 | Task completion | Model self-assessment / round budget exhausted | Goal + acceptance criteria + `goal_met` gate; unmet goals forced to "incomplete" |
 | Finding confirmation | Scanner output goes straight to the DB | Evidence grading + mechanical verification + adversarial self-check; critical/high must be reproducible |
@@ -131,7 +130,7 @@ tasks must stay under control, and cost must be accountable.**
 | Attack surface | Web scanning | Mini-programs / APK / source / JS / LLM / cloud / AD / middleware / wireless / contracts |
 | Cost | Single channel burns to rate limit | Multi-channel rotation + circuit breaker + role routing + budget gates + tool-routing learning |
 
-> Pojun does not chase "one-click pwn everything". Within authorized scope it proves
+> 4zreco does not chase "one-click pwn everything". Within authorized scope it proves
 > what it can, downgrades what it can't, and honestly marks what's incomplete.
 
 Field-tested baseline (real authorized engagement, Kali deployment): 12 tasks, 56,000+
@@ -156,7 +155,7 @@ nodes — fully unattended.
 
 ## The 60-second version
 
-| Stage | What Pojun does |
+| Stage | What 4zreco does |
 |---|---|
 | **Input** | One-line objective + authorized scope (domains/IPs/company); optional SRC Program Profile (platform, scope, excluded, RPS, window, concurrency, dry-run) |
 | **Surface** | Mini-program (wxapkg) / APK / source / JS / AI-LLM / cloud-K8s / AD / middleware protocols / wireless / contracts — each loads its own skill & toolchain, never forced through a web-scanning flow |
@@ -182,57 +181,57 @@ nodes — fully unattended.
 
 | Operations overview: pending findings, abnormal tasks, token usage and activity in one screen | Task list: status, goal progress, finding distribution, workers |
 | :---: | :---: |
-| ![Overview](screenshots/en/pojun-dashboard.png) | ![Tasks](screenshots/en/pojun-tasks.png) |
+| ![Overview](screenshots/en/4zreco-dashboard.png) | ![Tasks](screenshots/en/4zreco-tasks.png) |
 
 **Task execution & human in the loop**
 
 | Task console: planner reasoning and worker sessions in real time | Task overview: goal achievement, egress receipt, Program Profile, credentials |
 | :---: | :---: |
-| ![Task console](screenshots/en/pojun-task-detail.png) | ![Task overview](screenshots/en/pojun-task-overview.png) |
+| ![Task console](screenshots/en/4zreco-task-detail.png) | ![Task overview](screenshots/en/4zreco-task-overview.png) |
 
 | Asset coverage graph: tested vs untested and coverage gaps, force-directed | Cross-task findings: severity stats, task attribution, retest/deepen |
 | :---: | :---: |
-| ![Coverage](screenshots/en/pojun-task-coverage.png) | ![Findings](screenshots/en/pojun-findings.png) |
+| ![Coverage](screenshots/en/4zreco-task-coverage.png) | ![Findings](screenshots/en/4zreco-findings.png) |
 
 **Findings, evidence & red team**
 
 | Finding detail: summary, repro commands, evidence PoC, status card, Word export | Global traffic: every HTTP(S) exchange stored request-by-request |
 | :---: | :---: |
-| ![Finding detail](screenshots/en/pojun-finding-detail.png) | ![Traffic](screenshots/en/pojun-traffic.png) |
+| ![Finding detail](screenshots/en/4zreco-finding-detail.png) | ![Traffic](screenshots/en/4zreco-traffic.png) |
 
 | Native C2: listeners, implant approval, task console, egress modes | Global assets: companies / root domains / IPs / subdomains / apps / services / endpoints |
 | :---: | :---: |
-| ![C2](screenshots/en/pojun-c2.png) | ![Assets](screenshots/en/pojun-assets.png) |
+| ![C2](screenshots/en/4zreco-c2.png) | ![Assets](screenshots/en/4zreco-assets.png) |
 
 **Platform config & quality operations**
 
 | Vuln intelligence: NVD / KEV / GHSA / PoC time streams, EPSS scoring, sync waterline | Skills: methodology skills, invocation ranking, unmatched-call alerts |
 | :---: | :---: |
-| ![Vuln intel](screenshots/en/pojun-vulnintel.png) | ![Skills](screenshots/en/pojun-skills.png) |
+| ![Vuln intel](screenshots/en/4zreco-vulnintel.png) | ![Skills](screenshots/en/4zreco-skills.png) |
 
 | MCP: presets, per-agent visibility, health checks and latency | Agents: built-in roles + custom, per-role model / skill / MCP / tools |
 | :---: | :---: |
-| ![MCP](screenshots/en/pojun-mcp.png) | ![Agents](screenshots/en/pojun-agents.png) |
+| ![MCP](screenshots/en/4zreco-mcp.png) | ![Agents](screenshots/en/4zreco-agents.png) |
 
 | Models & routing: multi-channel rotation, circuit breaking, failover, quota | Host environment: 92-tool health check, install proxy & mirrors, one-click install |
 | :---: | :---: |
-| ![Models](screenshots/en/pojun-llm.png) | ![Host env](screenshots/en/pojun-hostenv.png) |
+| ![Models](screenshots/en/4zreco-llm.png) | ![Host env](screenshots/en/4zreco-hostenv.png) |
 
 | Settings: security hardening, notification retention, interface language (5) | Sign-in: choose your language at first install — 5 languages out of the box |
 | :---: | :---: |
-| ![Settings](screenshots/en/pojun-settings.png) | ![Sign-in](screenshots/en/pojun-login.png) |
+| ![Settings](screenshots/en/4zreco-settings.png) | ![Sign-in](screenshots/en/4zreco-login.png) |
 
 | Chat & collaboration: task Q&A, ad-hoc analysis, multi-session context | Egress status: recording proxy / pool / global / direct forms and leak verdicts |
 | :---: | :---: |
-| ![Chat](screenshots/en/pojun-chat.png) | ![Egress status](screenshots/en/pojun-egress.png) |
+| ![Chat](screenshots/en/4zreco-chat.png) | ![Egress status](screenshots/en/4zreco-egress.png) |
 
 | FOFA connection config: relay endpoint, multi-key rotation, one-click connectivity test | System logs: engine/service event stream for audit & troubleshooting |
 | :---: | :---: |
-| ![FOFA config](screenshots/en/pojun-mcp-fofa.png) | ![System logs](screenshots/en/pojun-logs.png) |
+| ![FOFA config](screenshots/en/4zreco-mcp-fofa.png) | ![System logs](screenshots/en/4zreco-logs.png) |
 
 | Advanced settings: constraint injection / intent soft budget / peak-valley scheduling / compaction / experiments, on demand | Mobile: chat / tasks / settings usable at 390px |
 | :---: | :---: |
-| ![Advanced settings](screenshots/en/pojun-settings-advanced.png) | ![Mobile](screenshots/en/pojun-mobile-chat.png) |
+| ![Advanced settings](screenshots/en/4zreco-settings-advanced.png) | ![Mobile](screenshots/en/4zreco-mobile-chat.png) |
 
 ---
 
@@ -278,18 +277,18 @@ nodes — fully unattended.
 | Quality & ops | Goal gate, evidence grading, deterministic regression, eval harness, OTel, command/log audit | Acceptable, retestable, debuggable |
 
 > Most comparable projects cover one or two rows of this table and stop at "tool
-> output". Pojun wires every row into the asset graph, evidence chain, findings and
+> output". 4zreco wires every row into the asset graph, evidence chain, findings and
 > the report.
 
 ---
 
 ## Architecture
 
-**Go monolith backend** (`cmd/pojun`): HTTP server + engine scheduler + MITM proxy + tool execution.
+**Go monolith backend** (`cmd/4zreco`): HTTP server + engine scheduler + MITM proxy + tool execution.
 **Next.js frontend** (`web/`): static export embedded via `go:embed`, served from the same binary.
 **PostgreSQL**: the sole persistent store; dual-graph (asset × exploration) with anchor stitching.
 
-| Dimension | Common approach | Pojun's choice |
+| Dimension | Common approach | 4zreco's choice |
 |---|---|---|
 | Runtime | Python scripts + frameworks + Node frontend + Redis/Celery | **Go monolith** + static-export frontend embedded via `go:embed`; one binary |
 | State | Process memory / chat history | **PostgreSQL as the single source of truth**: tasks, graphs, intents, findings, evidence, activity all in DB |
@@ -330,7 +329,7 @@ egress may not rely on guesses.
 **Method 1 — one command (Linux, recommended):**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 Interactive (Enter accepts defaults): deployment form (binary or Docker) → optional
@@ -350,17 +349,17 @@ curl -fsSL .../install.sh | sudo bash -s -- --mode=docker
 ```
 
 Idempotent: re-running = in-place upgrade; config.json / jwt.key / data / DB untouched.
-Uninstall: `systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun`.
+Uninstall: `systemctl disable --now 4zreco 4zreco-hostd && rm -rf /opt/4zreco`.
 
 **Method 2 — Docker Compose (published images):**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
-cp .env.example .env      # at minimum set POSTGRES_PASSWORD; POJUN_TAG pins a version
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
+cp .env.example .env      # at minimum set POSTGRES_PASSWORD; ZRECO_TAG pins a version
 docker compose up -d      # → http://127.0.0.1:8787
 ```
 
-Image `ghcr.io/chu0119/pojun`, amd64/arm64, `POJUN_TAG` defaults to `latest`; the
+Image `ghcr.io/c1ayooo/4zreco`, amd64/arm64, `ZRECO_TAG` defaults to `latest`; the
 pentest toolchain ships inside the image (same set as binary `--with-tools`). Data
 lands in `./data`; DB in the `pgdata` volume. Upgrade: `docker compose pull && docker
 compose up -d`. Windows uses the `-f docker-compose.windows.yml` override (named
@@ -368,8 +367,8 @@ volume for data; callback ports 4444-4450 pre-mapped; set C2 egress mode to `man
 with the Windows LAN IP).
 
 **Method 3 — prebuilt packages (Linux / macOS, amd64 & arm64):**
-download `pojun-<version>-<os>-<arch>.zip` (+SHA256SUMS) from
-[Releases](https://github.com/chu0119/Pojun/releases), then:
+download `4zreco-<version>-<os>-<arch>.zip` (+SHA256SUMS) from
+[Releases](https://github.com/c1ayooo/4zreco/releases), then:
 
 ```bash
 cp config.example.json config.json   # fill the database connection
@@ -383,8 +382,8 @@ Use `start.sh` rather than the raw binary — the one-click updater relies on it
 ```bash
 cd web && npm ci && npm run build:static && cd ..
 cp -r web/out server/webui/dist
-CGO_ENABLED=0 go build -tags embedui -o pojun ./cmd/pojun
-CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # optional (Linux)
+CGO_ENABLED=0 go build -tags embedui -o 4zreco ./cmd/4zreco
+CGO_ENABLED=0 go build -o 4zreco-hostd ./cmd/4zreco-hostd   # optional (Linux)
 ./start.sh
 ```
 
@@ -395,18 +394,20 @@ loopback by default — expose only the HTTPS proxy.
 
 **Upgrades**: one-click update in Settings → Versions: download → SHA256 verify →
 smoke test → atomic swap → auto rollback on failure. Data untouched; schema migrations
-are idempotent. An update-only proxy (`POJUN_UPDATE_PROXY` or settings) applies to
-version checks and package downloads only — never to task traffic.
+are idempotent. An update-only proxy (`ZRECO_UPDATE_PROXY` or settings) applies to
+version checks and package downloads only — never to task traffic. Upgrading from a
+pre-rename release (≤ v0.4.140)? Its updater looks for the old asset names: re-run the
+install command once; directories, services and data migrate automatically.
 
 ---
 
 ## Configuration quick reference
 
-**Database** (`config.json` or `POJUN_PG_DSN`):
+**Database** (`config.json` or `ZRECO_PG_DSN`):
 
 ```json
-{ "database": { "host": "127.0.0.1", "port": 5432, "user": "pojun",
-                "password": "…", "dbname": "pojun", "sslmode": "disable" } }
+{ "database": { "host": "127.0.0.1", "port": 5432, "user": "zreco",
+                "password": "…", "dbname": "zreco", "sslmode": "disable" } }
 ```
 
 **LLM**: `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` env vars work as fallback; configure
@@ -424,7 +425,7 @@ use `./start.sh -addr 0.0.0.0:8787` for LAN/public — prefer a reverse proxy.
 traffic older than N days; dry-run preview; protection set reads evidence snapshots /
 regressions / finding timeline / exploration graph — fail-closed.
 
-**Tool visibility (optional)**: `POJUN_TOOL_VISIBILITY_LIMIT` (default 0 = off) caps
+**Tool visibility (optional)**: `ZRECO_TOOL_VISIBILITY_LIMIT` (default 0 = off) caps
 injected tool schemas; the rest load via BM25 + deferred tools.
 
 **Reverse proxy (HTTPS)**: frontend and API/SSE are same-origin — disable proxy
@@ -489,7 +490,7 @@ credential with https enforcement on official domains.
 
 ## What's genuinely different
 
-| Dimension | Typical peers | Pojun |
+| Dimension | Typical peers | 4zreco |
 |---|---|---|
 | Completion judgement | LLM self-assessment closes the task | Goal + criteria + `goal_met` gate; unmet goals forced to incomplete |
 | Finding trust | Scanner output straight to DB | Mechanical verification + L1–L4 grading + adversarial self-check; critical/high need L3+ |
@@ -590,6 +591,6 @@ acceptance of these terms.
 
 <div align="center">
 
-**Pojun** — find the crack in the perimeter, and prove it.
+**4zreco** — find the crack in the perimeter, and prove it.
 
 </div>

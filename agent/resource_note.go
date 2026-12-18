@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/chu0119/pojun/resource"
+	"github.com/c1ayooo/4zreco/resource"
 )
 
 // ResourceCapabilityNote 把当前生效的资源计划翻译成给模型看的命令参数建议，

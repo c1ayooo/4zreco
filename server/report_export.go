@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/report"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/report"
 )
 
 // reportCoverage builds the «覆盖与排除» section from the same matrix used by
@@ -179,7 +179,7 @@ func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 		ArtifactImage:  s.artifactImageResolver(t.ID, 0),
 		Coverage:       s.reportCoverage(t),
 	})
-	name := fmt.Sprintf("pojun-report-task%s-%s.docx", t.ID, time.Now().Format("20060102"))
+	name := fmt.Sprintf("4zreco-report-task%s-%s.docx", t.ID, time.Now().Format("20060102"))
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 	w.Header().Set("Content-Disposition", attachmentDisposition(name))
 	w.WriteHeader(200)
@@ -234,7 +234,7 @@ func (s *Server) artifactImageResolver(taskID string, onlyFindingID int64) func(
 
 // shrinkDocxImage 把大图缩到长边 1600 的 JPEG；失败返回 false 由调用方用原图。
 // findingDocName 构造单漏洞报告的下载名（#140）：带编号与漏洞名
-// （pojun-finding-122-sql注入.docx），替代只有编号+日期的难分辨格式。
+// （4zreco-finding-122-sql注入.docx），替代只有编号+日期的难分辨格式。
 // 名称做文件系统安全化：路径分隔符/控制字符/保留符替换为空格、压缩空白、
 // 总长夹紧（保留编号段）；名称为空时回退旧的日期格式。
 func findingDocName(id int64, title string) string {
@@ -257,13 +257,13 @@ func findingDocName(id int64, title string) string {
 	}
 	name := strings.TrimSpace(b.String())
 	if name == "" {
-		return fmt.Sprintf("pojun-finding-%d-%s.docx", id, time.Now().Format("20060102"))
+		return fmt.Sprintf("4zreco-finding-%d-%s.docx", id, time.Now().Format("20060102"))
 	}
-	return fmt.Sprintf("pojun-finding-%d-%s.docx", id, name)
+	return fmt.Sprintf("4zreco-finding-%d-%s.docx", id, name)
 }
 
 func (s *Server) shrinkDocxImage(data []byte) ([]byte, bool) {
-	f, err := os.CreateTemp("", "pojun-embed-*.img")
+	f, err := os.CreateTemp("", "4zreco-embed-*.img")
 	if err != nil {
 		return nil, false
 	}

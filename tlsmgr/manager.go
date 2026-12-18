@@ -1,4 +1,4 @@
-// Package tlsmgr manages POJUN's TLS certificates: self-signed CA, imported
+// Package tlsmgr manages 4ZRECO's TLS certificates: self-signed CA, imported
 // PEM certificates, and Let's Encrypt ACME (including IP certificates).
 //
 // The manager owns files under <data>/tls and never exposes private key bytes

@@ -129,7 +129,7 @@ const mcpPresets: MCPPreset[] = [
     description: "读写指定目录下的文件（默认限定任务数据目录）。",
     transport: "stdio",
     command: "npx",
-    args: "@modelcontextprotocol/server-filesystem /opt/pojun/data",
+    args: "@modelcontextprotocol/server-filesystem /opt/4zreco/data",
     requires: "需 node ≥ 18；路径按需修改",
   },
   {
@@ -731,12 +731,13 @@ export default function MCPPage() {
               key={p.name}
               type="button"
               onClick={() => openPreset(p)}
-              className="flex flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left transition hover:border-primary/60 hover:shadow-sm"
+              className="flex min-w-0 flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left transition hover:border-primary/60 hover:shadow-sm"
             >
               <span className="flex items-center gap-2 font-medium text-sm">
                 <ServerIcon className="size-4 text-muted-foreground" /> {tf(`mcp.preset.${p.name}.title`, p.title)}
               </span>
-              <span className="line-clamp-2 text-muted-foreground text-xs leading-relaxed">
+              {/* 说明里的 "nmap/sqlmap/…" 是不可断长串：不强制可断会把预设卡撑出内容区 */}
+              <span className="line-clamp-2 text-muted-foreground text-xs leading-relaxed [overflow-wrap:anywhere]">
                 {tf(`mcp.preset.${p.name}.desc`, p.description)}
               </span>
               {p.requires ? (
@@ -752,7 +753,8 @@ export default function MCPPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 1024 下四列每卡不到 210px，放不下标题行；四列从 xl 起 */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <button
           type="button"
           onClick={openAdd}
@@ -769,14 +771,15 @@ export default function MCPPage() {
             className="cursor-pointer gap-3 transition hover:border-primary/60 hover:shadow-sm"
           >
             <CardHeader>
-              <div className="flex items-center gap-2">
+              {/* 标题行可换行：此前不换行，窄卡里右端的开关和删除被卡片 overflow-hidden 切掉 */}
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <ServerIcon className="size-4 shrink-0 text-muted-foreground" />
-                <CardTitle className="truncate text-base">{s.name}</CardTitle>
+                <CardTitle className="min-w-0 flex-[1_1_6rem] truncate text-base">{s.name}</CardTitle>
                 <Badge variant="outline" className="uppercase">
                   {s.transport}
                 </Badge>
                 <McpHealthBadge server={s} />
-                <div className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <div className="ml-auto flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
                   <Switch
                     checked={s.enabled}
                     onCheckedChange={() => toggleEnabled(s)}

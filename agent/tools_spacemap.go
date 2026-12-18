@@ -16,7 +16,7 @@ import (
 
 	actool "github.com/Autumn-27/norma/tool"
 
-	"github.com/chu0119/pojun/spacemap"
+	"github.com/c1ayooo/4zreco/spacemap"
 )
 
 // SpacemapSearcher 是 server 侧注入的检索入口（避免 agent 包反向依赖 server）。

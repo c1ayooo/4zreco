@@ -1,7 +1,7 @@
 "use client";
 
 // 界面语言的客户端状态（v0.4.138）：独立于 preferences 管道的最小实现。
-// 持久化 = pojun_locale cookie（7 天，随访问续期）；服务端事实源 = settings 表
+// 持久化 = ui_locale cookie（7 天，随访问续期）；服务端事实源 = settings 表
 // ui_locale（登录后设置页保存）。boot 脚本 pre-paint 应用避免闪烁。
 
 import * as React from "react";
@@ -13,11 +13,11 @@ import {
 } from "@/lib/i18n/core";
 import { setLocaleCookie } from "@/scripts/locale-boot";
 
-const EVENT = "pojun-locale-change";
+const EVENT = "4zreco-locale-change";
 
 function readCookie(): LocaleKey {
   if (typeof document === "undefined") return LOCALE_DEFAULT;
-  const m = document.cookie.match(/(?:^|; )pojun_locale=([^;]*)/);
+  const m = document.cookie.match(/(?:^|; )(?:ui_locale|pojun_locale)=([^;]*)/); // rename-compat: 改名前写入的 cookie
   if (!m) return LOCALE_DEFAULT;
   return normalizeLocale(decodeURIComponent(m[1]));
 }

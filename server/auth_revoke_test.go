@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -71,7 +71,7 @@ func TestSessionRevokeAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyClaims := jwt.RegisteredClaims{
-		Subject:   "POJUN",
+		Subject:   "4ZRECO",
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	}
@@ -122,7 +122,7 @@ func TestSessionRevokeCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyClaims := jwt.RegisteredClaims{
-		Subject:   "POJUN",
+		Subject:   "4ZRECO",
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	}

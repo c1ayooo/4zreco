@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 	"github.com/golang-jwt/jwt/v5"
 )
 

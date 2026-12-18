@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// hostd 只在 Linux 上发布（build.sh 仅对 linux 目标构建 pojun-hostd，install.sh
+// hostd 只在 Linux 上发布（build.sh 仅对 linux 目标构建 4zreco-hostd，install.sh
 // 通过 systemd 安装）。这里的 Windows 实现只为让开发机上的 `go build ./...`
 // 能过：没有 Unix 进程组，取消语义退回「只杀直接子进程」。
 

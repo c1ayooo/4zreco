@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# egress-guard entrypoint（Pojun 移植版，源：BaaRai-ARTEX egress-guard）。
+# egress-guard entrypoint（4zreco 移植版，源：BaaRai-ARTEX egress-guard）。
 #   EGRESS_MODE           monitor (default: log only) | enforce (log + reject) | off (DNS only)
 #   ARTEX_SUBNET          the guarded docker network subnet (must match docker-compose.egress-guard.yml)
-#   ARTEX_GATEWAY         bridge gateway IP; dnsmasq listens here (pojun 的 dns 也指向它)
+#   ARTEX_GATEWAY         bridge gateway IP; dnsmasq listens here (4zreco 的 dns 也指向它)
 #   ARTEX_SUBNET6         optional IPv6 subnet; when set, enforce also drops its egress
 #   EGRESS_FILTER_GATEWAY 1 = in enforce, also drop non-DNS traffic from the subnet to the
 #                         host/gateway (closes the host-proxy bypass). Off by default because
@@ -22,7 +22,7 @@
 # Fail-closed (enforce): a blanket deny for the subnet's egress is installed BEFORE the allowlist
 # is built and removed only after setup completes. If any setup step fails, the ERR trap leaves
 # that deny in place and exits non-zero, so Docker restarts the guard while traffic stays blocked.
-# The operator then sees the POJUN container lose outbound connectivity (except DNS) until the
+# The operator then sees the 4ZRECO container lose outbound connectivity (except DNS) until the
 # guard comes up cleanly. In monitor/off mode a setup failure is non-fatal by design (log only).
 set -Eeuo pipefail   # -E so the ERR trap fires for failures inside functions (apply_rules)
 
@@ -199,7 +199,7 @@ start_dnsmasq() {
   log "dnsmasq listening on $GW:53 (pid $DNSMASQ_PID)"
 }
 
-# Pojun 移植新增：SIGUSR1 热重载（任务范围联动）。
+# 4zreco 移植新增：SIGUSR1 热重载（任务范围联动）。
 #   1) 重建 dnsmasq 配置（scope-domains.txt / scope-cidrs.txt 可能刚被同步脚本改写）
 #   2) 刷掉 artex_allow/artex_scope 并按新清单重灌（避免被移除的目标停留在放行集）
 #   3) 用新配置重启 dnsmasq，防火墙链本身不动

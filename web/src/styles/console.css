@@ -388,6 +388,9 @@
     display: none;
   }
 }
+/* 窄桌面优先把空间让给域内导航：WORKERS/LIVE 是装饰，搜索框可收成图标。
+   .c-search-trigger 是 search-dialog 里实际的触发按钮（此前没挂 .c-search，
+   这条收起规则一直没生效，窄屏下搜索占着 90+px 把面包屑挤没）。 */
 @media (max-width: 1280px) {
   .c-search {
     width: 28px;
@@ -395,7 +398,8 @@
     justify-content: center;
   }
   .c-search-label,
-  .c-search kbd {
+  .c-search kbd,
+  .c-search-trigger kbd {
     display: none;
   }
 }
@@ -435,7 +439,8 @@
   .c-subnav,
   .c-live,
   .c-search-label,
-  .c-search kbd {
+  .c-search kbd,
+  .c-search-trigger kbd {
     display: none;
   }
   .c-spacer {
@@ -473,5 +478,16 @@
     width: 17px;
     height: 17px;
     stroke-width: 1.5;
+  }
+}
+
+/* 手机：底部导航已高亮当前域，顶栏面包屑只留当前页名，项目切换器收成图标。
+   否则「域名 › 页名 ⌄」「📁 项目名 ⌄」加右侧图标组放不进一行，页名被挤成 0 宽。 */
+@media (max-width: 480px) {
+  .c-crumb-page > span:first-child,
+  .c-crumb-page > :nth-child(2),
+  .c-crumb-project > span,
+  .c-crumb-project > :last-child {
+    display: none;
   }
 }

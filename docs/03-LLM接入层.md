@@ -140,6 +140,6 @@ Recorder 按 profile 各包一层，因此**失败尝试也归属在它自己的
 
 **view_image**（`agent/tools_image.go`）：只读，路径经 `codeAuditResolve` + `EvalSymlinks` 锁在任务目录内；按 magic 判 png/jpeg/gif/webp；单张 ≤5MB、单次 ≤4 张、总量 ≤10MB；返回「文本头 + image 块」，文本头声明图片来自目标/外部、只作数据。注册在 worker / mainagent 工具清单与视觉开启时的 chat 工具集；非视觉配置调用直接返回可操作错误（去配置页把视觉设为自动/支持、点「测试视觉」）。
 
-**「测试视觉」与自动探测**（`server/vision_probe.go`，`POST /api/llm/vision-probe {profile_id}`）：发一张 64×64 纯红 PNG 问颜色，回复含红/red/crimson 即通过；`max_tokens=64`、`thinking=disabled`、30s 超时。两个易踩的坑：配了 `SessionHeaderKey` 的网关必须挂一次性 session id（否则 400），且 `Provider.Complete` 的第二个返回值是 **stopReason 不是正文**——只认 `msg.Text()`。保存配置后若为自动档且「没测过/指纹变了」则后台补测一次；同 profile 并发保存去重；网络/网关错误不落库；启动 20s 后为存量配置串行补测；`POJUN_VISION_AUTOPROBE=0` 可关。
+**「测试视觉」与自动探测**（`server/vision_probe.go`，`POST /api/llm/vision-probe {profile_id}`）：发一张 64×64 纯红 PNG 问颜色，回复含红/red/crimson 即通过；`max_tokens=64`、`thinking=disabled`、30s 超时。两个易踩的坑：配了 `SessionHeaderKey` 的网关必须挂一次性 session id（否则 400），且 `Provider.Complete` 的第二个返回值是 **stopReason 不是正文**——只认 `msg.Text()`。保存配置后若为自动档且「没测过/指纹变了」则后台补测一次；同 profile 并发保存去重；网络/网关错误不落库；启动 20s 后为存量配置串行补测；`ZRECO_VISION_AUTOPROBE=0` 可关。
 
 **MCP 图片**：`mcphttp` 的 `content[type=image]` 不再被丢弃，转成 `llm.ImageBase64Block`（单次最多 4 张、base64 ≤7MB），并补 `[工具返回 N 张图片]` 文本；文本仍走 `<UNTRUSTED_TOOL_OUTPUT>` 边界，图片块原样保留。

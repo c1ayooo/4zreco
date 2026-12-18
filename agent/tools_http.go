@@ -43,9 +43,9 @@ import (
 
 	actool "github.com/Autumn-27/norma/tool"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/honeyguard"
-	"github.com/chu0119/pojun/opsec"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/honeyguard"
+	"github.com/c1ayooo/4zreco/opsec"
 )
 
 // targetScopeError 在请求发出前做一次「是否落在 task_scope 内」的硬检查。

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/Autumn-27/norma/llm"
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/llmpresets"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/llmpresets"
 )
 
 // DTO 是配置页看到的“实际结论”：三态压过一切、探测缓存按指纹生效、否则走

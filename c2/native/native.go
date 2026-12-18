@@ -1,4 +1,4 @@
-// Package native implements the PoJun-native C2 for script implants: HTTP
+// Package native implements the 4zreco-native C2 for script implants: HTTP
 // beacon listeners with HMAC registration and AES-GCM envelopes, task delivery
 // and result collection.
 //
@@ -29,8 +29,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/c2/protocol"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/c2/protocol"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 const (

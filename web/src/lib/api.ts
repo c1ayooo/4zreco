@@ -195,7 +195,7 @@ import type {
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("pojun_token");
+  return localStorage.getItem("4zreco_token");
 }
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
@@ -217,8 +217,8 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (r.status === 401) {
     if (typeof window !== "undefined") {
-      localStorage.removeItem("pojun_token");
-      document.cookie = "pojun_token=; path=/; max-age=0";
+      localStorage.removeItem("4zreco_token");
+      document.cookie = "4zreco_token=; path=/; max-age=0";
       window.location.href = withBase("/login");
     }
     throw new Error("未授权");
@@ -261,7 +261,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 // Token is appended as ?token= because SSE can't carry cookies cross-origin.
 // mockReport returns a canned Markdown report for the demo.
 function mockReport(_task?: string): string {
-  return `# POJUN 渗透测试报告 — Acme Corp
+  return `# 4ZRECO 渗透测试报告 — Acme Corp
 
 ## 概览
 - 范围：acme.com（含 www / admin / api / shop / vpn 子域）
@@ -1225,7 +1225,7 @@ export const api = {
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });
     if (!r.ok) throw new Error(`下载 CA 失败: ${r.status}`);
-    triggerBlobDownload(await r.blob(), "pojun-ca.pem");
+    triggerBlobDownload(await r.blob(), "4zreco-ca.pem");
   },
   // Run a real "test" search with the given (or saved) config to verify it works.
   testWebSearch: (patch: {
@@ -1374,7 +1374,7 @@ export const api = {
       if (!r.ok) throw new Error(`诊断包导出失败: ${r.status}`);
       blob = await r.blob();
     }
-    triggerBlobDownload(blob, `pojun-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.zip`);
+    triggerBlobDownload(blob, `4zreco-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.zip`);
   },
   vulnintelStatus: () => get<VulnIntelStatus>(`/vulnintel/status`),
 
@@ -1459,7 +1459,7 @@ export const api = {
       summary: { available: string[]; missing: { name: string; install: string }[]; hint: string };
       deploy_mode: "docker" | "host";
     }>(`/tools/inventory`),
-  // 宿主环境:体检(含一键安装可用性)+ 一键安装(由特权助手 pojun-hostd 执行)
+  // 宿主环境:体检(含一键安装可用性)+ 一键安装(由特权助手 4zreco-hostd 执行)
   hostenvStatus: () => get<HostenvStatus>(`/hostenv/status`),
   hostenvSaveSources: (sources: HostInstallSources) => put<HostInstallSources>(`/hostenv/sources`, sources),
   hostenvInstall: (id: string) => post<InstallJob>(`/hostenv/install`, { id }),
@@ -1530,7 +1530,7 @@ export const api = {
     });
     if (!r.ok) throw new Error(`docx: ${r.status}`);
     const blob = await r.blob();
-    triggerBlobDownload(blob, `pojun-report-${task || "active"}-${new Date().toISOString().slice(0, 10)}.docx`);
+    triggerBlobDownload(blob, `4zreco-report-${task || "active"}-${new Date().toISOString().slice(0, 10)}.docx`);
   },
   // 单漏洞 Word 导出
   downloadFindingDocx: async (id: number | string) => {
@@ -1540,7 +1540,7 @@ export const api = {
     });
     if (!r.ok) throw new Error(`docx: ${r.status}`);
     const blob = await r.blob();
-    triggerBlobDownload(blob, `pojun-finding-${id}-${new Date().toISOString().slice(0, 10)}.docx`);
+    triggerBlobDownload(blob, `4zreco-finding-${id}-${new Date().toISOString().slice(0, 10)}.docx`);
   },
   chatMentions: (kind: string, query: string, signal?: AbortSignal, cursor = "") =>
     http<{ items: ChatMention[]; next_cursor?: string }>(

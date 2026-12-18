@@ -18,7 +18,7 @@ import {
 import type { Finding } from "@/lib/types";
 
 /**
- * 漏洞日历热力图（4zrcin VulnCalendar 移植，Panel/Chip 换成 Pojun 的 Card/按钮）。
+ * 漏洞日历热力图（4zrcin VulnCalendar 移植，Panel/Chip 换成 4zreco 的 Card/按钮）。
  * GitHub 贡献图风格：日窗按本地日落到整周格子里，今日/最近一小时/最近三十分钟
  * 按本地小时或分钟落到单行格子里。颜色按当格最高严重度取同一红色阶
  * （--sev-*，等级越高越红），空格不着色；inherited 镜像行已在聚合层排除。

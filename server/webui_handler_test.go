@@ -14,7 +14,7 @@ func testWebuiFS() fstest.MapFS {
 		return &fstest.MapFile{Data: []byte(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>` + title + `</title></head><body>` + body + `</body></html>`)}
 	}
 	return fstest.MapFS{
-		"index.html":                     doc("pojun", "root"),
+		"index.html":                     doc("4zreco", "root"),
 		"404.html":                       doc("404", "not-found-page"),
 		"login/index.html":               doc("login", "login"),
 		"system/agents/chain/index.html": doc("chain", "chain"),
@@ -42,7 +42,8 @@ func TestClassifyWebuiPath(t *testing.T) {
 		want webuiClass
 	}{
 		{"", classDoc},
-		{"_pojun_build.txt", classBuildID},
+		{"_4zreco_build.txt", classBuildID},
+		{"_pojun_build.txt", classBuildID}, // rename-compat: 改名前的旧前端仍轮询这个路径
 		{"system/agents/chain/", classDoc},
 		{"system/agents/chain", classDoc},
 		{"login/index.html", classDoc},
@@ -63,7 +64,7 @@ func TestClassifyWebuiPath(t *testing.T) {
 
 func TestWebuiDocuments(t *testing.T) {
 	h := newWebuiHandler(testWebuiFS())
-	buildRe := regexp.MustCompile(`<meta name="pojun-build" content="([0-9a-f]{16})">`)
+	buildRe := regexp.MustCompile(`<meta name="4zreco-build" content="([0-9a-f]{16})">`)
 
 	for _, target := range []string{"/", "/login/", "/login", "/system/agents/chain", "/system/agents/chain/", "/login/index.html"} {
 		w := serveReq(h, http.MethodGet, target, nil)
@@ -78,12 +79,12 @@ func TestWebuiDocuments(t *testing.T) {
 		}
 		m := buildRe.FindStringSubmatch(w.Body.String())
 		if m == nil {
-			t.Fatalf("GET %s body missing pojun-build meta: %q", target, w.Body.String())
+			t.Fatalf("GET %s body missing 4zreco-build meta: %q", target, w.Body.String())
 		}
 		if m[1] != h.build {
 			t.Errorf("GET %s meta build %q != handler build %q", target, m[1], h.build)
 		}
-		if n := strings.Count(w.Body.String(), `name="pojun-build"`); n != 1 {
+		if n := strings.Count(w.Body.String(), `name="4zreco-build"`); n != 1 {
 			t.Errorf("GET %s injected %d times, want 1", target, n)
 		}
 		if !strings.Contains(w.Body.String(), "<meta charset") {
@@ -193,7 +194,7 @@ func TestWebuiUnknownDocumentServes404Page(t *testing.T) {
 		if !strings.Contains(w.Body.String(), "not-found-page") {
 			t.Errorf("GET %s did not serve 404.html: %q", target, w.Body.String())
 		}
-		if !strings.Contains(w.Body.String(), `name="pojun-build"`) {
+		if !strings.Contains(w.Body.String(), `name="4zreco-build"`) {
 			t.Errorf("GET %s 404 page missing build meta", target)
 		}
 	}
@@ -260,7 +261,7 @@ func TestWebuiConditionalRequests(t *testing.T) {
 
 func TestWebuiBuildIDFile(t *testing.T) {
 	h := newWebuiHandler(testWebuiFS())
-	w := serveReq(h, http.MethodGet, "/_pojun_build.txt", nil)
+	w := serveReq(h, http.MethodGet, "/_4zreco_build.txt", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
 	}
@@ -274,11 +275,15 @@ func TestWebuiBuildIDFile(t *testing.T) {
 	if body != h.build {
 		t.Errorf("build file %q != handler %q", body, h.build)
 	}
-	if strings.Contains(body, "pojun") {
+	if strings.Contains(body, "4zreco") {
 		t.Errorf("build id leaks product name: %q", body)
 	}
-	if w := serveReq(h, http.MethodGet, "/_pojun_build.txt", map[string]string{"If-None-Match": w.Header().Get("ETag")}); w.Code != http.StatusNotModified {
+	if w := serveReq(h, http.MethodGet, "/_4zreco_build.txt", map[string]string{"If-None-Match": w.Header().Get("ETag")}); w.Code != http.StatusNotModified {
 		t.Errorf("If-None-Match = %d, want 304", w.Code)
+	}
+	// 旧路径必须给出同一个代次：改名前打开的标签页靠它发现自己已过期。
+	if w := serveReq(h, http.MethodGet, "/_pojun_build.txt", nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != body { // rename-compat
+		t.Errorf("legacy build file = %d %q, want 200 %q", w.Code, w.Body.String(), body)
 	}
 }
 
@@ -302,11 +307,11 @@ func TestWebuiBuildIDTracksContent(t *testing.T) {
 	}
 }
 
-// POJUN_WEBUI_SHELL_FALLBACK=1 is a one-release escape hatch: it may bring back
+// ZRECO_WEBUI_SHELL_FALLBACK=1 is a one-release escape hatch: it may bring back
 // the app shell for unknown documents, but never for assets — that would restore
 // exactly the defect being fixed.
 func TestWebuiShellFallbackOnlyCoversDocuments(t *testing.T) {
-	t.Setenv("POJUN_WEBUI_SHELL_FALLBACK", "1")
+	t.Setenv("ZRECO_WEBUI_SHELL_FALLBACK", "1")
 	h := newWebuiHandler(testWebuiFS())
 	if !h.shellFallback {
 		t.Fatal("fallback flag not picked up at construction")
@@ -369,7 +374,7 @@ func TestWebuiNextFlatPayloadResolved(t *testing.T) {
 }
 
 // 首装语言 → 未登录首屏（Kali 全新安装实测）：config.ui.locale 注入与 settings
-// 播种都对，但 /setup、/login 的首屏没有 pojun_locale cookie，永远按默认语言渲染。
+// 播种都对，但 /setup、/login 的首屏没有 ui_locale cookie，永远按默认语言渲染。
 // 文档响应由服务端补发该 cookie（pre-paint 生效）；已有 cookie（用户手动切换）
 // 永不覆盖；资产响应永不注入。
 func TestWebuiDocSetsLocaleCookie(t *testing.T) {
@@ -377,16 +382,25 @@ func TestWebuiDocSetsLocaleCookie(t *testing.T) {
 	h.localeFn = func() string { return "en" }
 
 	w := serveReq(h, http.MethodGet, "/login", nil)
-	if sc := w.Header().Get("Set-Cookie"); !strings.Contains(sc, "pojun_locale=en") {
-		t.Fatalf("login doc Set-Cookie = %q, want pojun_locale=en", sc)
+	if sc := w.Header().Get("Set-Cookie"); !strings.Contains(sc, "ui_locale=en") {
+		t.Fatalf("login doc Set-Cookie = %q, want ui_locale=en", sc)
 	}
 
 	r := httptest.NewRequest(http.MethodGet, "/login", nil)
-	r.AddCookie(&http.Cookie{Name: "pojun_locale", Value: "ja"})
+	r.AddCookie(&http.Cookie{Name: "ui_locale", Value: "ja"})
 	w2 := httptest.NewRecorder()
 	h.ServeHTTP(w2, r)
-	if sc := w2.Header().Get("Set-Cookie"); strings.Contains(sc, "pojun_locale") {
+	if sc := w2.Header().Get("Set-Cookie"); strings.Contains(sc, "ui_locale") {
 		t.Fatalf("existing cookie must not be overwritten, got %q", sc)
+	}
+
+	// 改名前写入的语言选择同样是用户的选择：原值迁到新名，不拿服务端默认覆盖。
+	r3 := httptest.NewRequest(http.MethodGet, "/login", nil)
+	r3.AddCookie(&http.Cookie{Name: "pojun_locale", Value: "ko"}) // rename-compat
+	w4 := httptest.NewRecorder()
+	h.ServeHTTP(w4, r3)
+	if sc := w4.Header().Get("Set-Cookie"); !strings.Contains(sc, "ui_locale=ko") {
+		t.Fatalf("legacy locale not carried over, Set-Cookie = %q", sc)
 	}
 
 	w3 := serveReq(h, http.MethodGet, "/_next/static/chunks/a.js", nil)

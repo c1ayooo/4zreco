@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/ghintel/quarantine"
+	"github.com/c1ayooo/4zreco/ghintel/quarantine"
 )
 
 // Level is the audit gate's only admission vocabulary.

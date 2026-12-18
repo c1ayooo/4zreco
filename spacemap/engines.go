@@ -75,7 +75,7 @@ type ErrNotConfigured struct{ Engine string }
 func (e *ErrNotConfigured) Error() string { return e.Engine + " 未配置密钥" }
 
 func getJSON(ctx context.Context, c *http.Client, req *http.Request, out any) error {
-	req.Header.Set("User-Agent", "pojun-spacemap")
+	req.Header.Set("User-Agent", "4zreco-spacemap")
 	resp, err := c.Do(req.WithContext(ctx))
 	if err != nil {
 		return err

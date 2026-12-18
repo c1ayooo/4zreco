@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	pgdb "github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/ghintel"
+	pgdb "github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/ghintel"
 )
 
 // compileGhPattern 编译校验规则正则（与 ghintel.Detect 同用一块编译缓存）。

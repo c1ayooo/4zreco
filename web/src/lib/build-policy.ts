@@ -5,7 +5,7 @@
  * `node --experimental-strip-types --test` 直接测；组件只负责把浏览器事件喂进来。
  */
 
-/** 服务端注入的 `<meta name="pojun-build">` 与 `/_pojun_build.txt` 都是这个形状。 */
+/** 服务端注入的 `<meta name="4zreco-build">` 与 `/_4zreco_build.txt` 都是这个形状。 */
 export const BUILD_ID_RE = /^[0-9a-f]{16}$/;
 /** 存活页面自检的间隔（仅在页面可见时计时）。 */
 export const BUILD_POLL_INTERVAL_MS = 60_000;
@@ -22,7 +22,7 @@ export function isValidBuildId(value: unknown): value is string {
 /**
  * 把服务端给的原始文本/属性收敛成合法身份。
  *
- * 必须严格校验：旧服务端会把任意缺失路径（包括 `/_pojun_build.txt`）回成 HTML，
+ * 必须严格校验：旧服务端会把任意缺失路径（包括 `/_4zreco_build.txt`）回成 HTML，
  * 如果只做 trim 就会被当成"新代次"，让每个标签页永久顶一条过期横幅。
  */
 export function normalizeBuildId(raw: string | null | undefined): string | null {
@@ -58,7 +58,7 @@ export function isChainPath(pathname: string | null | undefined): boolean {
  */
 export function readEmbeddedBuildId(): string | null {
   if (typeof document === "undefined") return null;
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="pojun-build"]');
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="4zreco-build"]');
   return normalizeBuildId(meta?.content);
 }
 

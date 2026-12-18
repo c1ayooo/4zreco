@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 	vulnSyncDisabled = true
 	// 测试进程不自动探测视觉能力：保存配置本该后台发真实图片请求，测试里既慢
 	// 又依赖外网。需要探测语义的用例直接调纯函数（visionProbeNeeded 等）。
-	_ = os.Setenv("POJUN_VISION_AUTOPROBE", "0")
+	_ = os.Setenv("ZRECO_VISION_AUTOPROBE", "0")
 	dsn, _, err := db.DSN()
 	if err != nil {
 		os.Exit(m.Run())

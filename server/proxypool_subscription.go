@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/traffic"
+	"github.com/c1ayooo/4zreco/traffic"
 	"gopkg.in/yaml.v3"
 )
 

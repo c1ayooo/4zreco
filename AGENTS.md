@@ -6,9 +6,10 @@
 
 ## 0. 项目一句话
 
-破军 Pojun = AI 自主渗透测试平台（Go 单体后端 + Next.js 静态导出前端 + PostgreSQL 唯一存储）。
+4zreco = AI 自主渗透测试平台（Go 单体后端 + Next.js 静态导出前端 + PostgreSQL 唯一存储）。
 planner/worker 双角色多 Agent 自主推进，双图架构（资产图×探索图），三层拦截规则，全程证据留痕。
-接手自已删除的原作者仓库（基线 v0.3.15），现为独立演进项目。**仅供授权测试**（README 免责条款）。
+接手自已删除的原作者仓库（基线 v0.3.15），现为独立演进项目，仓库 `c1ayooo/4zreco`。**仅供授权测试**（README 免责条款）。
+项目曾用名 破军 / Pojun（更早 ARTEX）：保留旧名的行一律带 `rename-compat` 标记，规则见 §4。
 
 ## 1. 常用命令
 
@@ -23,14 +24,14 @@ cd web && NEXT_EXPORT=1 npx next build
 
 # 全量测试：连真 PG（Docker），-p 1 不能去（跨包死锁），先给新鲜库（共享库跑多轮会撞
 # 固定名 fixture 的唯一键，产生假失败）
-docker run -d --name pojun-audit-pg -e POSTGRES_PASSWORD=pojuntest -e POSTGRES_USER=pojun \
-  -e POSTGRES_DB=pojun -p 15432:5432 postgres:16-alpine
-docker exec pojun-audit-pg psql -U pojun -d postgres -c "DROP DATABASE IF EXISTS pojun_ci; CREATE DATABASE pojun_ci OWNER pojun"
-POJUN_PG_DSN="postgres://pojun:pojuntest@127.0.0.1:15432/pojun_ci?sslmode=disable" go test -p 1 ./... -count=1
+docker run -d --name 4zreco-audit-pg -e POSTGRES_PASSWORD=zrecotest -e POSTGRES_USER=zreco \
+  -e POSTGRES_DB=zreco -p 15432:5432 postgres:16-alpine
+docker exec 4zreco-audit-pg psql -U zreco -d postgres -c "DROP DATABASE IF EXISTS zreco_ci; CREATE DATABASE zreco_ci OWNER zreco"
+ZRECO_PG_DSN="postgres://zreco:zrecotest@127.0.0.1:15432/zreco_ci?sslmode=disable" go test -p 1 ./... -count=1
 
 # 发版构建（本机交叉编译验证用；正式发版靠 CI）
-POJUN_SKIP_FRONTEND=1 POJUN_SKIP_NPM_CI=1 POJUN_COMPRESS=0 POJUN_PACKAGE=0 \
-  POJUN_OUTPUT=/abs/path/pojun ./build.sh --target linux/amd64
+ZRECO_SKIP_FRONTEND=1 ZRECO_SKIP_NPM_CI=1 ZRECO_COMPRESS=0 ZRECO_PACKAGE=0 \
+  ZRECO_OUTPUT=/abs/path/4zreco ./build.sh --target linux/amd64
 ```
 
 ## 2. 测试基线（判定 FAIL 是否与你有关）
@@ -52,13 +53,16 @@ POJUN_SKIP_FRONTEND=1 POJUN_SKIP_NPM_CI=1 POJUN_COMPRESS=0 POJUN_PACKAGE=0 \
 4. **提示词改动会随 `SeedPromptVersioned` 自动下发**已部署实例（用户手改过的不受影响）——改 worker/planner 默认模板不用写迁移。
 5. **拦截规则新增走 seed 批次**（v1…v5 先例）：除 `seedBuiltinInterceptRulesBatch` 外**必须**配按名补种 + enabled 工具集合并（v4/v5 有真实升级路径缺陷教训：flag 早退会吞掉新规则）。
 6. git push 对 github.com 常因本机代理抖动失败——`git -c http.proxy= -c https.proxy= push` 直连 + 重试循环（30-45s 间隔）+ `git ls-remote` 确认落地。
+7. **改名后的首个 Release 发出来之后**：核对 `.github/workflows/macos-install-smoke.yml` 的
+   `ZRECO_SMOKE_VERSION`（现钉 `v0.4.141`）就是它。在那之前该工作流会在下载发行包一步失败，
+   属于预期，不是回归。
 
 ## 4. 关键坑（真实踩过的）
 
-- **默认构建不含前端**：`go build ./cmd/pojun` 出的是 stub（页面报「前端未内嵌」）。内嵌必须
+- **默认构建不含前端**：`go build ./cmd/4zreco` 出的是 stub（页面报「前端未内嵌」）。内嵌必须
   `-tags embedui` 且先 `cp -r web/out server/webui/dist`。别把无 tags 的现场编译版当正式版部署。
 - **dev 版本号禁用一键更新**：`CompareVersions` 只认纯净三段式；`0.3.95-dev` 这类会被判不可比较。
-  本机交叉编译验证时传 `POJUN_BUILD_VERSION` 要注意。
+  本机交叉编译验证时传 `ZRECO_BUILD_VERSION` 要注意。
 - **next build 的 cwd 必须是 `web/`**——曾在 `web/src` 下误跑，产物 `.next` 被 `git add -A` 带进仓库。
 - **短 sleep 等定时器的测试不许写**：`1ms 超时 + sleep 2ms 断言` 在 CI 高负载翻车（本地必过）。
   用有界轮询。
@@ -70,6 +74,26 @@ POJUN_SKIP_FRONTEND=1 POJUN_SKIP_NPM_CI=1 POJUN_COMPRESS=0 POJUN_PACKAGE=0 \
   `router.replace`（v0.3.88 根路由修复先例）。
 - **纯读工具用 readTool/readExpTool**：writeTool 会丢 ReadOnly/Concurrent 标记，被调度串行化。
 - **不要在对话/报告里写**：FOFA key、LLM API key、任何密码明文——凭据只进运行时配置。
+- **命名规则（项目已改名 4zreco，曾用名见 §0）**：
+  - 品牌、二进制、路径、服务名用 `4zreco`；原文全大写的语境保持大写 `4ZRECO`
+    （登录用户名、JWT subject、mihomo 分组名、iptables 链）。
+  - **不能以数字开头的标识符用 `zreco`**：Go 标识符（`ZrecoXxx`）、环境变量前缀 `ZRECO_`、
+    Linux 用户与数据库角色。cookie/localStorage 键可以数字开头（`4zreco_token`）；
+    界面语言 cookie 刻意叫中性的 `ui_locale`——读它的 boot 脚本内联在未登录页的
+    HTML 里，「导出产物不含产品名」门禁不许那里出现新旧名。
+  - 旧名只许出现在**同一行带 `rename-compat` 标记**的地方（CI「Legacy name gate」），
+    且必须有存在理由：兼容层（`envcompat`、`web/src/lib/legacy-storage.ts`、install.sh
+    的旧布局迁移、旧 cookie/标记/链名回读）、不归本仓库管的上游地址（`chu0119/pojun-skill` 等，rename-compat）、
+    绑定既有数据的卷/网络/库名。CHANGELOG 已发布段落、`docs/改名影响面与执行计划.md`
+    与词表校验快照属于历史记录，豁免。
+  - **读环境变量一律走兼容层**：Go 用 `envcompat.Get("后缀")`——`ZRECO_X` 优先，没设时
+    回读旧前缀（`POJUN_X`，rename-compat）；shell 用 `zreco_env_fallback`。别新写裸
+    `os.Getenv("ZRECO_…")`，老部署的环境变量还是旧前缀。
+  - 这些是**持久化标识，改了就出事故**：vault AAD `pojun-vault-v1`（rename-compat，改了
+    密文解不开）、Docker 数据卷/网络名与既有部署的库名、路径前缀哨兵 `__PJ_BASE__`。
+  - install.sh 顶部 `LEGACY_HELPERS` 段是改名前布局（旧目录/服务名/`.env` 前缀）的迁移逻辑，
+    改它必须跑 `bash scripts/install_legacy_test.sh`。compose 服务名是 `4zreco`，
+    jq 里要写 `.services."4zreco"`。
 - **范围控制 S 系列（v0.4.134，内部版下放）的不变量**——改这些入口时必须成对维持，
   否则会把「智能体自授权」的口子重新撕开：
   - 两个硬谓词：**授权** = `state='approved' AND source<>'auto'`；**覆盖** =
@@ -104,13 +128,14 @@ POJUN_SKIP_FRONTEND=1 POJUN_SKIP_NPM_CI=1 POJUN_COMPRESS=0 POJUN_PACKAGE=0 \
 ## 5. 目录速览
 
 ```
-cmd/            入口（pojun / pojun-hostd 特权助手 / pojun-maint 维护工具）
+cmd/            入口（4zreco / 4zreco-hostd 特权助手 / 4zreco-maint 维护工具）
 agent/          多 Agent 层（planner/worker/mainagent 提示词与工具；三张工具清单在 tools.go/tools_insert.go）
 db/             PostgreSQL 唯一存储（schema.sql 幂等迁移；拦截规则 seed 批次 v1-v5）
 server/         HTTP 面与引擎调度（全部路由注册在 server.go:680-1000 一带）
 intercept/      三层拦截（规则+LLM judge+ask 审批；judge prompt 在 prompt.go）
 listener/       回连接收器；guard/        审批门（Attributions 已回流 planner 态势）
 traffic/ vulnintel/ llmpool/ selfupdate/ report/（手写 OOXML，勿引第三方文档库） skills/
+envcompat/     环境变量读取（ZRECO_ 前缀优先，没设时回读旧前缀；新代码别绕开它）
 web/            Next.js 前端（src/app 路由；lib/api.ts 单一 API 封装）
 docs/           设计文档 + 阶段报告（按日期命名的是阶段性快照，越新的越权威）
 ```

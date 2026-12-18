@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/chu0119/pojun/opsec"
+	"github.com/c1ayooo/4zreco/opsec"
 )
 
 // toolUserAgentMaxBytes 是可选的 user_agent 参数上限。

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/egress"
-	"github.com/chu0119/pojun/traffic"
-	"github.com/chu0119/pojun/vault"
+	"github.com/c1ayooo/4zreco/egress"
+	"github.com/c1ayooo/4zreco/traffic"
+	"github.com/c1ayooo/4zreco/vault"
 )
 
 const settingSSHProviders = "egress_ssh_providers"

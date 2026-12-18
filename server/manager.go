@@ -19,18 +19,19 @@ import (
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/config"
-	pgdb "github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/egress"
-	"github.com/chu0119/pojun/enrich"
-	"github.com/chu0119/pojun/guard"
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/mihomo"
-	"github.com/chu0119/pojun/port_oast"
-	"github.com/chu0119/pojun/resource"
-	"github.com/chu0119/pojun/traffic"
-	"github.com/chu0119/pojun/vulnintel"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/config"
+	pgdb "github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/egress"
+	"github.com/c1ayooo/4zreco/enrich"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/guard"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/mihomo"
+	"github.com/c1ayooo/4zreco/port_oast"
+	"github.com/c1ayooo/4zreco/resource"
+	"github.com/c1ayooo/4zreco/traffic"
+	"github.com/c1ayooo/4zreco/vulnintel"
 )
 
 // vulnSyncDisabled 由测试在 TestMain 中置位。测试进程不需要真实的情报同步与
@@ -1646,7 +1647,7 @@ func (m *Manager) maintenanceProxy() string {
 	}
 	// 环境变量兜底：Docker 形态没有 config.json，install.sh 只能通过 compose
 	// 传进来；这里让它与数据库 setting 同等生效（数据库优先，可被页面改写）。
-	if v := strings.TrimSpace(os.Getenv("POJUN_INSTALL_PROXY")); v != "" {
+	if v := strings.TrimSpace(envcompat.Get("INSTALL_PROXY")); v != "" {
 		return v
 	}
 	if p := m.GlobalProxy(); p != "" {

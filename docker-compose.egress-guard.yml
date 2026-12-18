@@ -6,7 +6,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.egress-guard.yml up -d --build
 #
 # 为什么是单独 override 而不是写进主文件：
-#   egress-guard 需要 host 网络模式 + NET_ADMIN 改宿主机防火墙，且会把 pojun/postgres
+#   egress-guard 需要 host 网络模式 + NET_ADMIN 改宿主机防火墙，且会把 4zreco/postgres
 #   挪到固定子网的专用网络（ARTEX_SUBNET/ARTEX_GATEWAY 必须预先可知）。这些都是
 #   Linux-only 的强约束：Windows/macOS 的 Docker Desktop（docker-compose.windows.yml /
 #   docker-compose.macos.yml）不支持 host 网络模式管理宿主机防火墙，叠加本文件会失败，
@@ -14,11 +14,11 @@
 #   详见 docs/egress-guard-部署与运维.md 与 egress-guard/README.md。
 #
 # 架构说明：
-#   - pojun / postgres 加入专用桥接网络 pojun-guard（固定子网 172.31.250.0/24，
-#     网关 172.31.250.1），pojun 的 DNS 指向该网关；
+#   - 4zreco / postgres 加入专用桥接网络 pojun-guard（固定子网 172.31.250.0/24，  # rename-compat
+#     网关 172.31.250.1），4zreco 的 DNS 指向该网关；
 #   - egress-guard 以 host 网络模式运行（不是该网络的成员），dnsmasq 监听网关地址，
-#     并在宿主机 DOCKER-USER 链上对 pojun-guard 子网的出站流量执行白名单过滤；
-#   - 子网内互访（pojun→postgres）不受影响（规则只针对离开子网的流量）。
+#     并在宿主机 DOCKER-USER 链上对 pojun-guard 子网的出站流量执行白名单过滤；  # rename-compat
+#   - 子网内互访（4zreco→postgres）不受影响（规则只针对离开子网的流量）。
 # 与出口代理的配合：egress-guard 管「能去哪」（目的地 IP 白名单），代理池/mihomo/SSH
 # 跳板管「从哪出」（出口身份）。代理在容器外时，guard 只能放行到代理 IP 的连接，
 # 代理自身的域名解析发生在其本地；代理在容器内时，其上游 IP 同样受本 guard 约束。
@@ -30,9 +30,9 @@ services:
     # 稳定后用 image: 固定版本并关闭 build。
     build:
       context: ./egress-guard
-    image: pojun-egress-guard:local
-    container_name: pojun-egress-guard
-    # host 网络模式：dnsmasq 监听 pojun-guard 网络网关 172.31.250.1，
+    image: 4zreco-egress-guard:local
+    container_name: 4zreco-egress-guard
+    # host 网络模式：dnsmasq 监听 pojun-guard 网络网关 172.31.250.1，  # rename-compat
     # iptables/ipset 直接管理宿主机防火墙（DOCKER-USER 链）。
     network_mode: host
     cap_add:
@@ -41,7 +41,7 @@ services:
     environment:
       # monitor（默认，只记日志不拦）→ 校准后用 enforce 打开拦截。
       EGRESS_MODE: ${EGRESS_MODE:-monitor}
-      # 受保护网络与网关：必须与下方 networks.pojun-guard 的 subnet/gateway 一致
+      # 受保护网络与网关：必须与下方 networks.pojun-guard 的 subnet/gateway 一致  # rename-compat
       #（变量名沿用上游 ARTEX_* 命名，含义=受保护的 docker 网段）。
       ARTEX_SUBNET: 172.31.250.0/24
       ARTEX_GATEWAY: 172.31.250.1
@@ -68,26 +68,26 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # pojun 主服务：加入受保护网络，DNS 指向 egress-guard 的 dnsmasq。
-  pojun:
+  # 4zreco 主服务：加入受保护网络，DNS 指向 egress-guard 的 dnsmasq。
+  4zreco:
     networks:
-      - pojun-guard
+      - pojun-guard  # rename-compat
     dns:
-      - 172.31.250.1   # = egress-guard dnsmasq 监听地址（pojun-guard 网关）
+      - 172.31.250.1   # = egress-guard dnsmasq 监听地址（pojun-guard 网关）  # rename-compat
     depends_on:
       postgres:
         condition: service_healthy
       egress-guard:
         condition: service_healthy
 
-  # postgres 与 pojun 同网段（子网内互访不受 guard 过滤影响；postgres 无需外网）。
+  # postgres 与 4zreco 同网段（子网内互访不受 guard 过滤影响；postgres 无需外网）。
   postgres:
     networks:
-      - pojun-guard
+      - pojun-guard  # rename-compat
 
 networks:
-  pojun-guard:
-    name: pojun-guard
+  pojun-guard:  # rename-compat
+    name: pojun-guard  # rename-compat
     driver: bridge
     ipam:
       config:

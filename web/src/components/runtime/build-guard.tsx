@@ -16,7 +16,7 @@ import { reloadNow, reloadOnce } from "@/lib/reload-guard";
  * 这里在 mount / bfcache 恢复 / 重新获得焦点 / 可见时每 60s 各比一次，把
  * "静默失效"变成"可见并可一键恢复"。
  *
- * 只在服务端确实暴露了合法代次时工作：老版本服务端没有 meta 与 /_pojun_build.txt，
+ * 只在服务端确实暴露了合法代次时工作：老版本服务端没有 meta 与 /_4zreco_build.txt，
  * 此时完全不动，避免误报。
  */
 export function BuildGuard() {
@@ -32,7 +32,7 @@ export function BuildGuard() {
     if (typeof navigator !== "undefined" && !navigator.onLine) return;
     inFlightRef.current = true;
     try {
-      const res = await fetch(withBase("/_pojun_build.txt"), { cache: "no-store" });
+      const res = await fetch(withBase("/_4zreco_build.txt"), { cache: "no-store" });
       if (!res.ok) return;
       const theirs = normalizeBuildId(await res.text());
       if (!theirs || theirs === mine) {

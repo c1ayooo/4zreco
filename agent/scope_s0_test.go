@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // S0：HTTP 请求在发送前判范围；越界主机直接拒绝（不再事后警告）。

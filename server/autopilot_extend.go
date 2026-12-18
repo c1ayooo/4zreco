@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // autopilot 目标续杯（v0.6.7）。

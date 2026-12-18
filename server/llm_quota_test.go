@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,15 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/vault"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/vault"
 )
 
 func quotaTestServer(t *testing.T) (*Server, *db.DB) {
 	t.Helper()
-	dsn := os.Getenv("POJUN_PG_DSN")
+	dsn := envcompat.Get("PG_DSN")
 	if dsn == "" {
-		t.Skip("POJUN_PG_DSN 未设置")
+		t.Skip("ZRECO_PG_DSN 未设置")
 	}
 	pg, err := db.Open(dsn)
 	if err != nil {

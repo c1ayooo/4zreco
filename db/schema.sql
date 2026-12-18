@@ -1,4 +1,4 @@
--- POJUN PostgreSQL schema (单一数据源)
+-- 4ZRECO PostgreSQL schema (单一数据源)
 -- 幂等：可重复执行（IF NOT EXISTS / OR REPLACE / DROP TRIGGER IF EXISTS）。
 
 -- =====================================================================

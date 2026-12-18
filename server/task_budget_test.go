@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 func TestSettleTerminalStatusBudget(t *testing.T) {
@@ -29,7 +29,7 @@ func TestTaskBudgetConfigEnabled(t *testing.T) {
 func TestTaskBudgetFromPGSettings(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {
-		t.Skip("requires POJUN_PG_DSN")
+		t.Skip("requires ZRECO_PG_DSN")
 	}
 	d, err := db.Open(dsn)
 	if err != nil {

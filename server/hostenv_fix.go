@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/hosttools"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/hosttools"
 )
 
 // AI 环境修复（issue #104 第二条）：宿主环境页「AI 诊断修复」一键触发 hostfix

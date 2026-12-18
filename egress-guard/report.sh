@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Calibration report for egress-guard（Pojun 移植版）。
+# Calibration report for egress-guard（4zreco 移植版）。
 #   1) 防火墙标记过（将要/已经拦截）的目的地，反查 DNS 名字
-#   2) POJUN 容器解析过、但不在白名单内的域名
+#   2) 4ZRECO 容器解析过、但不在白名单内的域名
 # 用法: egress-guard/report.sh [since]   （默认 since: "24 hours ago"；journalctl 语法）
 # 读取内核日志需要 adm/systemd-journal 组或 sudo。
 # 说明：容器内 dnsmasq 日志落在宿主机 egress-guard/logs/dnsmasq.log（compose 挂载），

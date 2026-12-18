@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/spacemap"
+	"github.com/c1ayooo/4zreco/spacemap"
 )
 
 // 空间测绘（spacemap）的设置键与 HTTP 面。

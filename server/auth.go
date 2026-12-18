@@ -31,7 +31,16 @@ const (
 	// ErrPasswordTooLong，提前挡掉好过让用户收到一句含义不明的「密码加密失败」。
 	minPasswordRunes = 8
 	maxPasswordBytes = 72
+
+	authCookieName = "4zreco_token"
+	// legacyAuthCookieName 是改名前的 Cookie 名：改名前签发的 Cookie 在令牌到期前
+	// 继续认，否则升级当天所有浏览器被登出（rename-compat）。
+	legacyAuthCookieName = "pojun_token" // rename-compat
 )
+
+// loginUsers 是可登录的用户名：当前名 4ZRECO，外加两轮改名前的用户名。老用户的
+// 手输习惯、旧文档与脚本里的写法继续有效（v0.4.19 改名时兼容 ARTEX 的先例）。
+var loginUsers = map[string]bool{"4ZRECO": true, "POJUN": true, "ARTEX": true} // rename-compat
 
 // errDataSourceUnavailable 是密码相关读操作失败时统一的回复。这些 handler 绝不能
 // 把"读不到"当成"没有设置"：authInit 曾因此在数据库报错时放行，让未认证请求覆盖
@@ -263,7 +272,7 @@ func loginGuard(w http.ResponseWriter, r *http.Request, action string) bool {
 	return true
 }
 
-// signJWT issues a 7-day HS256 token for user POJUN. jti（审计 B1）是会话标识：
+// signJWT issues a 7-day HS256 token for user 4ZRECO. jti（审计 B1）是会话标识：
 // 「吊销当前会话」按它精确失效，不牵连其他设备的登录。
 func signJWT(key []byte) (string, error) {
 	buf := make([]byte, 16)
@@ -271,7 +280,7 @@ func signJWT(key []byte) (string, error) {
 		return "", fmt.Errorf("generate jti: %w", err)
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   "POJUN",
+		Subject:   "4ZRECO",
 		ID:        hex.EncodeToString(buf),
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -318,14 +327,17 @@ func queryTokenAllowed(r *http.Request) bool {
 }
 
 // extractToken reads the JWT from Authorization: Bearer header, or the
-// pojun_token cookie. ?token= query is only honored on the SSE stream endpoints
+// 4zreco_token cookie. ?token= query is only honored on the SSE stream endpoints
 // (queryTokenAllowed) — elsewhere the token would leak into access logs and
 // Referer headers without giving up anything the cookie doesn't already do.
 func extractToken(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimPrefix(h, "Bearer ")
 	}
-	if c, err := r.Cookie("pojun_token"); err == nil && c.Value != "" {
+	if c, err := r.Cookie(authCookieName); err == nil && c.Value != "" {
+		return c.Value
+	}
+	if c, err := r.Cookie(legacyAuthCookieName); err == nil && c.Value != "" {
 		return c.Value
 	}
 	if queryTokenAllowed(r) {
@@ -558,7 +570,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "请求格式错误")
 		return
 	}
-	if req.Username != "POJUN" && req.Username != "ARTEX" { // v0.4.19 改名：兼容旧用户名
+	if !loginUsers[req.Username] {
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
@@ -585,7 +597,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 第二因子：密码正确不等于登录成功。TOTP 开启时不签发 JWT、不清登录
-	// 失败计数，只发一张 5 分钟的不透明挑战票据（pojun_mfa Cookie）。
+	// 失败计数，只发一张 5 分钟的不透明挑战票据（4zreco_mfa Cookie）。
 	ip := clientIP(r)
 	state, stateErr := s.totp.snapshot()
 	if stateErr != nil {

@@ -39,7 +39,7 @@ export function ConsoleRail() {
 
   return (
     <aside className="c-rail" aria-label={tf("shell.railDomain", "作战域")}>
-      <Link prefetch={false} href="/dashboard" className="c-brand" aria-label="Pojun">
+      <Link prefetch={false} href="/dashboard" className="c-brand" aria-label="4zreco">
         {/* 品牌字标：CSS mask + --primary 着色，随主题/系列走；资产模块导入防枚举 */}
         <Brand width={44} />
       </Link>

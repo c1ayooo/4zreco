@@ -1,6 +1,6 @@
 // 宿主环境 API:体检 + 一键安装。
 //
-// 「一键安装」的实现在特权助手 pojun-hostd 里(见 hostd 包)——主服务受
+// 「一键安装」的实现在特权助手 4zreco-hostd 里(见 hostd 包)——主服务受
 // NoNewPrivileges + ProtectSystem=strict 限制无法提权,只能经 Unix socket 把
 // 请求转过去。本文件是这层转发 + 前端契约。
 package server
@@ -17,20 +17,34 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/hostd"
-	"github.com/chu0119/pojun/hosttools"
-	"github.com/chu0119/pojun/proxyprobe"
-	"github.com/chu0119/pojun/selfupdate"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/hostd"
+	"github.com/c1ayooo/4zreco/hosttools"
+	"github.com/c1ayooo/4zreco/proxyprobe"
+	"github.com/c1ayooo/4zreco/selfupdate"
 )
 
 // 默认 socket 路径,与 hostd 单元里的 -socket 一致;可用环境变量覆盖。
-const defaultHostdSocket = "/run/pojun/hostd.sock"
+const (
+	defaultHostdSocket = "/run/4zreco/hostd.sock"
+	legacyHostdSocket  = "/run/pojun/hostd.sock" // rename-compat
+)
 
 func hostdSocket() string {
-	if p := strings.TrimSpace(os.Getenv("POJUN_HOSTD_SOCKET")); p != "" {
+	if p := strings.TrimSpace(envcompat.Get("HOSTD_SOCKET")); p != "" {
 		return p
 	}
+	// 改名前装的实例,hostd 单元还监听旧路径:新路径不在而旧路径在,就沿用旧路径
+	// （rename-compat）。
+	if !fileExists(defaultHostdSocket) && fileExists(legacyHostdSocket) {
+		return legacyHostdSocket
+	}
 	return defaultHostdSocket
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // hostdClient 只经 Unix socket 访问助手:没有任何 TCP 面。
@@ -57,7 +71,7 @@ func (s *Server) hostdProbe(ctx context.Context) (bool, string) {
 	}
 	resp, err := hostdClient().Do(req)
 	if err != nil {
-		return false, "宿主助手未运行（未安装 pojun-hostd，或当前是 Docker 部署）"
+		return false, "宿主助手未运行（未安装 4zreco-hostd，或当前是 Docker 部署）"
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -68,7 +82,7 @@ func (s *Server) hostdProbe(ctx context.Context) (bool, string) {
 
 // installProxy 读取「装机代理」设置，供宿主工具安装和程序更新等维护请求使用。
 //
-// 环境变量 POJUN_INSTALL_PROXY 是兜底：Docker 形态没有 config.json，
+// 环境变量 ZRECO_INSTALL_PROXY 是兜底：Docker 形态没有 config.json，
 // install.sh 只能通过 compose 传进来。数据库 setting 优先（可被页面改写），
 // 环境变量只在没配 setting 时生效。
 func (s *Server) installProxy() string {
@@ -78,7 +92,7 @@ func (s *Server) installProxy() string {
 			return t
 		}
 	}
-	return strings.TrimSpace(os.Getenv("POJUN_INSTALL_PROXY"))
+	return strings.TrimSpace(envcompat.Get("INSTALL_PROXY"))
 }
 
 // maintenanceProxy 维护类出网（检查/下载更新、宿主助手升级）走哪个代理。
@@ -125,7 +139,7 @@ func (s *Server) updateProxyInfo() (saved, effective, source string) {
 			saved = strings.TrimSpace(v)
 		}
 	}
-	env := strings.TrimSpace(os.Getenv("POJUN_UPDATE_PROXY"))
+	env := strings.TrimSpace(envcompat.Get("UPDATE_PROXY"))
 	install := s.installProxy()
 	global := ""
 	if s != nil && s.m != nil {
@@ -191,7 +205,7 @@ func (s *Server) hostenvStatus(w http.ResponseWriter, r *http.Request) {
 	ver := info.Version
 	reason := ""
 	if !present {
-		reason = "宿主助手未运行（未安装 pojun-hostd，或当前是 Docker 部署）"
+		reason = "宿主助手未运行（未安装 4zreco-hostd，或当前是 Docker 部署）"
 	}
 	writeJSON(w, 200, map[string]any{
 		"tools":       hosttools.Inventory(),
@@ -442,7 +456,7 @@ type hostdUnavailable struct{ msg string }
 func (e hostdUnavailable) Error() string { return e.msg }
 
 func errConnectHostd(err error) error {
-	return hostdUnavailable{"宿主助手不可用（未安装 pojun-hostd，或当前是 Docker 部署）: " + err.Error()}
+	return hostdUnavailable{"宿主助手不可用（未安装 4zreco-hostd，或当前是 Docker 部署）: " + err.Error()}
 }
 
 // hostdVersion 查询助手版本。
@@ -478,7 +492,7 @@ func (s *Server) hostdInfo(ctx context.Context) (hostdInfo, bool) {
 
 // StartHostdReconcile 在后台把助手版本对齐到主程序版本。
 //
-// 为什么需要它：助手 pojun-hostd 装在 root 拥有的 /usr/local/bin，主服务受
+// 为什么需要它：助手 4zreco-hostd 装在 root 拥有的 /usr/local/bin，主服务受
 // ProtectSystem=strict 限制写不进去，所以**助手的升级只能由助手自己完成**。
 // 主程序每次自我升级后重启，这里发现版本落后就通知助手自我换装；助手会自己从
 // 官方 Release 下载并按 SHA256SUMS 校验，主程序能影响的只有"装哪个已发布版本"。
@@ -540,7 +554,7 @@ func (s *Server) reconcileHostdOnce() bool {
 	payload, _ := json.Marshal(map[string]any{
 		"tag": want,
 		// hostd 跟随升级下载的是同一个 GitHub Release：与主程序更新共用更新
-		// 链路代理（含 update_proxy/POJUN_UPDATE_PROXY），而不是装机代理。
+		// 链路代理（含 update_proxy/ZRECO_UPDATE_PROXY），而不是装机代理。
 		"proxy": s.updateProxy(),
 		// 镜像前缀与主程序更新共用一份清单（hostd 侧只按 https 形态收口，
 		// 内容仍由官方 SHA256SUMS 兜底）。

@@ -84,7 +84,7 @@ func TestNormalizeIdentityAppliesGuard(t *testing.T) {
 
 // TestIdentityInjectOff：环境开关恢复命令原文。
 func TestIdentityInjectOff(t *testing.T) {
-	t.Setenv("POJUN_IDENTITY_INJECT", "off")
+	t.Setenv("ZRECO_IDENTITY_INJECT", "off")
 	in := "nuclei -u http://x"
 	if got, _ := NormalizeIdentity(in); got != in {
 		t.Fatalf("off 模式不应改写: %s", got)
@@ -123,7 +123,9 @@ func TestEnsureIdentityHomeAndChildEnv(t *testing.T) {
 func TestScrubEnv(t *testing.T) {
 	env := []string{
 		"PATH=/usr/bin",
-		"POJUN_PG_DSN=postgres://secret",
+		"ZRECO_PG_DSN=postgres://secret",
+		"POJUN_VAULT_KEY=legacy-vault-secret", // rename-compat: 改名前的变量同样要剥离
+		"POJUN_JWT_KEY=legacy-jwt-secret",     // rename-compat
 		"FOFA_KEY=abc",
 		"MY_TOOL_API_KEY=xyz",
 		"DB_PASSWORD=hunter2",
@@ -135,7 +137,7 @@ func TestScrubEnv(t *testing.T) {
 	if strings.Contains(joined, "secret") || strings.Contains(joined, "hunter2") || strings.Contains(joined, "abc") {
 		t.Fatalf("遮蔽条目不得携带值: %s", joined)
 	}
-	for _, want := range []string{"POJUN_PG_DSN=", "FOFA_KEY=", "MY_TOOL_API_KEY=", "DB_PASSWORD="} {
+	for _, want := range []string{"ZRECO_PG_DSN=", "POJUN_VAULT_KEY=", "POJUN_JWT_KEY=", "FOFA_KEY=", "MY_TOOL_API_KEY=", "DB_PASSWORD="} { // rename-compat
 		if !strings.Contains(joined, want) {
 			t.Fatalf("缺遮蔽条目 %q: %s", want, joined)
 		}
@@ -149,7 +151,8 @@ func TestScrubEnv(t *testing.T) {
 	// ScrubCredentials 整键移除。
 	full := ScrubCredentials(env)
 	for _, kv := range full {
-		if strings.HasPrefix(kv, "POJUN_PG_DSN=") || strings.HasPrefix(kv, "MY_TOOL_API_KEY=") {
+		if strings.HasPrefix(kv, "ZRECO_PG_DSN=") || strings.HasPrefix(kv, "MY_TOOL_API_KEY=") ||
+			strings.HasPrefix(kv, "POJUN_VAULT_KEY=") || strings.HasPrefix(kv, "POJUN_JWT_KEY=") { // rename-compat
 			t.Fatalf("ScrubCredentials 应整键移除: %s", kv)
 		}
 	}

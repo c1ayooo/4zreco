@@ -9,7 +9,7 @@ import (
 
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // maxToolBody 是 oast_poll 结果里单个回调正文的预览上限（8KiB）。

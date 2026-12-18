@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/chu0119/pojun/i18n"
+	"github.com/c1ayooo/4zreco/i18n"
 )
 
 var uiLocaleLoc atomic.Value // string

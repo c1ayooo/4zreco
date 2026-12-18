@@ -36,7 +36,7 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 		t.Fatal("内嵌产物里没有 _next/static/*.js，dist 可能没拷进去")
 	}
 
-	buildRe := regexp.MustCompile(`<meta name="pojun-build" content="([0-9a-f]{16})">`)
+	buildRe := regexp.MustCompile(`<meta name="4zreco-build" content="([0-9a-f]{16})">`)
 
 	for _, target := range []string{"/", "/login/", "/system/agents/chain/"} {
 		w := serveReq(h, http.MethodGet, target, nil)
@@ -45,7 +45,7 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 		}
 		m := buildRe.FindStringSubmatch(w.Body.String())
 		if m == nil {
-			t.Fatalf("GET %s 缺少 pojun-build meta", target)
+			t.Fatalf("GET %s 缺少 4zreco-build meta", target)
 		}
 		if m[1] != h.build || BuildWeb != h.build {
 			t.Fatalf("GET %s 身份不一致：meta=%s handler=%s BuildWeb=%s", target, m[1], h.build, BuildWeb)
@@ -86,12 +86,12 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Errorf("未知文档 = %d, 应为 404", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), `name="pojun-build"`) {
-		t.Error("404 页缺少 pojun-build meta")
+	if !strings.Contains(w.Body.String(), `name="4zreco-build"`) {
+		t.Error("404 页缺少 4zreco-build meta")
 	}
 
-	w = serveReq(h, http.MethodGet, "/_pojun_build.txt", nil)
+	w = serveReq(h, http.MethodGet, "/_4zreco_build.txt", nil)
 	if got := strings.TrimSpace(w.Body.String()); got != h.build {
-		t.Errorf("_pojun_build.txt = %q, want %q", got, h.build)
+		t.Errorf("_4zreco_build.txt = %q, want %q", got, h.build)
 	}
 }

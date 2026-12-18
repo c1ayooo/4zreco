@@ -102,7 +102,7 @@ export default function LoginPage() {
       setLoading(true);
       setError("");
       try {
-        const r = await api.login("POJUN", password);
+        const r = await api.login("4ZRECO", password);
         if (r.mfa_required) {
           setPassword("");
           setStage("totp");
@@ -222,7 +222,7 @@ export default function LoginPage() {
                   <Label htmlFor="username" className="text-muted-foreground text-xs">{t("auth.login.username")}</Label>
                   <Input
                     id="username"
-                    value="POJUN"
+                    value="4ZRECO"
                     readOnly
                     className="border-border/60 bg-muted/50 font-mono text-muted-foreground"
                   />

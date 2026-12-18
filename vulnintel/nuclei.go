@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/honeyguard"
+	"github.com/c1ayooo/4zreco/honeyguard"
 )
 
 // TemplatesDir 是模板树位置(默认可执行文件旁 nuclei-templates/)。

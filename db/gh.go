@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/ghintel"
+	"github.com/c1ayooo/4zreco/ghintel"
 )
 
 // GhQuery 是一条保存的 GitHub 检索。

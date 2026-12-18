@@ -9,7 +9,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/chu0119/pojun/egress"
+	"github.com/c1ayooo/4zreco/egress"
 )
 
 // startFakeSocks5Upstream 起一个最小假上游：完成 greeting/no-auth + CONNECT

@@ -1,4 +1,4 @@
-// Package telemetry is the smallest useful OpenTelemetry wiring for Pojun.
+// Package telemetry is the smallest useful OpenTelemetry wiring for 4zreco.
 //
 // Default is a pure no-op: without OTEL_TRACES_EXPORTER=otlp (and an endpoint)
 // the global tracer provider stays the OTel no-op provider, so existing
@@ -19,9 +19,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
-const tracerName = "github.com/chu0119/pojun"
+const tracerName = "github.com/c1ayooo/4zreco"
 
 var (
 	initOnce sync.Once
@@ -48,8 +50,8 @@ func Init(ctx context.Context) {
 			return
 		}
 		res, _ := resource.New(ctx, resource.WithAttributes(
-			attribute.String("service.name", "pojun"),
-			attribute.String("service.version", os.Getenv("POJUN_VERSION")),
+			attribute.String("service.name", "4zreco"),
+			attribute.String("service.version", envcompat.Get("VERSION")),
 		))
 		tp := sdktrace.NewTracerProvider(
 			sdktrace.WithBatcher(exp),

@@ -222,7 +222,7 @@ var scanRules = []struct {
 	re    *regexp.Regexp
 	msg   string
 }{
-	{"high", "platform-marker", regexp.MustCompile(`(?i)pojun|破军|spa-api-recon`), "包含平台标识（目标侧去标识回归项）"},
+	{"high", "platform-marker", regexp.MustCompile(`(?i)zreco|pojun|破军|spa-api-recon`), "包含平台标识（目标侧去标识回归项；含改名前的名字，rename-compat）"},
 	{"high", "private-key", regexp.MustCompile(`-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----`), "包含私钥"},
 	{"warn", "hardcoded-secret", regexp.MustCompile(`(?i)(api[_-]?key|secret|password)\s*[:=]\s*['"][^'"]{6,}`), "包含疑似硬编码凭据"},
 	{"info", "exec-surface", regexp.MustCompile(`(?i)\b(eval|exec|assert|Runtime\.getRuntime|Process\.Start|IEX)\b`), "包含命令/代码执行面（预期用于授权测试）"},
@@ -252,7 +252,7 @@ func mergeScan(parts ...ScanResult) ScanResult {
 
 func Scan(source string) ScanResult {
 	// 扫描接口收到的是「最终文本」，可能已经被调用方 base64/hex 过一层；
-	// 只扫明文会让编码后的平台标识/私钥漏过（A6 实测 base64("pojun") 判 clean）。
+	// 只扫明文会让编码后的平台标识/私钥漏过（A6 实测 base64("4zreco") 判 clean）。
 	parts := []ScanResult{scanText(source)}
 	for _, decoded := range decodeCandidates(source) {
 		parts = append(parts, scanText(decoded))

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/vulnintel"
+	"github.com/c1ayooo/4zreco/vulnintel"
 )
 
 // CWE→方法论 skill 联动（M1 闭环）：relatedSkillsFor 按命中 CWE 去重返回

@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 func writeCodeFixture(t *testing.T, root string, files map[string]string) {
@@ -119,13 +121,13 @@ func TestRepoMapRejectsPathEscape(t *testing.T) {
 }
 
 func TestRenderTaintRule(t *testing.T) {
-	yaml, err := renderTaintRule("pojun-test", "java", `含 "引号" 的说明`, "ERROR",
+	yaml, err := renderTaintRule("4zreco-test", "java", `含 "引号" 的说明`, "ERROR",
 		[]string{`(HttpServletRequest $R).getParameter(...)`},
 		[]string{`(Runtime $R).exec(...)`, `it's-a-pattern`}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"id: pojun-test", "mode: taint", "languages: [java]", "severity: ERROR", "pattern-sinks:", "it''s-a-pattern", `\"引号\"`} {
+	for _, want := range []string{"id: 4zreco-test", "mode: taint", "languages: [java]", "severity: ERROR", "pattern-sinks:", "it''s-a-pattern", `\"引号\"`} {
 		if !strings.Contains(yaml, want) {
 			t.Fatalf("yaml missing %q:\n%s", want, yaml)
 		}
@@ -292,11 +294,11 @@ func TestCodeAuditToolsRegistered(t *testing.T) {
 }
 
 // TestSastScanEndToEnd 真跑 semgrep（需要本机安装）。默认跳过，避免 CI 依赖
-// 外部二进制；本地/发布前用 POJUN_SEMGREP_E2E=1 跑一次，验证 taint_spec 产出的
+// 外部二进制；本地/发布前用 ZRECO_SEMGREP_E2E=1 跑一次，验证 taint_spec 产出的
 // 规则能被 sast_scan 命中（规则语法错会在这里暴露）。
 func TestSastScanEndToEnd(t *testing.T) {
-	if os.Getenv("POJUN_SEMGREP_E2E") != "1" {
-		t.Skip("set POJUN_SEMGREP_E2E=1 to run semgrep end-to-end")
+	if envcompat.Get("SEMGREP_E2E") != "1" {
+		t.Skip("set ZRECO_SEMGREP_E2E=1 to run semgrep end-to-end")
 	}
 	if _, err := findSemgrep(); err != nil {
 		t.Skip(err)

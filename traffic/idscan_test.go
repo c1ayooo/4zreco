@@ -13,6 +13,9 @@ import (
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
 )
 
+// brandToken 是当前产品名。通用用例拿它当 A 表触发词；改名前的名字另有专门用例。
+const brandToken = "4zreco"
+
 func withStatus(code int) flowOpt {
 	return func(f *mproxy.Flow) { f.Response.StatusCode = code }
 }
@@ -86,7 +89,7 @@ func TestIdentityOpenReadOnlyRejectsWrites(t *testing.T) {
 
 func TestIdentityScanLeavesIndexUntouched(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("a.example.com", "GET", "/x", nil, []byte("pojun")))
+	tr.record(newFlow("a.example.com", "GET", "/x", nil, []byte(brandToken)))
 	if _, err := tr.DB().Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		t.Fatalf("checkpoint: %v", err)
 	}
@@ -159,7 +162,7 @@ func identityDataVersion(t *testing.T, path string) int64 {
 
 func TestIdentityCanaryHits(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("a.example.com", "GET", "/a", nil, []byte(`{"note":"pojun"}`)))
+	tr.record(newFlow("a.example.com", "GET", "/a", nil, []byte(`{"note":"4zreco"}`)))
 	tr.record(newFlow("b.example.com", "GET", "/b", nil, []byte(`traffic_search bind_finding_traffic`)))
 	tr.record(newFlow("c.example.com", "GET", "/c", nil, []byte(`sqlmap/1.8`)))
 	tr.Close()
@@ -186,7 +189,7 @@ func TestIdentityCanaryHits(t *testing.T) {
 
 func TestIdentityCleanTrafficZeroFindings(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("clean.example.com", "GET", "/1", nil, []byte("pojunk Pojunior")))
+	tr.record(newFlow("clean.example.com", "GET", "/1", nil, []byte("pojunk Pojunior 4zrecok 4zrecoior"))) // rename-compat: 改名前的相似串同样不能误命中
 	tr.record(newFlow("clean.example.com", "GET", "/2", nil, []byte(`{"ua":"Mozilla/5.0 Chrome/131.0.0.0"}`)))
 	tr.record(newFlow("clean.example.com", "GET", "/3", nil, []byte(`single traffic_search mention`)))
 	tr.Close()
@@ -196,10 +199,25 @@ func TestIdentityCleanTrafficZeroFindings(t *testing.T) {
 		t.Fatalf("正常流量产生 %d 个 finding：%+v", rep.FindingsTotal, rep.Findings)
 	}
 	if rep.Lists["A"].Hits != 0 {
-		t.Fatalf("pojunk/Pojunior 误命中 A：%d", rep.Lists["A"].Hits)
+		t.Fatalf("词边界外的相似串误命中 A：%d", rep.Lists["A"].Hits)
 	}
 	if rep.Lists["B"].Hits != 1 {
 		t.Fatalf("单个 B 应只记 1 次命中，实际 %d", rep.Lists["B"].Hits)
+	}
+}
+
+// 改名前的中英文名和去掉数字头的词干仍在 A 表：升级上来的实例，旧路径、旧环境
+// 变量、旧库角色漏到目标侧，同样是平台身份（rename-compat）。
+func TestIdentityFormerNamesAndStemStillFlagged(t *testing.T) {
+	tr, dir := openTraffic(t)
+	tr.record(newFlow("old.example.com", "GET", "/1", nil, []byte("/opt/pojun/data pojun-hostd"))) // rename-compat
+	tr.record(newFlow("old.example.com", "GET", "/2", nil, []byte("破军")))                          // rename-compat
+	tr.record(newFlow("stem.example.com", "GET", "/3", nil, []byte("postgres://zreco:pw@db/zreco ZRECO_PG_DSN")))
+	tr.Close()
+
+	rep := idscanRun(t, dir, IdentityScanOptions{Tiers: []string{"A"}})
+	if rep.Lists["A"].Hits != 3 {
+		t.Fatalf("A 命中 %d，期望 3（旧英文名、旧中文名、词干各一条）", rep.Lists["A"].Hits)
 	}
 }
 
@@ -220,7 +238,7 @@ func TestIdentityBCooccurrencePromotes(t *testing.T) {
 
 func TestIdentityCoverageClosure(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("cov.example.com", "GET", "/body", nil, []byte("pojun")))
+	tr.record(newFlow("cov.example.com", "GET", "/body", nil, []byte(brandToken)))
 	tr.record(newFlow("cov.example.com", "GET", "/empty", nil, nil))
 	tr.record(newFlow("cov.example.com", "GET", "/204", nil, nil, withStatus(204)))
 	tr.record(newFlow("cov.example.com", "GET", "/304", nil, nil, withStatus(304)))
@@ -261,7 +279,7 @@ func TestIdentityCoverageClosure(t *testing.T) {
 
 func TestIdentityBlobPrecedenceAndDeepMarker(t *testing.T) {
 	tr, dir := openTraffic(t)
-	big := append([]byte(strings.Repeat("x", 100*1024)), []byte(" pojun ")...)
+	big := append([]byte(strings.Repeat("x", 100*1024)), []byte(" 4zreco ")...)
 	big = append(big, []byte(strings.Repeat("y", 200*1024))...)
 	tr.record(newFlow("blob.example.com", "GET", "/big", nil, big))
 	id := onlyExchangeID(t, tr)
@@ -273,7 +291,7 @@ func TestIdentityBlobPrecedenceAndDeepMarker(t *testing.T) {
 	if blob == "" {
 		t.Fatal("大正文应 spill 到 blob")
 	}
-	if strings.Contains(string(inline), "pojun") {
+	if strings.Contains(string(inline), brandToken) {
 		t.Fatal("inline 预览不应包含 100KiB 处的 marker")
 	}
 	tr.Close()
@@ -292,7 +310,7 @@ func TestIdentityBlobPrecedenceAndDeepMarker(t *testing.T) {
 
 func TestIdentityMaxBodyBytesTruncation(t *testing.T) {
 	tr, dir := openTraffic(t)
-	big := append([]byte(strings.Repeat("x", 100*1024)), []byte(" pojun ")...)
+	big := append([]byte(strings.Repeat("x", 100*1024)), []byte(" 4zreco ")...)
 	big = append(big, []byte(strings.Repeat("y", 200*1024))...)
 	tr.record(newFlow("trunc.example.com", "GET", "/big", nil, big))
 	tr.Close()
@@ -311,7 +329,7 @@ func TestIdentityMaxBodyBytesTruncation(t *testing.T) {
 
 func TestIdentityBinaryBodySkipped(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("bin.example.com", "GET", "/b", nil, []byte("pojun\x00traffic_search"), withRespType("application/octet-stream")))
+	tr.record(newFlow("bin.example.com", "GET", "/b", nil, []byte("4zreco\x00traffic_search"), withRespType("application/octet-stream")))
 	tr.Close()
 
 	rep := idscanRun(t, dir, IdentityScanOptions{Tiers: []string{"A", "B", "C"}})
@@ -325,26 +343,26 @@ func TestIdentityBinaryBodySkipped(t *testing.T) {
 
 func TestIdentityCaseFoldAndDuplicateTerms(t *testing.T) {
 	dup := []byte(`{"version":"t","mode":"replace","terms":[
-		{"id":"a","list":"A","pattern":"pojun","boundary":true},
-		{"id":"b","list":"A","pattern":"POJUN"}]}`)
+		{"id":"a","list":"A","pattern":"4zreco","boundary":true},
+		{"id":"b","list":"A","pattern":"4ZRECO"}]}`)
 	if _, err := parseLexicon(dup); err == nil {
 		t.Fatal("大小写折叠后的重复 pattern 应被拒绝")
 	}
 
 	lex, err := parseLexicon([]byte(`{"version":"t","mode":"replace","terms":[
-		{"id":"A-test","list":"A","pattern":"pojun","boundary":true}]}`))
+		{"id":"A-test","list":"A","pattern":"4zreco","boundary":true}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("case.example.com", "GET", "/1", nil, []byte("POJUN_WORKER_CHAT")))
-	tr.record(newFlow("case.example.com", "GET", "/2", nil, []byte("pojunk")))
-	tr.record(newFlow("case.example.com", "GET", "/3", nil, []byte("Pojunior")))
+	tr.record(newFlow("case.example.com", "GET", "/1", nil, []byte("4ZRECO_WORKER_CHAT")))
+	tr.record(newFlow("case.example.com", "GET", "/2", nil, []byte("4zrecok")))
+	tr.record(newFlow("case.example.com", "GET", "/3", nil, []byte("4zrecoior")))
 	tr.Close()
 
 	rep := idscanRun(t, dir, IdentityScanOptions{Lexicon: lex})
 	if rep.Lists["A"].Hits != 1 {
-		t.Fatalf("A 命中 %d，期望仅 POJUN_WORKER_CHAT 1 次", rep.Lists["A"].Hits)
+		t.Fatalf("A 命中 %d，期望仅 4ZRECO_WORKER_CHAT 1 次", rep.Lists["A"].Hits)
 	}
 }
 
@@ -403,9 +421,9 @@ func TestIdentityRenderSampleMasksSecrets(t *testing.T) {
 
 func TestIdentityTaskMapAggregation(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("a.example.com", "GET", "/a", nil, []byte("pojun")))
-	tr.record(newFlow("b.example.com", "GET", "/b", nil, []byte("pojun")))
-	tr.record(newFlow("c.example.com", "GET", "/c", nil, []byte("pojun")))
+	tr.record(newFlow("a.example.com", "GET", "/a", nil, []byte(brandToken)))
+	tr.record(newFlow("b.example.com", "GET", "/b", nil, []byte(brandToken)))
+	tr.record(newFlow("c.example.com", "GET", "/c", nil, []byte(brandToken)))
 	tr.Close()
 
 	rep := idscanRun(t, dir, IdentityScanOptions{
@@ -432,7 +450,7 @@ func TestIdentityTaskMapAggregation(t *testing.T) {
 func TestIdentityKeysetPaginationAndLimit(t *testing.T) {
 	tr, dir := openTraffic(t)
 	for i := 0; i < 25; i++ {
-		tr.record(newFlow("page.example.com", "GET", "/"+string(rune('a'+i)), nil, []byte("pojun")))
+		tr.record(newFlow("page.example.com", "GET", "/"+string(rune('a'+i)), nil, []byte(brandToken)))
 	}
 	tr.Close()
 
@@ -486,13 +504,13 @@ func TestIdentityResolvePaths(t *testing.T) {
 
 func TestIdentityAllowlistSuppresses(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("allow.example.com", "GET", "/", nil, []byte("pojun")))
+	tr.record(newFlow("allow.example.com", "GET", "/", nil, []byte(brandToken)))
 	tr.Close()
 
 	rep := idscanRun(t, dir, IdentityScanOptions{
 		Tiers: []string{"A"},
 		Allowlist: &IdentityAllowlist{Rules: []IdentityAllowRule{{
-			TermID: "A-brand-pojun", Host: "allow.example.com", Reason: "operator-owned domain",
+			TermID: "A-brand-4zreco", Host: "allow.example.com", Reason: "operator-owned domain",
 		}}},
 	})
 	if rep.Lists["A"].Hits != 0 || rep.FindingsTotal != 0 {
@@ -505,7 +523,7 @@ func TestIdentityAllowlistSuppresses(t *testing.T) {
 
 func TestIdentityContextCancel(t *testing.T) {
 	tr, dir := openTraffic(t)
-	tr.record(newFlow("cancel.example.com", "GET", "/", nil, []byte("pojun")))
+	tr.record(newFlow("cancel.example.com", "GET", "/", nil, []byte(brandToken)))
 	tr.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -520,7 +538,7 @@ func TestIdentityContextCancel(t *testing.T) {
 
 func FuzzIdentityLexiconParse(f *testing.F) {
 	f.Add([]byte(`{"version":"x","terms":[]}`))
-	f.Add([]byte(`{"version":"x","mode":"replace","terms":[{"id":"a","list":"A","pattern":"pojun","boundary":true}]}`))
+	f.Add([]byte(`{"version":"x","mode":"replace","terms":[{"id":"a","list":"A","pattern":"4zreco","boundary":true}]}`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		_, _ = parseLexicon(raw)
 	})

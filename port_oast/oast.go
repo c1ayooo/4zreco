@@ -5,7 +5,7 @@
 // token 的 URL/主机名注入 payload；目标（或其服务器组件）回连监听器即证明
 // 请求成立——专门解决 WAF 吞掉回显、应用层无回显场景（盲 SSRF、XXE、无回显
 // SQLi/RCE 的 HTTP 外带）下"看不见 = 不确定"的问题。回调经 oast_poll 取回，
-// 命中后由 server 注入的钩子自动生成 Pojun 发现草稿（finding draft）。
+// 命中后由 server 注入的钩子自动生成 4zreco 发现草稿（finding draft）。
 //
 // 安全性质（继承源实现）：
 //   - 默认关闭，由操作员在 config.json 的 oast 段显式开启。
@@ -13,7 +13,7 @@
 //     自行解决（external_base 配置公网入口），监听器本身永不直接绑公网。
 //   - 未知、过期或超速的回调都返回正常响应但不落库，数据库不会被未认证噪声
 //     灌满；请求体入库前截断上限。
-//   - 与 Pojun 现有 listener（回连接收器）职责区分：listener 是 agent 按需启动
+//   - 与 4zreco 现有 listener（回连接收器）职责区分：listener 是 agent 按需启动
 //     的 TCP 会话接收器（接住反弹 shell/OOB 连接）；port_oast 是启动时配置开启
 //     的 HTTP token 回调证明器。两者端口、表、工具完全独立，可共存。
 //
@@ -37,7 +37,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // TokenLength 是回调 token 的 base32 字符数。12 字符携带 60 比特熵，对短生命

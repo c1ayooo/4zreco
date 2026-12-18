@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // S1b：insert_assets 只把已批准范围内的资产挂到任务；越界资产登记为全局资产并隔离。

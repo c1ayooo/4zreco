@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 

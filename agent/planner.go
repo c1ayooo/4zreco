@@ -12,9 +12,9 @@ import (
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/telemetry"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -493,7 +493,7 @@ func plannerSystemWith(goal, dataDir, workDir string, pp ProfilePrompt) string {
 // for time/heartbeat wakes). They are spelled out at the top of the prompt so the
 // planner looks first at the actual change (which intent, its output/finding).
 func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, goal string, triggers []TriggerEvent, emit func(db.Activity)) (met bool, reason string, err error) {
-	ctx, span := telemetry.Start(ctx, "pojun.plan",
+	ctx, span := telemetry.Start(ctx, "4zreco.plan",
 		attribute.Int64("task.id", taskID),
 		attribute.String("gen_ai.request.model", p.model),
 	)

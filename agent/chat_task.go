@@ -8,8 +8,8 @@ import (
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/intercept"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/intercept"
 )
 
 // TaskChatSpec describes one task-bound conversation turn（S2 下放自内部版

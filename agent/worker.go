@@ -17,10 +17,10 @@ import (
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/opsec"
-	"github.com/chu0119/pojun/telemetry"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/opsec"
+	"github.com/c1ayooo/4zreco/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -119,7 +119,7 @@ func WorkerSessionID(explorationID, intentID int64) string {
 	return fmt.Sprintf("exp%d-worker-i%d", explorationID, intentID)
 }
 
-const workerChatMarkerPrefix = "<!-- POJUN_WORKER_CHAT:"
+const workerChatMarkerPrefix = "<!-- 4ZRECO_WORKER_CHAT:"
 
 func workerChatMarker(requestID string) string {
 	return workerChatMarkerPrefix + requestID + " -->"
@@ -619,7 +619,7 @@ func firstCancel(cs []func(error)) func(error) {
 }
 
 func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string, workCancel func(error)) (harness.TerminalReason, WriteCounts, error) {
-	ctx, span := telemetry.Start(ctx, "pojun.worker",
+	ctx, span := telemetry.Start(ctx, "4zreco.worker",
 		attribute.Int64("task.id", taskID),
 		attribute.Int64("intent.id", intent.ID),
 		attribute.String("gen_ai.request.model", w.model),

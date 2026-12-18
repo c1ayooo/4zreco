@@ -21,8 +21,9 @@
 package honeyguard
 
 import (
-	"os"
 	"strings"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 // Action 是蜜罐防线对一次命中采取的动作。
@@ -52,21 +53,21 @@ func DefaultPolicy() Policy {
 
 // PolicyFromEnv 从环境变量读取策略（供 server 装配 guard 时使用）。
 //
-//	POJUN_HONEYPOT_GUARD=off         整体关闭蜜罐防线
-//	POJUN_HONEYPOT_MODE=block|ask    危险命令命中策略（默认 audit）
-//	POJUN_HONEYPOT_QUARANTINE_MODE=audit|ask  隔离目录执行命中策略（默认 block）
+//	ZRECO_HONEYPOT_GUARD=off         整体关闭蜜罐防线
+//	ZRECO_HONEYPOT_MODE=block|ask    危险命令命中策略（默认 audit）
+//	ZRECO_HONEYPOT_QUARANTINE_MODE=audit|ask  隔离目录执行命中策略（默认 block）
 func PolicyFromEnv() Policy {
 	p := DefaultPolicy()
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("POJUN_HONEYPOT_GUARD"))); v != "" {
+	if v := strings.ToLower(strings.TrimSpace(envcompat.Get("HONEYPOT_GUARD"))); v != "" {
 		switch v {
 		case "off", "0", "false", "no", "disable", "disabled":
 			p.Enabled = false
 		}
 	}
-	if v := normalizeAction(os.Getenv("POJUN_HONEYPOT_MODE")); v != "" {
+	if v := normalizeAction(envcompat.Get("HONEYPOT_MODE")); v != "" {
 		p.Mode = v
 	}
-	if v := normalizeAction(os.Getenv("POJUN_HONEYPOT_QUARANTINE_MODE")); v != "" {
+	if v := normalizeAction(envcompat.Get("HONEYPOT_QUARANTINE_MODE")); v != "" {
 		p.QuarantineMode = v
 	}
 	return p

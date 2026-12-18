@@ -18,7 +18,7 @@ check(){ # desc expected actual
 
 # clear_resource_env 清掉可能从调用者环境继承的值，保证用例间互不影响。
 clear_resource_env(){
-  unset POJUN_RESOURCE_LIMITS POJUN_MEM_HIGH POJUN_MEM_MAX POJUN_CPU_QUOTA POJUN_TASKS_MAX
+  unset ZRECO_RESOURCE_LIMITS ZRECO_MEM_HIGH ZRECO_MEM_MAX ZRECO_CPU_QUOTA ZRECO_TASKS_MAX
 }
 
 # run_build MEM CPU [K=V ...]
@@ -82,7 +82,7 @@ MemoryHigh=16G
 MemoryMax=24G
 CPUQuota=320%'
   check "大小写与 B 后缀归一（16g/24GB）" "$expected" \
-    "$(run_build 8192 4 POJUN_MEM_HIGH=16g POJUN_MEM_MAX=24GB)"
+    "$(run_build 8192 4 ZRECO_MEM_HIGH=16g ZRECO_MEM_MAX=24GB)"
 
   expected='MemoryAccounting=yes
 CPUAccounting=yes
@@ -92,13 +92,13 @@ TasksMax=4096
 MemoryHigh=5324M
 MemoryMax=6553M
 CPUQuota=600%'
-  check "CPU 核数写法 6 → 600%" "$expected" "$(run_build 8192 4 POJUN_CPU_QUOTA=6)"
+  check "CPU 核数写法 6 → 600%" "$expected" "$(run_build 8192 4 ZRECO_CPU_QUOTA=6)"
 
   check "CPU 百分比写法原样" "CPUQuota=600%" "$(
-    clear_resource_env; export POJUN_CPU_QUOTA=600%; build_resource_limits 8192 4 | tail -n1
+    clear_resource_env; export ZRECO_CPU_QUOTA=600%; build_resource_limits 8192 4 | tail -n1
   )"
   check "裸 600 视为百分比" "CPUQuota=600%" "$(
-    clear_resource_env; export POJUN_CPU_QUOTA=600; build_resource_limits 8192 4 | tail -n1
+    clear_resource_env; export ZRECO_CPU_QUOTA=600; build_resource_limits 8192 4 | tail -n1
   )"
 
   expected='MemoryAccounting=yes
@@ -108,10 +108,10 @@ IOWeight=100
 MemoryHigh=5324M
 MemoryMax=6553M
 CPUQuota=320%'
-  check "TasksMax=off 不写该指令" "$expected" "$(run_build 8192 4 POJUN_TASKS_MAX=off)"
+  check "TasksMax=off 不写该指令" "$expected" "$(run_build 8192 4 ZRECO_TASKS_MAX=off)"
 
-  check "整体关闭输出为空" "" "$(run_build 8192 4 POJUN_RESOURCE_LIMITS=0)"
-  check "整体关闭（off 小写）输出为空" "" "$(run_build 8192 4 POJUN_RESOURCE_LIMITS=off)"
+  check "整体关闭输出为空" "" "$(run_build 8192 4 ZRECO_RESOURCE_LIMITS=0)"
+  check "整体关闭（off 小写）输出为空" "" "$(run_build 8192 4 ZRECO_RESOURCE_LIMITS=off)"
 
   expected='MemoryAccounting=yes
 CPUAccounting=yes
@@ -120,23 +120,23 @@ IOWeight=100
 TasksMax=4096'
   check "内存/CPU 探测不到时只写 accounting" "$expected" "$(run_build "" "")"
 
-  if run_fail 8192 4 POJUN_MEM_HIGH=12X 2>/tmp/pojun-res-test-err.$$; then
+  if run_fail 8192 4 ZRECO_MEM_HIGH=12X 2>/tmp/4zreco-res-test-err.$$; then
     fail_case "非法内存值必须失败" "rc!=0" "rc=0"
   else
-    if grep -q 'POJUN_MEM_HIGH' /tmp/pojun-res-test-err.$$; then
+    if grep -q 'ZRECO_MEM_HIGH' /tmp/4zreco-res-test-err.$$; then
       ok_case "非法内存值失败且提示变量名"
     else
-      fail_case "非法内存值提示" "含 POJUN_MEM_HIGH" "$(cat /tmp/pojun-res-test-err.$$)"
+      fail_case "非法内存值提示" "含 ZRECO_MEM_HIGH" "$(cat /tmp/4zreco-res-test-err.$$)"
     fi
   fi
-  rm -f /tmp/pojun-res-test-err.$$
+  rm -f /tmp/4zreco-res-test-err.$$
 
-  if run_fail 8192 4 POJUN_CPU_QUOTA=abc >/dev/null 2>&1; then
+  if run_fail 8192 4 ZRECO_CPU_QUOTA=abc >/dev/null 2>&1; then
     fail_case "非法 CPU 值必须失败" "rc!=0" "rc=0"
   else
     ok_case "非法 CPU 值必须失败"
   fi
-  if run_fail 8192 4 POJUN_TASKS_MAX=12.5 >/dev/null 2>&1; then
+  if run_fail 8192 4 ZRECO_TASKS_MAX=12.5 >/dev/null 2>&1; then
     fail_case "非法 TasksMax 必须失败" "rc!=0" "rc=0"
   else
     ok_case "非法 TasksMax 必须失败"

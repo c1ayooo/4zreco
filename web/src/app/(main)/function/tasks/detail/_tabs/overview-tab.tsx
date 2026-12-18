@@ -664,7 +664,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                     <StatusBadge domain="goal" value={g.state} className="mt-0.5" />
                     <ClampedText text={g.text} lines={2} className="min-w-0 flex-1 text-sm" />
                     {g.vulnclass && (
-                      <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
+                      <span
+                        className="mt-0.5 max-w-24 shrink-0 truncate rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs sm:max-w-36"
+                        title={g.vulnclass}
+                      >
                         {g.vulnclass}
                       </span>
                     )}

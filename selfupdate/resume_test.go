@@ -86,7 +86,7 @@ func brokenServer(t *testing.T, content []byte, cutAt int) (*httptest.Server, *a
 // TestDownloadResumesFromPartial 验证核心诉求（issue #104）：断流后重试从断点
 // 续传，最终 SHA256 与整包一致，且第二次请求带了 Range 头。
 func TestDownloadResumesFromPartial(t *testing.T) {
-	content := bytes.Repeat([]byte("pojun-resume-test-"), 3000) // ~51KB
+	content := bytes.Repeat([]byte("4zreco-resume-test-"), 3000) // ~51KB
 	cutAt := len(content) / 3
 	srv, rangeSeen := brokenServer(t, content, cutAt)
 
@@ -231,7 +231,7 @@ func TestDownloadRotatesCandidates(t *testing.T) {
 
 // TestMirrorWrapAndEmbedded 验证镜像 URL 拼装与内嵌地址剥离。
 func TestMirrorWrapAndEmbedded(t *testing.T) {
-	const official = "https://github.com/chu0119/pojun/releases/download/v1/x.zip"
+	const official = "https://github.com/c1ayooo/4zreco/releases/download/v1/x.zip"
 	wrapped, err := mirrorWrap("https://gh-proxy.com", official)
 	if err != nil {
 		t.Fatal(err)
@@ -267,11 +267,11 @@ func TestMirrorCheckerAllowsEmbeddedRejectsForeign(t *testing.T) {
 	mirror, _ := url.Parse("https://gh-proxy.com")
 	chk := mirrorChecker(mirror)
 	// 官方域名直通。
-	if err := chk(mustURL(t, "https://github.com/chu0119/pojun/releases/download/v1/x.zip")); err != nil {
+	if err := chk(mustURL(t, "https://github.com/c1ayooo/4zreco/releases/download/v1/x.zip")); err != nil {
 		t.Fatalf("official URL must pass: %v", err)
 	}
 	// 镜像 + 内嵌官方地址放行。
-	if err := chk(mustURL(t, "https://gh-proxy.com/https://github.com/chu0119/pojun/releases/download/v1/x.zip")); err != nil {
+	if err := chk(mustURL(t, "https://gh-proxy.com/https://github.com/c1ayooo/4zreco/releases/download/v1/x.zip")); err != nil {
 		t.Fatalf("mirror with embedded official URL must pass: %v", err)
 	}
 	// 镜像 + 内嵌非法目标拒绝（SSRF 借道）。
@@ -298,7 +298,7 @@ func TestAssetURLCandidatesHealthyMirrorFirst(t *testing.T) {
 	}))
 	t.Cleanup(dead.Close)
 
-	const official = "https://github.com/chu0119/pojun/releases/download/v1/x.zip"
+	const official = "https://github.com/c1ayooo/4zreco/releases/download/v1/x.zip"
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	urls := assetURLCandidates(testCtx(), client,
 		[]string{alive.URL, dead.URL},

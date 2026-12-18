@@ -368,8 +368,8 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
 type TaskSortField = "id" | "created" | "duration" | "status";
 
 const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
-const TASK_SORT_PREFERENCE_KEY = "pojun_task_list_sort";
-const TASK_FILTER_PREFERENCE_KEY = "pojun_task_list_filters";
+const TASK_SORT_PREFERENCE_KEY = "4zreco_task_list_sort";
+const TASK_FILTER_PREFERENCE_KEY = "4zreco_task_list_filters";
 
 const TASK_STATUS_RANK = new Map(STATUS_OPTIONS.map((option, index) => [option.value, index]));
 
@@ -2365,7 +2365,8 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
             <Spinner />
           </div>
         ) : archives.length === 0 ? (
-          <Empty className="mx-4 border border-dashed lg:mx-6">
+          // Empty 自带 w-full：再加外边距会比父容器宽出一截，右边框被卡片裁掉
+          <Empty className="mx-4 w-auto border border-dashed lg:mx-6">
             <EmptyHeader>
               <EmptyTitle>暂无任务归档</EmptyTitle>
               <EmptyDescription>暂停或终态任务可从当前任务列表归档。</EmptyDescription>

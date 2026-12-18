@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/chu0119/pojun/mihomo"
+	"github.com/c1ayooo/4zreco/mihomo"
 )
 
 func TestProxyPoolMihomoConfigReturnsRunningConfig(t *testing.T) {

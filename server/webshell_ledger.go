@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/vault"
+	"github.com/c1ayooo/4zreco/vault"
 )
 
 // webshell 台账（S2 下放自内部版 v0.10 + 两个 fix(webshell) 修复）：探活 / 编辑 /
@@ -162,7 +162,7 @@ privilege=$9,path=$10,note=$11,credential_id=$12,updated_at=now(),last_error='' 
 func probeCommandToken() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
-	return "pojun_probe_" + hex.EncodeToString(b)
+	return "4zreco_probe_" + hex.EncodeToString(b)
 }
 
 // probeOne runs a unique echo through the shell and records the outcome. HTTP 2xx

@@ -248,7 +248,7 @@ func (c *Client) initialize(ctx context.Context) error {
 	raw, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": version,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "pojun", "version": "0.2"},
+		"clientInfo":      map[string]any{"name": "4zreco", "version": "0.2"},
 	})
 	if err != nil {
 		return err

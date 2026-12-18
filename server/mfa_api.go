@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const mfaCookieName = "pojun_mfa"
+const mfaCookieName = "4zreco_mfa"
 
 // requestIsHTTPS 判定本次请求是否走 HTTPS：直连 TLS 或可信反代透传的
 // X-Forwarded-Proto（语义与 securityHeaders 的 HSTS 判定一致）。
@@ -285,8 +285,8 @@ func (s *Server) mfaRegenerateRecovery(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "recovery_codes": codes})
 }
 
-// authMFAVerify 是登录第二阶段。只认 pojun_mfa 挑战 Cookie，不接受
-// Authorization/pojun_token；成功后才签发正式 JWT。
+// authMFAVerify 是登录第二阶段。只认 4zreco_mfa 挑战 Cookie，不接受
+// Authorization/4zreco_token；成功后才签发正式 JWT。
 func (s *Server) authMFAVerify(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if ok, wait := loginLimit.allow(ip); !ok {

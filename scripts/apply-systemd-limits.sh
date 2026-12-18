@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# 给已装好的 pojun systemd 服务补一份资源限额 drop-in。
+# 给已装好的 4zreco systemd 服务补一份资源限额 drop-in。
 #
 # 新装用户由 install.sh 直接写入单元，无需本脚本；存量部署用本脚本补：
 #   sudo ./scripts/apply-systemd-limits.sh                      # 按物理内存 65%/80%、CPU 80% 生成
 #   sudo ./scripts/apply-systemd-limits.sh --dry-run            # 只打印，不落盘
 #   sudo ./scripts/apply-systemd-limits.sh --mem-high 16G --mem-max 24G --cpu-quota 600% --tasks-max 4096
-#   sudo ./scripts/apply-systemd-limits.sh --unit pojun-internal
+#   sudo ./scripts/apply-systemd-limits.sh --unit 4zreco-internal
 #   sudo ./scripts/apply-systemd-limits.sh --disable            # 删除本脚本生成的 drop-in
 #
 # 脚本只写 drop-in 并提示后续命令，不会自动重启服务——重启时机由运维决定。
 # 数值格式非法时直接退出，避免把 systemd 会静默忽略的坏值写进去。
 set -euo pipefail
 
-UNIT="pojun"
+UNIT="4zreco"
 DRY_RUN=0
 DISABLE=0
 MEM_HIGH_OPT=""
@@ -79,25 +79,25 @@ normalize_tasks_max(){
 build_resource_limits(){
   local mem_total_mb="${1:-}" cpu_cores="${2:-}"
   local enabled
-  enabled=$(printf '%s' "${POJUN_RESOURCE_LIMITS:-1}" | tr '[:lower:]' '[:upper:]')
+  enabled=$(printf '%s' "${ZRECO_RESOURCE_LIMITS:-1}" | tr '[:lower:]' '[:upper:]')
   case "$enabled" in
     0|OFF|NO|FALSE) printf ''; return 0 ;;
   esac
   local mem_high mem_max cpu_quota tasks_max
-  if ! mem_high=$(normalize_mem_limit "${POJUN_MEM_HIGH:-}"); then
-    printf 'POJUN_MEM_HIGH/--mem-high 格式非法（示例 16G / 16384M）\n' >&2
+  if ! mem_high=$(normalize_mem_limit "${ZRECO_MEM_HIGH:-}"); then
+    printf 'ZRECO_MEM_HIGH/--mem-high 格式非法（示例 16G / 16384M）\n' >&2
     return 1
   fi
-  if ! mem_max=$(normalize_mem_limit "${POJUN_MEM_MAX:-}"); then
-    printf 'POJUN_MEM_MAX/--mem-max 格式非法（示例 24G / 24576M）\n' >&2
+  if ! mem_max=$(normalize_mem_limit "${ZRECO_MEM_MAX:-}"); then
+    printf 'ZRECO_MEM_MAX/--mem-max 格式非法（示例 24G / 24576M）\n' >&2
     return 1
   fi
-  if ! cpu_quota=$(normalize_cpu_quota "${POJUN_CPU_QUOTA:-}"); then
-    printf 'POJUN_CPU_QUOTA/--cpu-quota 格式非法（示例 6 或 600%%）\n' >&2
+  if ! cpu_quota=$(normalize_cpu_quota "${ZRECO_CPU_QUOTA:-}"); then
+    printf 'ZRECO_CPU_QUOTA/--cpu-quota 格式非法（示例 6 或 600%%）\n' >&2
     return 1
   fi
-  if ! tasks_max=$(normalize_tasks_max "${POJUN_TASKS_MAX:-4096}"); then
-    printf 'POJUN_TASKS_MAX/--tasks-max 格式非法（正整数，0/off=不限制）\n' >&2
+  if ! tasks_max=$(normalize_tasks_max "${ZRECO_TASKS_MAX:-4096}"); then
+    printf 'ZRECO_TASKS_MAX/--tasks-max 格式非法（正整数，0/off=不限制）\n' >&2
     return 1
   fi
 
@@ -161,13 +161,27 @@ if [ "$DISABLE" = "1" ]; then
   exit 0
 fi
 
+# 改名前的环境变量名仍然认：ZRECO_<名> 没设时取 POJUN_<名>（rename-compat）。
+zreco_env_fallback(){
+  local name cur old
+  for name in "$@"; do
+    eval "cur=\${ZRECO_$name:-} old=\${POJUN_$name:-}"   # rename-compat
+    [ -n "$cur" ] || [ -z "$old" ] && continue
+    eval "export ZRECO_$name=\$old"
+  done
+}
+
+zreco_env_fallback RESOURCE_LIMITS MEM_HIGH MEM_MAX CPU_QUOTA TASKS_MAX
+
+
+
 MEM_TOTAL_MB=$(awk '/^MemTotal:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || true)
 CPU_CORES=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
 
-POJUN_MEM_HIGH="${MEM_HIGH_OPT:-${POJUN_MEM_HIGH:-}}"
-POJUN_MEM_MAX="${MEM_MAX_OPT:-${POJUN_MEM_MAX:-}}"
-POJUN_CPU_QUOTA="${CPU_QUOTA_OPT:-${POJUN_CPU_QUOTA:-}}"
-POJUN_TASKS_MAX="${TASKS_MAX_OPT:-${POJUN_TASKS_MAX:-4096}}"
+ZRECO_MEM_HIGH="${MEM_HIGH_OPT:-${ZRECO_MEM_HIGH:-}}"
+ZRECO_MEM_MAX="${MEM_MAX_OPT:-${ZRECO_MEM_MAX:-}}"
+ZRECO_CPU_QUOTA="${CPU_QUOTA_OPT:-${ZRECO_CPU_QUOTA:-}}"
+ZRECO_TASKS_MAX="${TASKS_MAX_OPT:-${ZRECO_TASKS_MAX:-4096}}"
 
 if ! LIMITS=$(build_resource_limits "$MEM_TOTAL_MB" "$CPU_CORES"); then
   echo "资源限额参数非法，未写入任何文件。用 --help 查看示例。" >&2
@@ -175,7 +189,7 @@ if ! LIMITS=$(build_resource_limits "$MEM_TOTAL_MB" "$CPU_CORES"); then
 fi
 
 if [ -z "$LIMITS" ]; then
-  echo "POJUN_RESOURCE_LIMITS=0：本次不写资源限制 drop-in。"
+  echo "ZRECO_RESOURCE_LIMITS=0：本次不写资源限制 drop-in。"
   echo "如需移除已有 drop-in：sudo $0 --disable --unit ${UNIT}"
   exit 0
 fi

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // TestLLMURLHintHandler 验证只读提示端点：归一 + 协议建议 + 备选地址。

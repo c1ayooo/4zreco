@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // Store 提供漏洞情报的写入（同步器）与检索（agent 工具）。

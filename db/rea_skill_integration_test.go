@@ -90,7 +90,7 @@ func TestReaSkillsVisibilityBound(t *testing.T) {
 	}
 }
 
-// 许可合规（质量门槛）：rea 为 MIT，翻译成 Pojun skill 必须保留出处标注。
+// 许可合规（质量门槛）：rea 为 MIT，翻译成 4zreco skill 必须保留出处标注。
 func TestReaSkillsKeepUpstreamAttribution(t *testing.T) {
 	skillDir := shippedSkillDir(t)
 	for name := range reaSkills {

@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/chu0119/pojun/agent"
+	"github.com/c1ayooo/4zreco/agent"
 )
 
 func TestEvaluateAutoFinish(t *testing.T) {

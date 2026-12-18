@@ -50,7 +50,7 @@ export function ProjectSwitcher() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="c-crumb-trigger"
+          className="c-crumb-trigger c-crumb-project"
           aria-label={tf("shell.project.switch", "切换项目")}
           title={tf("shell.project.current", "当前项目")}
           disabled={status !== "ready"}

@@ -1,12 +1,12 @@
 import type { Activity, Finding, Task } from "@/lib/types";
 
 /**
- * Pojun 真实数据 → FORGE 大屏的数据映射（4zrcin web/src/situation/forge-data.ts
+ * 4zreco 真实数据 → FORGE 大屏的数据映射（4zrcin web/src/situation/forge-data.ts
  * 的移植版）。视觉模型沿用 FORGE 的「左侧输入、中央核、右侧产出」结构，语义换
- * 成 Pojun：左侧 = 运行/排队的任务槽位，右侧 = 漏洞发现结果，底部 = 事件流、
+ * 成 4zreco：左侧 = 运行/排队的任务槽位，右侧 = 漏洞发现结果，底部 = 事件流、
  * Token、严重度构成、任务遥测。
  *
- * 粒度差异：4zrcin 的账本是「意图」粒度，Pojun 这里映射到「任务」粒度——运行
+ * 粒度差异：4zrcin 的账本是「意图」粒度，4zreco 这里映射到「任务」粒度——运行
  * 槽位是任务（in_flight 是它的 worker 数），结果面板是 findings（按任务过滤）。
  * 只做展示映射，不补造状态：没有运行任务的槽位显示「待命」，没有数据的行显示
  * 「—」，时间/ID/标题原样保留。纯函数，DOM 与 WebGL 在 ForgeCore 里。
@@ -309,13 +309,13 @@ export function buildForgePayload(input: ForgeInput): ForgePayload {
 
   const kinds = severityKinds(scopedFindings)
   const abs = tokensTotal != null && tokensTotal > 0 ? tokensTotal : scopedFindings.length
-  const jobID = (input.projectID && input.projectID !== '0' ? `P-${input.projectID}` : 'POJUN').toUpperCase().slice(0, 14)
+  const jobID = (input.projectID && input.projectID !== '0' ? `P-${input.projectID}` : '4ZRECO').toUpperCase().slice(0, 14)
   const jobTitle = input.projectName || '运行态势'
   const vulns = scopedFindings.length
 
   return {
     generated_at: new Date().toISOString(),
-    job: { id: jobID, title: jobTitle, formName: 'POJUN 任务账本', short: 'POJUN' },
+    job: { id: jobID, title: jobTitle, formName: '4ZRECO 任务账本', short: '4ZRECO' },
     phase,
     phaseLabel,
     intents: { running: totalRunning, pending: totalPending, done: doneTasks.length, total: scoped.length },

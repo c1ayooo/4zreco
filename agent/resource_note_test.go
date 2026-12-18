@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/resource"
+	"github.com/c1ayooo/4zreco/resource"
 )
 
 func TestResourceCapabilityNoteDisabledIsEmpty(t *testing.T) {

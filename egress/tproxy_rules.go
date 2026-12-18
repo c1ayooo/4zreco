@@ -13,12 +13,12 @@ import (
 // IPTablesRule 是一条 iptables 规则（生成、应用、清理三用）。
 type IPTablesRule struct {
 	Table string   // nat
-	Chain string   // OUTPUT / POJUN_TPROXY
+	Chain string   // OUTPUT / ZRECO_TPROXY
 	Args  []string // 如 {"-p","tcp","-j","REDIRECT","--to-ports","1081"}
 }
 
 // buildRedirectRules 生成把裸 TCP 与 UDP/53 强截进透明代理的 nat 规则组。
-// 规则落在自建链 POJUN_TPROXY（不污染 OUTPUT 其余规则），由应用函数插到
+// 规则落在自建链 ZRECO_TPROXY（不污染 OUTPUT 其余规则），由应用函数插到
 // OUTPUT 第 1 位（先于 Docker 等自建规则执行）。
 //
 // 防环设计（三层）：
@@ -27,22 +27,22 @@ type IPTablesRule struct {
 //  3. 兜底：即使规则漏配，透明监听器里的 Drop 环检测也会丢弃指回上游的连接。
 func buildRedirectRules(cfg TransparentConfig) []IPTablesRule {
 	rules := []IPTablesRule{
-		{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-d", "127.0.0.0/8", "-j", "RETURN"}},
+		{Table: "nat", Chain: "ZRECO_TPROXY", Args: []string{"-d", "127.0.0.0/8", "-j", "RETURN"}},
 	}
 	for _, cidr := range cfg.ExcludeCIDRs {
 		cidr = strings.TrimSpace(cidr)
 		if cidr == "" {
 			continue
 		}
-		rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-d", cidr, "-j", "RETURN"}})
+		rules = append(rules, IPTablesRule{Table: "nat", Chain: "ZRECO_TPROXY", Args: []string{"-d", cidr, "-j", "RETURN"}})
 	}
 	if ip := upstreamHostIP(cfg.Upstream); ip != nil {
-		rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-d", ip.String(), "-j", "RETURN"}})
+		rules = append(rules, IPTablesRule{Table: "nat", Chain: "ZRECO_TPROXY", Args: []string{"-d", ip.String(), "-j", "RETURN"}})
 	}
 	// 裸 TCP（含 nmap 半连接 SYN）→ 透明 TCP 监听。
-	rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-p", "tcp", "-j", "REDIRECT", "--to-ports", portOf(cfg.ListenTCP)}})
+	rules = append(rules, IPTablesRule{Table: "nat", Chain: "ZRECO_TPROXY", Args: []string{"-p", "tcp", "-j", "REDIRECT", "--to-ports", portOf(cfg.ListenTCP)}})
 	// DNS（UDP 53）→ 本地 DNS 转发器（转发器再经代理链走 TCP DNS，远端解析）。
-	rules = append(rules, IPTablesRule{Table: "nat", Chain: "POJUN_TPROXY", Args: []string{"-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", portOf(cfg.ListenDNS)}})
+	rules = append(rules, IPTablesRule{Table: "nat", Chain: "ZRECO_TPROXY", Args: []string{"-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", portOf(cfg.ListenDNS)}})
 	return rules
 }
 

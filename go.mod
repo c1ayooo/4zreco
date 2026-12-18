@@ -1,4 +1,4 @@
-module github.com/chu0119/pojun
+module github.com/c1ayooo/4zreco
 
 go 1.26.11
 
@@ -86,4 +86,5 @@ require (
 
 // norma 为本项目核心 agent 基建，原上游 github.com/Autumn-27/norma 曾发生仓库删除。
 // 将解析重定向到维护者 fork（内容 = 上游 v0.4.4，fork 内 module 声明保持原路径），彻底解耦单点依赖。
-replace github.com/Autumn-27/norma => github.com/chu0119/Norma v0.4.7-pojun.1
+// 版本号里的旧名是上游已发布的 tag，不能跟着本项目改名（rename-compat）。
+replace github.com/Autumn-27/norma => github.com/chu0119/Norma v0.4.7-pojun.1 // rename-compat

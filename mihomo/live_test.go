@@ -2,21 +2,22 @@ package mihomo
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 // TestLiveInstallAndStart 是手动 gate 的端到端测试：
 // 下载 mihomo → 用本机 Clash 作为上游启动 → 经 mixed-port 出网。
 // 默认跳过；需要时：
 //
-//	POJUN_MIHOMO_LIVE=1 POJUN_MIHOMO_PROXY=http://127.0.0.1:7897 go test ./mihomo -run TestLiveInstallAndStart -v
+//	ZRECO_MIHOMO_LIVE=1 ZRECO_MIHOMO_PROXY=http://127.0.0.1:7897 go test ./mihomo -run TestLiveInstallAndStart -v
 func TestLiveInstallAndStart(t *testing.T) {
-	if os.Getenv("POJUN_MIHOMO_LIVE") != "1" {
-		t.Skip("设置 POJUN_MIHOMO_LIVE=1 才跑真实下载/启动")
+	if envcompat.Get("MIHOMO_LIVE") != "1" {
+		t.Skip("设置 ZRECO_MIHOMO_LIVE=1 才跑真实下载/启动")
 	}
-	proxy := os.Getenv("POJUN_MIHOMO_PROXY")
+	proxy := envcompat.Get("MIHOMO_PROXY")
 	if proxy == "" {
 		proxy = "http://127.0.0.1:7897"
 	}

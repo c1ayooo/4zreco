@@ -7,17 +7,18 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"os"
 	"path"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 // BuildWeb is the content digest of the embedded frontend (16 hex chars). It is
 // computed from the served dist, not from git: two builds of the same source
 // with different toolchains still get different identities, and the value the
-// page reads from <meta name="pojun-build"> always describes the JS it is
+// page reads from <meta name="4zreco-build"> always describes the JS it is
 // actually running. Empty in builds without an embedded frontend.
 var BuildWeb string
 
@@ -35,7 +36,9 @@ const (
 // classifyWebuiPath classifies a cleaned, relative path. Callers reject non
 // GET/HEAD methods before asking.
 func classifyWebuiPath(p string) webuiClass {
-	if p == "_pojun_build.txt" {
+	// 旧前端（改名前）的存活标签页仍轮询旧路径：不认它，换装后这些页面就察觉不到
+	// 自己已过期，点击时才因 chunk 404 失效。
+	if p == "_4zreco_build.txt" || p == "_pojun_build.txt" { // rename-compat
 		return classBuildID
 	}
 	if strings.HasPrefix(p, "_next/") || strings.HasPrefix(p, "__next.") {
@@ -69,14 +72,14 @@ type webuiHandler struct {
 	build string
 	docs  map[string][]byte // "index.html" / "login/index.html" -> injected bytes
 	// shellFallback restores the old "unknown document → app shell" behaviour for
-	// the document namespace only (POJUN_WEBUI_SHELL_FALLBACK=1). Set once, at
+	// the document namespace only (ZRECO_WEBUI_SHELL_FALLBACK=1). Set once, at
 	// construction: one process must not serve two different 404 contracts.
 	shellFallback bool
 	// prefixFn 每请求读当前路径前缀（issue #34）：nil = 无前缀。保存前缀后
 	// reloadAdminGuard 即改快照，下次响应就按新前缀替换哨兵，不重建 handler。
 	prefixFn func() string
 	// localeFn 每请求读当前界面语言（首装语言选择的落地路径）：nil = 不注入。
-	// 文档响应在没有 pojun_locale cookie 时下发该语言 cookie，未登录首屏
+	// 文档响应在没有 ui_locale cookie 时下发该语言 cookie，未登录首屏
 	// （/setup、/login）即按安装所选语言渲染；浏览器手动切换过的 cookie 优先。
 	localeFn func() string
 }
@@ -101,7 +104,7 @@ func newWebuiHandler(root fs.FS) *webuiHandler {
 	return &webuiHandler{root: root, build: build, docs: docs, shellFallback: shellFallbackRequested()}
 }
 
-func shellFallbackRequested() bool { return os.Getenv("POJUN_WEBUI_SHELL_FALLBACK") == "1" }
+func shellFallbackRequested() bool { return envcompat.Get("WEBUI_SHELL_FALLBACK") == "1" }
 
 func buildWebuiIndex(root fs.FS) (string, map[string][]byte) {
 	var paths []string
@@ -140,7 +143,7 @@ func buildWebuiIndex(root fs.FS) (string, map[string][]byte) {
 // injectBuildMeta puts the build identity into <head> before any script runs,
 // so the client can compare itself with the server without a separate request.
 func injectBuildMeta(html []byte, id string) []byte {
-	meta := []byte(`<meta name="pojun-build" content="` + id + `">`)
+	meta := []byte(`<meta name="4zreco-build" content="` + id + `">`)
 	insert := func(pos int) []byte {
 		out := make([]byte, 0, len(html)+len(meta))
 		out = append(out, html[:pos]...)
@@ -306,6 +309,14 @@ func (h *webuiHandler) serveDoc(w http.ResponseWriter, r *http.Request, p string
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(h.withPrefix(b)))
 }
 
+// localeCookieName / legacyLocaleCookieName 是界面语言 cookie 的当前名与改名前的名。
+// 名字刻意不带产品名：读它的 boot 脚本内联在每个导出页的 HTML 里（含未登录的
+// /login、/setup），而 CI 门禁要求未鉴权 HTML 不出现产品名。与 settings 表的键同名。
+const (
+	localeCookieName       = "ui_locale"
+	legacyLocaleCookieName = "pojun_locale" // rename-compat
+)
+
 // setLocaleCookie 把当前界面语言下发给没有该 cookie 的浏览器（不可 HttpOnly：
 // 前端 boot 脚本要读 document.cookie 做 pre-paint）。仅在文档响应注入；
 // 已有 cookie（含用户手动切换）永不覆盖。
@@ -313,15 +324,20 @@ func (h *webuiHandler) setLocaleCookie(w http.ResponseWriter, r *http.Request) {
 	if h.localeFn == nil {
 		return
 	}
-	if _, err := r.Cookie("pojun_locale"); err == nil {
+	if _, err := r.Cookie(localeCookieName); err == nil {
 		return
 	}
 	loc := h.localeFn()
+	// 改名前写入的 cookie 同样是「用户已有选择」：原值迁到新名，不拿服务端默认覆盖
+	// （rename-compat）。
+	if c, err := r.Cookie(legacyLocaleCookieName); err == nil && c.Value != "" {
+		loc = c.Value
+	}
 	if loc == "" {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: "pojun_locale", Value: loc, Path: "/",
+		Name: localeCookieName, Value: loc, Path: "/",
 		MaxAge: 31536000, SameSite: http.SameSiteLaxMode,
 	})
 }

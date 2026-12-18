@@ -4,6 +4,31 @@
 
 ## [Unreleased]
 
+### 变更：项目改名 4zreco（曾用名 破军 / Pojun，更早 ARTEX）
+
+- 品牌、二进制、服务、目录、环境变量、Release 资产统一改名：`pojun` → `4zreco`，
+  原文全大写的语境 → `4ZRECO`；不能以数字开头的标识符用 `zreco`（Go 标识符、
+  环境变量前缀 `ZRECO_`、Linux 用户与数据库角色）。Go module 改为
+  `github.com/c1ayooo/4zreco`，发行包改为 `4zreco-<版本>-<os>-<arch>.zip`。
+- 安装布局：`/opt/4zreco`、`4zreco.service`、运行用户 `zreco`、`/run/4zreco`、
+  macOS `com.4zreco`。`install.sh` 检测到改名前布局时自动迁移：停旧服务、挪目录并
+  在旧路径留软链、改写 `.env` 前缀、迁移助手状态目录，新服务起来后清旧单元；
+  Docker 形态钉住旧 compose 项目名以保住数据卷。
+- 兼容：环境变量 `ZRECO_X` 优先、未设时回读 `POJUN_X`（新包 `envcompat`）；登录
+  用户名 `4ZRECO` 并继续认旧用户名；cookie 与 localStorage 迁到新键；旧 socket、
+  状态目录、iptables 链、mihomo 分组、平台管控标记继续识别；前端代次文件保留旧
+  路径别名，改名前打开的标签页换装后仍能发现自己过期。
+- 界面语言 cookie 改为中性的 `ui_locale`：读它的内联脚本出现在每个导出页（含
+  未登录的 /login、/setup）的 HTML 里，CI 门禁要求那里不带产品名；门禁同时
+  改为大小写不分，新旧名都查。
+- 不变（绑定既有数据）：vault AAD、Docker 数据卷与网络名、既有部署的数据库名。
+- 身份词表升到 `idscan-2`：新名、词干与旧名都列为平台标识，按旧基线比对扫描
+  结果的话需要重建基线。
+- 安全：诊断包的环境变量脱敏名单补上旧前缀的 DSN 与密钥键。
+- CI 新增旧名门禁（旧名只许出现在带 `rename-compat` 标记的行）与安装器迁移回归。
+- **升级须知**：v0.4.140 及更早版本的更新器找的是旧资产名，一键更新不可用——
+  用 README 的安装命令重装一次即可，数据保留。详见 docs/部署手册.md「升级」。
+
 ### 新增：FOFA MCP 图形化配置与测试（内部版 v0.12.53–54 下放）
 
 - MCP 抽屉内置「FOFA 连接配置」卡片：API 端点（留空官方，支持中转站自动补

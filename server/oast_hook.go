@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	pgdb "github.com/chu0119/pojun/db"
+	pgdb "github.com/c1ayooo/4zreco/db"
 )
 
-// oastFindingDraft 是 port_oast 的回调命中钩子：回调落库后自动生成一条 Pojun
+// oastFindingDraft 是 port_oast 的回调命中钩子：回调落库后自动生成一条 4zreco
 // 发现草稿（findings 表，status=pending），让「带外命中」直接进入漏洞台账与
 // 报告链路，而不是只躺在 oast_interactions 里等 agent 想起来上报。
 //

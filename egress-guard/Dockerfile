@@ -1,4 +1,4 @@
-# egress-guard：基于 DNS 的出站白名单（Pojun 移植版，源：BaaRai-ARTEX egress-guard）。
+# egress-guard：基于 DNS 的出站白名单（4zreco 移植版，源：BaaRai-ARTEX egress-guard）。
 # 运行在宿主机网络命名空间（network_mode: host，见 docker-compose.egress-guard.yml），
 # 持 NET_ADMIN 管理宿主机 DOCKER-USER 链 + ipset：只有「评估目标 + 常用工具站」
 # 解析出的 IP 能出网，其余目的地全部掐断（enforce 模式）。

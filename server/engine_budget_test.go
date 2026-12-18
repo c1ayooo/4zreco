@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // v0.4.92 预算硬化：nudge 带数字 / duration 维度 / hard 模式置位。

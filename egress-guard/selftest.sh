@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# egress-guard self-test（Pojun 移植版）。不构建任何东西；在镜像内、容器自己的网络
+# egress-guard self-test（4zreco 移植版）。不构建任何东西；在镜像内、容器自己的网络
 # 命名空间中运行（NOT network_mode host），用真实的 ipset + iptables 验证行为，
 # 不触碰宿主机防火墙：
 #
-#   docker build -t pojun-egress-guard:local ./egress-guard
+#   docker build -t 4zreco-egress-guard:local ./egress-guard
 #   docker run --rm --cap-add NET_ADMIN --cap-add NET_RAW \
 #     -v "$PWD/egress-guard/selftest.sh:/selftest.sh:ro" \
-#     --entrypoint bash pojun-egress-guard:local /selftest.sh
+#     --entrypoint bash 4zreco-egress-guard:local /selftest.sh
 #
 # 检查项：启动时刷掉过期放行 IP（#1）、规则落链、enforce REJECT（#5）、
 # DNS 重定向、以及 setup 失败时 fail-closed（#2：deny 保留、FATAL、exit 1）。
-# 测试网络/网关可用环境变量覆盖（默认值与原脚本一致；在 Pojun compose 网络下
+# 测试网络/网关可用环境变量覆盖（默认值与原脚本一致；在 4zreco compose 网络下
 # 复测时传 SELFTEST_SUBNET/SELFTEST_GATEWAY 即可）。
 set -u
 SUBNET="${SELFTEST_SUBNET:-10.123.0.0/24}"

@@ -15,8 +15,8 @@ import (
 
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/hosttools"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/hosttools"
 )
 
 // compactIntents distills intents to {id, summary, state, asset_ids, parents,

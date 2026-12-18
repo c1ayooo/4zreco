@@ -14,8 +14,8 @@ import (
 // 全部是纯文件读取，微秒级；cgroup 限额复用 readCapacity（容器内内存总量/已用
 // 以 cgroup 为准，避免把宿主的 64G 当成自己的）。
 func samplePlatform(dataDir string) usageSample {
-	procRoot := envPath("POJUN_RESOURCE_PROC", "/proc")
-	sysRoot := envPath("POJUN_RESOURCE_SYSFS", "/sys/fs/cgroup")
+	procRoot := envPath("RESOURCE_PROC", "/proc")
+	sysRoot := envPath("RESOURCE_SYSFS", "/sys/fs/cgroup")
 
 	var s usageSample
 	s.cpuTotal, s.cpuIdle = readProcStat(filepath.Join(procRoot, "stat"))

@@ -5,7 +5,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/chu0119/pojun/traffic"
+	"github.com/c1ayooo/4zreco/traffic"
 )
 
 type localPortSettings map[string]string

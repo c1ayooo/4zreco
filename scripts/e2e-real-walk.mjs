@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 真实后端全站走查（区别于 mock E2E）：对着真实跑起来的 pojun 服务端，
+// 真实后端全站走查（区别于 mock E2E）：对着真实跑起来的 4zreco 服务端，
 // 从首装向导开始走完「选语言 → 设密码 → 登录 → 全页面 → 任务创建 → 语言切换」。
 // 用法：BASE=http://127.0.0.1:18799 node scripts/e2e-real-walk.mjs
 // 前置：服务端指向全新数据库（initialized=false），才能走到首装向导。
@@ -149,13 +149,13 @@ async function main() {
   const loggedIn = await page.evaluate(async (pwd) => {
     const r = await fetch("/api/auth/login", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: "POJUN", password: pwd }),
+      body: JSON.stringify({ username: "4ZRECO", password: pwd }),
     });
     if (!r.ok) return false;
     const data = await r.json();
     if (data.token) {
-      localStorage.setItem("pojun_token", data.token);
-      document.cookie = `pojun_token=${data.token}; path=/; max-age=604800`;
+      localStorage.setItem("4zreco_token", data.token);
+      document.cookie = `4zreco_token=${data.token}; path=/; max-age=604800`;
     }
     return Boolean(data.token);
   }, PASSWORD).catch(() => false);
@@ -220,8 +220,8 @@ async function main() {
   await page.goto(`${BASE}/system/settings`, { waitUntil: "networkidle" }).catch(() => {});
   await page.waitForTimeout(1000);
   await page.evaluate(() => {
-    document.cookie = "pojun_locale=en; path=/; max-age=604800";
-    window.dispatchEvent(new Event("pojun-locale-change"));
+    document.cookie = "ui_locale=en; path=/; max-age=604800";
+    window.dispatchEvent(new Event("4zreco-locale-change"));
   });
   await page.waitForTimeout(600);
   const enText = await page.evaluate(() => document.body.innerText);
@@ -235,11 +235,11 @@ async function main() {
 // ── 附：404 资源精查（issue 诊断）──
 if (process.env.PROBE_404 === "1") {
   const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await ctx2.addCookies([{ name: "pojun_locale", value: "zh-CN", domain: new URL(BASE).hostname, path: "/" }]);
+  await ctx2.addCookies([{ name: "ui_locale", value: "zh-CN", domain: new URL(BASE).hostname, path: "/" }]);
   const p2 = await ctx2.newPage();
   const bad = [];
   p2.on("response", (r) => { if (r.status() === 404) bad.push(r.url()); });
-  await p2.addInitScript(() => { window.localStorage.setItem("pojun_token", process.env.TOKEN || ""); });
+  await p2.addInitScript(() => { window.localStorage.setItem("4zreco_token", process.env.TOKEN || ""); });
   await p2.goto(`${BASE}/dashboard/`, { waitUntil: "networkidle", timeout: 45000 }).catch(() => {});
   await p2.waitForTimeout(3000);
   console.log("404 URLS:", JSON.stringify(bad, null, 1));

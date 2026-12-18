@@ -49,7 +49,7 @@ const (
 	// hitTextCap bounds the normalized free text of one hit.
 	hitTextCap = 2 << 10
 	// userAgent identifies this library to GitHub.
-	userAgent  = "pojun-ghintel"
+	userAgent  = "4zreco-ghintel"
 	acceptJSON = "application/vnd.github+json"
 	acceptRaw  = "application/vnd.github.raw"
 	// acceptTextMatch makes code search return the matched fragments. Without

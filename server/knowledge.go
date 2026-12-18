@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 const maxKBRequestBytes = 1 << 20 // 知识正文上限 20k 字符，1MB 请求体足够

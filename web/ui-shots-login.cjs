@@ -36,13 +36,13 @@ const server = http.createServer((req, res) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
     await page.addInitScript((loc) => {
-      document.cookie = 'pojun_locale=' + loc + '; path=/; max-age=604800';
+      document.cookie = 'ui_locale=' + loc + '; path=/; max-age=604800';
       // Mock 登出开关（auth.ts）：让登录页真正渲染出来
-      window.localStorage.setItem('pojun_token.mock-logout', '1');
+      window.localStorage.setItem('4zreco_token.mock-logout', '1');
     }, locale);
     await page.goto('http://127.0.0.1:' + PORT + '/login', { waitUntil: 'networkidle', timeout: 45000 }).catch(() => {});
     await page.waitForTimeout(1500);
-    await page.screenshot({ path: path.join(ROOT, locale, 'pojun-login.png'), fullPage: false });
+    await page.screenshot({ path: path.join(ROOT, locale, '4zreco-login.png'), fullPage: false });
     console.log('login done:', locale);
     await ctx.close();
   }

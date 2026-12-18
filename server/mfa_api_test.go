@@ -52,7 +52,7 @@ func TestMFALoginFlow(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
 		req.RemoteAddr = remote
 		req.Host = "panel.example.com"
-		req.Header.Set("User-Agent", "pojun-test")
+		req.Header.Set("User-Agent", "4zreco-test")
 		if challenge != "" {
 			req.AddCookie(&http.Cookie{Name: mfaCookieName, Value: challenge})
 		}
@@ -109,7 +109,7 @@ func TestMFALoginFlow(t *testing.T) {
 	}
 
 	// 密码正确但 TOTP 开启：只返回挑战，不签发 token/cookie。
-	loginBody := fmt.Sprintf(`{"username":"POJUN","password":%q}`, password)
+	loginBody := fmt.Sprintf(`{"username":"4ZRECO","password":%q}`, password)
 	w = call(s.authLogin, "/api/auth/login", loginBody, ip+":1000")
 	if w.Code != http.StatusOK {
 		t.Fatalf("登录第一阶段应 200，得到 %d: %s", w.Code, w.Body.String())
@@ -124,14 +124,14 @@ func TestMFALoginFlow(t *testing.T) {
 	}
 	var challenge string
 	for _, c := range w.Result().Cookies() {
-		// 公开版登录不签发 pojun_token Cookie（token 走 JSON body）；
+		// 公开版登录不签发 4zreco_token Cookie（token 走 JSON body）；
 		// 这里只关心第二因子挑战 Cookie。
 		if c.Name == mfaCookieName {
 			challenge = c.Value
 		}
 	}
 	if challenge == "" {
-		t.Fatal("缺少 pojun_mfa 挑战 Cookie")
+		t.Fatal("缺少 4zreco_mfa 挑战 Cookie")
 	}
 
 	// 错误码：401 且不消耗挑战。

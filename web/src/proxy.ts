@@ -8,7 +8,8 @@ export function proxy(request: NextRequest) {
   if (process.env.NEXT_PUBLIC_MOCK === "1") return NextResponse.next();
 
   const { pathname } = request.nextUrl;
-  const token = request.cookies.get("pojun_token")?.value;
+  // Cookie 名随项目改名；改名前签发的在令牌到期前继续认（rename-compat）。
+  const token = (request.cookies.get("4zreco_token") ?? request.cookies.get("pojun_token"))?.value; // rename-compat
   const isAuthPage = AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   // 未登录 → 跳转登录页

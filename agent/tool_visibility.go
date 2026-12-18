@@ -10,31 +10,31 @@ package agent
 // 约束：
 //   - 写回/核心执行工具永远可见（见 essentialToolNames），避免"工具被藏了导致
 //     任务不会写回"这类产出下降；
-//   - POJUN_TOOL_VISIBILITY_LIMIT=0 关闭上限，行为回到全量可见；
+//   - ZRECO_TOOL_VISIBILITY_LIMIT=0 关闭上限，行为回到全量可见；
 //   - 只影响模型看到的 schema，不改变工具注册/权限/执行。
 
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"strconv"
 	"strings"
 
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
-const defaultToolVisibilityLimit = 0 // 默认关闭；设置 POJUN_TOOL_VISIBILITY_LIMIT=30 才启用
+const defaultToolVisibilityLimit = 0 // 默认关闭；设置 ZRECO_TOOL_VISIBILITY_LIMIT=30 才启用
 
 // ToolVisibilityLimit is a package hook so the server can later wire a setting.
-// nil/unset = env POJUN_TOOL_VISIBILITY_LIMIT (0=off, default off).
+// nil/unset = env ZRECO_TOOL_VISIBILITY_LIMIT (0=off, default off).
 var ToolVisibilityLimit func() int
 
 func toolVisibilityLimit() int {
 	if ToolVisibilityLimit != nil {
 		return ToolVisibilityLimit()
 	}
-	if v := strings.TrimSpace(os.Getenv("POJUN_TOOL_VISIBILITY_LIMIT")); v != "" {
+	if v := strings.TrimSpace(envcompat.Get("TOOL_VISIBILITY_LIMIT")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			if n < 0 {
 				return 0

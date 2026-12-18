@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	pgdb "github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/traffic"
+	"github.com/c1ayooo/4zreco/agent"
+	pgdb "github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/traffic"
 )
 
 const taskArchivePollInterval = 2 * time.Second

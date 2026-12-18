@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/resource"
+	"github.com/c1ayooo/4zreco/resource"
 )
 
 // 顶部状态栏（v0.12.14 下放 v0.4.136）：CPU / 内存 / 磁盘 / 运行时长。

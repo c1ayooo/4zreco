@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/c2/protocol"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/c2/protocol"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // 100 个模拟 beacon 注册并轮询 30 秒：断言全部注册成功、轮询无 5xx、结束时
 // goroutine 不随会话数线性增长。Run:
-//   POJUN_PG_DSN=... go test ./c2/native -tags loadtest -run TestHundredBeacons -v
+//   ZRECO_PG_DSN=... go test ./c2/native -tags loadtest -run TestHundredBeacons -v
 func TestHundredBeacons(t *testing.T) {
 	d := c2TestDB(t)
 	task, err := d.CreateTask("C2 压测", "goal", nil, 0, 0)

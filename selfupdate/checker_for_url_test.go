@@ -11,10 +11,10 @@ import (
 // checkerForURL 统一两端口径：官方直通、镜像借道放行（内嵌地址必须过白名单）、
 // 无内嵌的非白名单地址维持拒绝（防借道 SSRF 语义不变）。
 func TestCheckerForURLMirrorPassThrough(t *testing.T) {
-	mirror := "https://gh-proxy.com/https://github.com/chu0119/Pojun/releases/download/v0.4.139/pojun-0.4.139-linux-amd64.zip"
+	mirror := "https://gh-proxy.com/https://github.com/c1ayooo/4zreco/releases/download/v0.4.139/4zreco-0.4.139-linux-amd64.zip"
 
 	// 官方白名单地址：直通（ctx 不挂额外校验器也能过）。
-	ctx, err := checkerForURL(context.Background(), "https://github.com/chu0119/Pojun/releases/download/v0.4.139/pojun-0.4.139-linux-amd64.zip")
+	ctx, err := checkerForURL(context.Background(), "https://github.com/c1ayooo/4zreco/releases/download/v0.4.139/4zreco-0.4.139-linux-amd64.zip")
 	if err != nil {
 		t.Fatalf("official url must pass: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestCheckerForURLMirrorPassThrough(t *testing.T) {
 	}
 
 	// 非白名单 host 且非镜像形态：维持拒绝。
-	if _, err := checkerForURL(context.Background(), "https://downloads.example/pojun.zip"); err == nil {
+	if _, err := checkerForURL(context.Background(), "https://downloads.example/4zreco.zip"); err == nil {
 		t.Fatalf("plain non-allowlisted host must stay rejected")
 	}
 }

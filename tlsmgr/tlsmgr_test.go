@@ -29,7 +29,7 @@ func newTestManager(t *testing.T) *Manager {
 	// 不用 t.TempDir()：Windows 上它的 RemoveAll 会与杀毒/索引服务的短暂句柄
 	// 竞争，偶发 "The directory is not empty"（与本包实现无关，单跑必过，
 	// 与本仓库其它已验证的同类 flaky 一致）。这里改为 best-effort 清理。
-	dir, err := os.MkdirTemp("", "pojun-tls-test-")
+	dir, err := os.MkdirTemp("", "4zreco-tls-test-")
 	if err != nil {
 		t.Fatalf("MkdirTemp: %v", err)
 	}

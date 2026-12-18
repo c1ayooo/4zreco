@@ -137,7 +137,7 @@ export function MFACard() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "pojun-recovery-codes.txt";
+    a.download = "4zreco-recovery-codes.txt";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -191,7 +191,7 @@ export function MFACard() {
                 <div className="text-sm font-medium">恢复码（只显示这一次）</div>
                 <p className="text-xs text-muted-foreground">
                   每枚恢复码只能使用一次。请离线保存；丢失设备且恢复码用尽时，只能在本机运行
-                  <code className="mx-1">pojun-maint reset-admin-mfa</code>破窗。
+                  <code className="mx-1">4zreco-maint reset-admin-mfa</code>破窗。
                 </p>
                 <pre className="max-h-48 overflow-auto rounded bg-background/80 p-2 font-mono text-xs">
                   {recoveryCodes.join("\n")}

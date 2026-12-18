@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	c2native "github.com/chu0119/pojun/c2/native"
-	"github.com/chu0119/pojun/c2/protocol"
-	"github.com/chu0119/pojun/db"
+	c2native "github.com/c1ayooo/4zreco/c2/native"
+	"github.com/c1ayooo/4zreco/c2/protocol"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // createC2TestTask 走 DB 直接建任务（C2 服务以 int64 任务 id 为硬边界；

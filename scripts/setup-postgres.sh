@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pojun — PostgreSQL 一键配置
+# 4zreco — PostgreSQL 一键配置
 #
 # 只做三件事：建/同步角色、建库并设属主、把密码写回 config.json。
 # 不改 pg_hba.conf、不改 postgresql.conf、不动任何其它系统配置。
@@ -9,14 +9,14 @@
 #
 # 用法：
 #   sudo ./scripts/setup-postgres.sh                       # 读 ./config.json
-#   sudo ./scripts/setup-postgres.sh --config /opt/pojun/config.json
+#   sudo ./scripts/setup-postgres.sh --config /opt/4zreco/config.json
 #   sudo ./scripts/setup-postgres.sh --password 'MyPass123' --no-write-config
 #   ./scripts/setup-postgres.sh --dry-run                  # 只打印将要做什么
 #
 # 选项：
 #   --config PATH       配置文件路径（默认依次找 ./config.json、可执行文件同级 config.json）
-#   --user NAME         数据库角色名（默认取配置里的 database.user，否则 pojun）
-#   --dbname NAME       数据库名（默认取 database.dbname，否则 pojun）
+#   --user NAME         数据库角色名（默认取配置里的 database.user，否则 zreco）
+#   --dbname NAME       数据库名（默认取 database.dbname，否则 zreco）
 #   --password PASS     指定密码（默认取配置；配置为空则随机生成）
 #   --host HOST         写入配置的连接地址（默认取 database.host，否则 127.0.0.1）
 #   --port PORT         写入配置的端口（默认取 database.port，否则 5432）
@@ -61,10 +61,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# 改名前的环境变量名仍然认：ZRECO_<名> 没设时取 POJUN_<名>（rename-compat）。
+zreco_env_fallback(){
+  local name cur old
+  for name in "$@"; do
+    eval "cur=\${ZRECO_$name:-} old=\${POJUN_$name:-}"   # rename-compat
+    [ -n "$cur" ] || [ -z "$old" ] && continue
+    eval "export ZRECO_$name=\$old"
+  done
+}
+
+zreco_env_fallback CONFIG
+
+
+
 # ---------- 定位配置文件 ----------
 if [ -z "$CONFIG" ]; then
-  if [ -n "${POJUN_CONFIG:-}" ]; then
-    CONFIG="$POJUN_CONFIG"
+  if [ -n "${ZRECO_CONFIG:-}" ]; then
+    CONFIG="$ZRECO_CONFIG"
   elif [ -f "./config.json" ]; then
     CONFIG="./config.json"
   elif [ -f "$(dirname "$0")/../config.json" ]; then
@@ -127,11 +141,11 @@ PY
     die "config.json 使用 database.dsn（完整连接串）：本脚本的分字段建库/回写密码不会影响服务的实际连接，继续执行会造成「配置完成但连不上」的假完成。请手动处理，或把 config.json 改为分字段写法后再运行。"
   fi
 else
-  info "未找到 $CONFIG，将按默认值新建：user/db=pojun，host=127.0.0.1:5432"
+  info "未找到 $CONFIG，将按默认值新建：user/db=zreco，host=127.0.0.1:5432"
 fi
 
-DB_USER="${DB_USER:-pojun}"
-DB_NAME="${DB_NAME:-pojun}"
+DB_USER="${DB_USER:-zreco}"
+DB_NAME="${DB_NAME:-zreco}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5432}"
 

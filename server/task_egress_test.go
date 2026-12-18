@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/traffic"
+	"github.com/c1ayooo/4zreco/traffic"
 )
 
 func fixedEgressInput() taskEgressInput {

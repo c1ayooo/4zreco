@@ -54,7 +54,7 @@ export default function HelpPage() {
             <CircleHelpIcon className="size-5" /> 快速开始与帮助
           </CardTitle>
           <p className="text-muted-foreground text-sm">
-            破军 = AI 自主渗透测试平台：planner/worker 多 Agent 推进，证据与流量全程留痕。仅限书面授权的测试范围。
+            4zreco = AI 自主渗透测试平台：planner/worker 多 Agent 推进，证据与流量全程留痕。仅限书面授权的测试范围。
           </p>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">

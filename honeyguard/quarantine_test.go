@@ -97,7 +97,7 @@ func TestIsQuarantined(t *testing.T) {
 		"/data/tasks/3/i42/untrusted/x.bin",
 		"untrusted/x.py",
 		"./untrusted/../x",
-		`C:\pojun\data\tasks\1\untrusted\a.bin`,
+		`C:\4zreco\data\tasks\1\untrusted\a.bin`,
 		"/a/UNTRUSTED/b",
 	}
 	for _, p := range pos {

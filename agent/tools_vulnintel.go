@@ -22,9 +22,9 @@ import (
 
 	actool "github.com/Autumn-27/norma/tool"
 
-	"github.com/chu0119/pojun/resource"
-	"github.com/chu0119/pojun/selfupdate"
-	"github.com/chu0119/pojun/vulnintel"
+	"github.com/c1ayooo/4zreco/resource"
+	"github.com/c1ayooo/4zreco/selfupdate"
+	"github.com/c1ayooo/4zreco/vulnintel"
 )
 
 // vulnintelStore is process-wide (set once at server startup); safe for

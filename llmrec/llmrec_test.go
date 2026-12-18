@@ -3,12 +3,12 @@ package llmrec
 import (
 	"context"
 	"iter"
-	"os"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/c1ayooo/4zreco/envcompat"
 	"github.com/google/uuid"
 )
 
@@ -93,9 +93,9 @@ func (meteredStreamProvider) Stream(context.Context, llm.CompletionRequest) iter
 }
 
 func TestSideUsageRecordedOnceOnConsumerCancellation(t *testing.T) {
-	dsn := os.Getenv("POJUN_PG_DSN")
+	dsn := envcompat.Get("PG_DSN")
 	if dsn == "" {
-		t.Skip("requires isolated POJUN_PG_DSN")
+		t.Skip("requires isolated ZRECO_PG_DSN")
 	}
 	pg, err := db.Open(dsn)
 	if err != nil {

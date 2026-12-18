@@ -130,14 +130,14 @@ export function ConsoleTopbar() {
     <header className="c-topbar">
       <div className="c-crumbs">
         <span className="c-crumb-app">
-          <Brand width={52} label="Pojun" />
+          <Brand width={52} label="4zreco" />
           <ChevronRight className="c-sep size-3" aria-hidden />
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="c-crumb-trigger"
+              className="c-crumb-trigger c-crumb-page"
               aria-label={tf("shell.switchDomainPages", "切换域内页面")}
             >
               <span>{dLabel}</span>

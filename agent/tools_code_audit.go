@@ -46,7 +46,7 @@ import (
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/hosttools"
+	"github.com/c1ayooo/4zreco/hosttools"
 )
 
 const (
@@ -730,7 +730,7 @@ func (t *ToolSet) taintSpec() actool.CoreTool {
 			}
 			ruleID := strings.TrimSpace(a.RuleID)
 			if ruleID == "" {
-				ruleID = fmt.Sprintf("pojun-%s-%d", lang, time.Now().Unix())
+				ruleID = fmt.Sprintf("4zreco-%s-%d", lang, time.Now().Unix())
 			}
 			severity := strings.ToUpper(strings.TrimSpace(a.Severity))
 			if severity == "" {
@@ -797,7 +797,7 @@ func findSemgrep() (string, error) {
 	if p, err := exec.LookPath("semgrep"); err == nil {
 		return p, nil
 	}
-	return "", fmt.Errorf("未找到 semgrep：请先安装（pipx install semgrep / pojun-hostd 的宿主工具安装），" +
+	return "", fmt.Errorf("未找到 semgrep：请先安装（pipx install semgrep / 4zreco-hostd 的宿主工具安装），" +
 		"或改用 code_trace 做纯静态调用链分析")
 }
 

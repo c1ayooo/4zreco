@@ -1,7 +1,7 @@
 package db
 
 import (
-	"github.com/chu0119/pojun/honeyguard"
+	"github.com/c1ayooo/4zreco/honeyguard"
 )
 
 // 内置拦截规则的**单一事实源**。

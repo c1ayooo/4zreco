@@ -18,12 +18,15 @@ func applyRedirectRules(rules []IPTablesRule, netns string) error {
 	run := func(args ...string) error {
 		return runIPTables(netns, args...)
 	}
-	// 先摘旧挂载、清空并删旧链（不存在时报错可忽略）。
-	_ = run("-t", "nat", "-D", "OUTPUT", "-j", "POJUN_TPROXY")
-	_ = run("-t", "nat", "-F", "POJUN_TPROXY")
-	_ = run("-t", "nat", "-X", "POJUN_TPROXY")
-	if err := run("-t", "nat", "-N", "POJUN_TPROXY"); err != nil {
-		return fmt.Errorf("创建 nat 链 POJUN_TPROXY 失败: %w", err)
+	// 先摘旧挂载、清空并删旧链（不存在时报错可忽略）。改名前的旧链一并清掉：
+	// 旧进程被强杀时来不及摘，残留的跳转会把流量重定向到已不存在的端口。
+	for _, chain := range []string{"ZRECO_TPROXY", "POJUN_TPROXY"} { // rename-compat
+		_ = run("-t", "nat", "-D", "OUTPUT", "-j", chain)
+		_ = run("-t", "nat", "-F", chain)
+		_ = run("-t", "nat", "-X", chain)
+	}
+	if err := run("-t", "nat", "-N", "ZRECO_TPROXY"); err != nil {
+		return fmt.Errorf("创建 nat 链 ZRECO_TPROXY 失败: %w", err)
 	}
 	for _, r := range rules {
 		args := append([]string{"-t", r.Table, "-A", r.Chain}, r.Args...)
@@ -32,21 +35,21 @@ func applyRedirectRules(rules []IPTablesRule, netns string) error {
 			return fmt.Errorf("追加规则 %v 失败: %w", r.Args, err)
 		}
 	}
-	if err := run("-t", "nat", "-I", "OUTPUT", "1", "-j", "POJUN_TPROXY"); err != nil {
+	if err := run("-t", "nat", "-I", "OUTPUT", "1", "-j", "ZRECO_TPROXY"); err != nil {
 		removeRedirectRules(rules, netns)
 		return fmt.Errorf("挂载 OUTPUT 链失败: %w", err)
 	}
 	return nil
 }
 
-// removeRedirectRules 摘除挂载并删除 POJUN_TPROXY 链（best-effort，关闭路径用）。
+// removeRedirectRules 摘除挂载并删除 ZRECO_TPROXY 链（best-effort，关闭路径用）。
 func removeRedirectRules(rules []IPTablesRule, netns string) {
 	run := func(args ...string) error {
 		return runIPTables(netns, args...)
 	}
-	_ = run("-t", "nat", "-D", "OUTPUT", "-j", "POJUN_TPROXY")
-	_ = run("-t", "nat", "-F", "POJUN_TPROXY")
-	_ = run("-t", "nat", "-X", "POJUN_TPROXY")
+	_ = run("-t", "nat", "-D", "OUTPUT", "-j", "ZRECO_TPROXY")
+	_ = run("-t", "nat", "-F", "ZRECO_TPROXY")
+	_ = run("-t", "nat", "-X", "ZRECO_TPROXY")
 }
 
 // checkIPTables 确认 iptables 可用且当前权限足够（需要 root/CAP_NET_ADMIN）。

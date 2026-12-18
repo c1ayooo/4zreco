@@ -28,7 +28,6 @@ import (
 const (
 	fwLeaseTTLMax   = 30 * time.Minute
 	fwLeaseTTLMin   = time.Minute
-	fwLeaseStateDir = "/var/lib/pojun-hostd"
 	fwLeaseFileName = "firewall-leases.json"
 )
 
@@ -55,9 +54,9 @@ type firewallManager struct {
 
 func newFirewallManager() *firewallManager {
 	f := &firewallManager{leases: map[string]*fwLease{}}
-	dir := fwLeaseStateDir
+	dir, _ := writableDirs()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		dir = "/run/pojun"
+		dir = "/run/4zreco"
 	}
 	f.path = filepath.Join(dir, fwLeaseFileName)
 	f.detect()

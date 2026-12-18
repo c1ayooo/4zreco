@@ -10,7 +10,8 @@ import (
 
 // IdentityLexiconVersion identifies the built-in wordlist generation. Reports
 // carry it so two baselines are only compared when the lexicon matches.
-const IdentityLexiconVersion = "idscan-1"
+// idscan-2：项目改名，A 表换了品牌词并补了改名前的名字。
+const IdentityLexiconVersion = "idscan-2"
 
 // IdentityTerm is one literal pattern in an identity wordlist.
 //
@@ -20,8 +21,8 @@ const IdentityLexiconVersion = "idscan-1"
 //   - C: generic framework / security-tool defaults (low confidence).
 //
 // Boundary=false makes the term a plain substring. Boundary=true rejects a hit
-// whose neighbouring ASCII byte is a letter or digit, so "pojun" matches
-// "pojun-hostd" and "POJUN_WORKER_CHAT" but not "pojunk" or "Pojunior".
+// whose neighbouring ASCII byte is a letter or digit, so "4zreco" matches
+// "4zreco-hostd" and "4ZRECO_WORKER_CHAT" but not "4zrecok" or "4zrecoior".
 // Underscore is deliberately not a boundary character: the platform's env
 // prefixes are themselves brand evidence.
 type IdentityTerm struct {
@@ -47,15 +48,24 @@ type IdentityLexicon struct {
 
 // BuiltinLexicon returns a fresh copy of the compiled-in wordlist. Only strings
 // present in the current tree are included: historical canary strings removed
-// by #37 stay out of the binary and can only be loaded with --wordlist.
+// by #37 stay out of the binary and can only be loaded with --wordlist. The one
+// exception is the product's former names: upgraded installs still carry them
+// in paths, environment and database roles, so a leak of those identifies the
+// platform just the same.
 func BuiltinLexicon() *IdentityLexicon {
 	terms := []IdentityTerm{
-		// A. Brand and namespace. Overlapping substrings (pojun-hostd,
-		// /opt/pojun, ghcr.io/chu0119/pojun) are intentionally not duplicated:
+		// A. Brand and namespace. Overlapping substrings (4zreco-hostd,
+		// /opt/4zreco, ghcr.io/c1ayooo/4zreco) are intentionally not duplicated:
 		// the base token already covers them, and one span must not count twice.
-		{ID: "A-brand-pojun", List: "A", Pattern: "pojun", Boundary: true, Note: "产品名（大小写折叠后统一匹配）"},
-		{ID: "A-brand-cjk", List: "A", Pattern: "破军", CJK: true, Note: "中文产品名"},
-		{ID: "A-namespace-chu0119", List: "A", Pattern: "chu0119", Boundary: true, Note: "上游 GitHub 命名空间"},
+		// "zreco" gets its own term: the stem appears without the digit in the env
+		// prefix (ZRECO_PG_DSN), the run user and the database name, and the
+		// digit in front of it is a boundary, so the two terms never overlap.
+		{ID: "A-brand-4zreco", List: "A", Pattern: "4zreco", Boundary: true, Note: "产品名（大小写折叠后统一匹配）"},
+		{ID: "A-brand-stem", List: "A", Pattern: "zreco", Boundary: true, Note: "产品名词干：环境变量前缀 ZRECO_*、运行用户与库名 zreco"},
+		{ID: "A-namespace-c1ayooo", List: "A", Pattern: "c1ayooo", Boundary: true, Note: "GitHub 命名空间"},
+		{ID: "A-namespace-chu0119", List: "A", Pattern: "chu0119", Boundary: true, Note: "上游 GitHub 命名空间（技能仓库与 Norma 依赖的来源）"},
+		{ID: "A-brand-pojun", List: "A", Pattern: "pojun", Boundary: true, Note: "曾用名（升级实例的路径、环境变量、库角色里仍是它）"}, // rename-compat
+		{ID: "A-brand-cjk", List: "A", Pattern: "破军", CJK: true, Note: "曾用中文名"},                               // rename-compat
 
 		// B. Platform tool and skill names. A single B is only a notice; two
 		// distinct B terms in one exchange promote to a finding.

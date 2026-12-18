@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // 原生 C2 管理面。公网 beacon 端点在监听器自己的端口上，不经过 requireAuth；

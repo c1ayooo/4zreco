@@ -93,7 +93,7 @@ func TestRejectsUnknownTemplateAndMultiLayer(t *testing.T) {
 }
 
 func TestScanFlagsPlatformMarkersAndKeys(t *testing.T) {
-	res := Scan("// pojun\n-----BEGIN PRIVATE KEY-----\n")
+	res := Scan("// 4zreco\n-----BEGIN PRIVATE KEY-----\n")
 	if res.Clean {
 		t.Fatal("platform marker/private key must fail self-check")
 	}
@@ -106,7 +106,7 @@ func TestScanFlagsPlatformMarkersAndKeys(t *testing.T) {
 func TestEncodedPayloadStillScansPlaintext(t *testing.T) {
 	for _, enc := range []string{"base64", "hex"} {
 		res, err := Build(BuildInput{Template: "sh-exec",
-			Params:   map[string]string{"url": "http://example.com/pojun.sh"},
+			Params:   map[string]string{"url": "http://example.com/4zreco.sh"},
 			Encoders: []string{enc}})
 		if err != nil {
 			t.Fatalf("%s: %v", enc, err)
@@ -126,11 +126,11 @@ func TestEncodedPayloadStillScansPlaintext(t *testing.T) {
 	}
 }
 
-// 扫描接口必须解开一层 base64/hex 再扫：A6 实测 base64("pojun") 曾被判 clean。
+// 扫描接口必须解开一层 base64/hex 再扫：A6 实测 base64("4zreco") 曾被判 clean。
 func TestScanDecodesEncodedPlatformMarker(t *testing.T) {
 	for _, src := range []string{
-		base64.StdEncoding.EncodeToString([]byte("pojun")),
-		hex.EncodeToString([]byte("pojun")),
+		base64.StdEncoding.EncodeToString([]byte("4zreco")),
+		hex.EncodeToString([]byte("4zreco")),
 	} {
 		res := Scan(src)
 		if res.Clean {

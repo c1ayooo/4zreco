@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
-	pgdb "github.com/chu0119/pojun/db"
+	pgdb "github.com/c1ayooo/4zreco/db"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 // TestOASTLifecycleEndToEnd 验证移植要求的完整联动链：
@@ -17,9 +19,9 @@ import (
 // 目标回连 → 回调落库 → 自动生成发现草稿（findings, status=pending）。
 // 无 PG 配置时 skip（与其它 db 依赖测试同策略）。
 func TestOASTLifecycleEndToEnd(t *testing.T) {
-	dsn := os.Getenv("POJUN_PG_DSN")
+	dsn := envcompat.Get("PG_DSN")
 	if dsn == "" {
-		t.Skip("POJUN_PG_DSN is not set; skipping OAST end-to-end test")
+		t.Skip("ZRECO_PG_DSN is not set; skipping OAST end-to-end test")
 	}
 
 	// 独立的 config 文件：开启 oast，绑 loopback 随机端口（127.0.0.1:0）。
@@ -40,7 +42,7 @@ func TestOASTLifecycleEndToEnd(t *testing.T) {
 	if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("POJUN_CONFIG", cfgPath)
+	t.Setenv("ZRECO_CONFIG", cfgPath)
 	vulnSyncDisabled = true // 本测试不需要情报同步（避免后台克隆模板树）
 
 	m, err := NewManager(dir, "")

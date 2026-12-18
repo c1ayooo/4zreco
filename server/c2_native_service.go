@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	c2native "github.com/chu0119/pojun/c2/native"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/vault"
+	c2native "github.com/c1ayooo/4zreco/c2/native"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/vault"
 )
 
 // 原生 C2 的服务端实现（Agent 工具与 HTTP API 共用）。所有方法都以 taskID

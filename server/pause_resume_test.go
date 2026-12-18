@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // 暂停后恢复必须重置看门狗基线，否则暂停时长会被算成「无进展」。
@@ -27,7 +27,7 @@ func TestResumeResetsAutopilotStallBaseline(t *testing.T) {
 func TestResumeExtendsDeadlineByPausedDuration(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {
-		t.Skip("requires POJUN_PG_DSN")
+		t.Skip("requires ZRECO_PG_DSN")
 	}
 	d, err := db.Open(dsn)
 	if err != nil {

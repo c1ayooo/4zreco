@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/proxyprobe"
+	"github.com/c1ayooo/4zreco/proxyprobe"
 )
 
 // 本文件是 mihomo 的「替代安装源」：GitHub Release 资产在很多生产/客户网络里
@@ -225,7 +225,7 @@ func downloadResumable(ctx context.Context, client *http.Client, rawURL, dst str
 			cancel()
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "pojun-mihomo-installer")
+		req.Header.Set("User-Agent", "4zreco-mihomo-installer")
 		if off > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", off))
 		}
@@ -339,7 +339,7 @@ func probeSource(ctx context.Context, client *http.Client, rawURL string) (int64
 	if err != nil {
 		return 0, time.Hour
 	}
-	req.Header.Set("User-Agent", "pojun-mihomo-installer")
+	req.Header.Set("User-Agent", "4zreco-mihomo-installer")
 	req.Header.Set("Range", "bytes=0-65535")
 	start := time.Now()
 	resp, err := client.Do(req)

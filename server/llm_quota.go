@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/llmquota"
-	"github.com/chu0119/pojun/pricing"
-	"github.com/chu0119/pojun/vault"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/llmquota"
+	"github.com/c1ayooo/4zreco/pricing"
+	"github.com/c1ayooo/4zreco/vault"
 )
 
 // LLM 额度卡片（v0.10.1）：每个 profile 可配一个内置额度模板，后台定时查询，

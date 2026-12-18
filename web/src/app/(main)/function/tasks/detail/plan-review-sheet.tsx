@@ -110,7 +110,8 @@ export function PlanReviewSheet({
         </SheetHeader>
 
         {snap && (
-          <div className="border-b px-4 py-3">
+          /* 目标多 / 意图多时这块会一直长，把下面的会话区和底部输入框顶出抽屉：限高自滚 */
+          <div className="max-h-[45%] shrink-0 overflow-y-auto border-b px-4 py-3">
             {snap.goal && <p className="mb-2 line-clamp-2 text-muted-foreground text-xs">目标：{snap.goal}</p>}
             <div className="flex flex-wrap gap-1.5">
               {snap.goals.map((g) => (

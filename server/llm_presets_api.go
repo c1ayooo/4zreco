@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/llmpresets"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/llmpresets"
 )
 
 // LLM 配置的厂商知识层端点（v0.4.91 配置重构）：全部只读、纯增量，

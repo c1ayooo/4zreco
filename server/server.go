@@ -24,33 +24,34 @@ import (
 	"github.com/Autumn-27/norma/llm"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
-	"github.com/chu0119/pojun/agent"
-	c2native "github.com/chu0119/pojun/c2/native"
-	"github.com/chu0119/pojun/spacemap"
-	"github.com/chu0119/pojun/config"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/egress"
-	"github.com/chu0119/pojun/hostd"
-	"github.com/chu0119/pojun/i18n"
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/listener"
-	"github.com/chu0119/pojun/llmpool"
-	"github.com/chu0119/pojun/llmpresets"
-	"github.com/chu0119/pojun/llmrec"
-	"github.com/chu0119/pojun/opsec"
-	"github.com/chu0119/pojun/report"
-	"github.com/chu0119/pojun/telemetry"
-	"github.com/chu0119/pojun/tlsmgr"
-	"github.com/chu0119/pojun/traffic"
-	"github.com/chu0119/pojun/vault"
+	"github.com/c1ayooo/4zreco/agent"
+	c2native "github.com/c1ayooo/4zreco/c2/native"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/spacemap"
+	"github.com/c1ayooo/4zreco/config"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/egress"
+	"github.com/c1ayooo/4zreco/hostd"
+	"github.com/c1ayooo/4zreco/i18n"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/listener"
+	"github.com/c1ayooo/4zreco/llmpool"
+	"github.com/c1ayooo/4zreco/llmpresets"
+	"github.com/c1ayooo/4zreco/llmrec"
+	"github.com/c1ayooo/4zreco/opsec"
+	"github.com/c1ayooo/4zreco/report"
+	"github.com/c1ayooo/4zreco/telemetry"
+	"github.com/c1ayooo/4zreco/tlsmgr"
+	"github.com/c1ayooo/4zreco/traffic"
+	"github.com/c1ayooo/4zreco/vault"
 )
 
-// BuildVersion is the backend application version, injected from cmd/pojun at
+// BuildVersion is the backend application version, injected from cmd/4zreco at
 // startup (which in turn gets it from -ldflags "-X main.version=<tag>").
 // Defaults to "dev" for local builds. Exposed to the frontend via GET /api/health.
 var BuildVersion = "dev"
 
-// Server exposes the POJUN backend over a JSON HTTP API for the shadcn/ui
+// Server exposes the 4ZRECO backend over a JSON HTTP API for the shadcn/ui
 // frontend.
 type Server struct {
 	m      *Manager
@@ -404,14 +405,14 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
-		// scope_auto_approve 策略注入（默认 all；POJUN_SCOPE_AUTO_APPROVE/设置页可覆盖）。
+		// scope_auto_approve 策略注入（默认 all；ZRECO_SCOPE_AUTO_APPROVE/设置页可覆盖）。
 		m.pg.SetScopeAutoApprove(func() string { return scopeAutoApproveFromPG(m.pg) })
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools)        // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
 		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir)) // CWE→方法论 skill 联动（漏洞情报工具输出 related_skills）
 		// 只放二进制、漏带 skills/ 是常见部署错误（内部版 v0.12.50 同款）：技能库会
 		// 静默为空，Agent 看不到内置方法论。明确提示一次便于运维发现（不阻断启动）。
 		if ents, rerr := os.ReadDir(s.skillDir); rerr == nil && len(ents) == 0 {
-			log.Printf("[skills] 技能目录为空（%s）：发布包需要带 skills/，或用 POJUN_SKILL_DIR 指定；否则内置技能不可见", s.skillDir)
+			log.Printf("[skills] 技能目录为空（%s）：发布包需要带 skills/，或用 ZRECO_SKILL_DIR 指定；否则内置技能不可见", s.skillDir)
 		}
 		// 知识库：检索/采纳工具共享同一 store；内容包按 id+version 幂等播种。
 		// 单个包损坏只记日志、不阻断启动（skills 目录可由用户自行扩展）。
@@ -602,7 +603,7 @@ func (s *Server) agentMaxTurns(key string) int {
 
 // agentRunSeconds returns the configured wall-clock run budget (seconds) for an
 // agent key (0 = unlimited; 1200 fallback when no DB or no row, matching the
-// seed default and upstream POJUN-upstream).
+// seed default and the upstream repo).
 //
 // 兜底值跟着种子默认走（1200），不是 3600：DB 读不出来时回落到一个**长** run
 // 会让所有意图一起变慢（2026-10-21 实测 3600s 时 4 个意图跑满一小时、
@@ -1342,7 +1343,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/findings/{id}/regression", s.findingRegression)
 	mux.HandleFunc("POST /api/findings/{id}/regression/check", s.checkFindingRegression)
 	mux.HandleFunc("GET /api/tools/inventory", s.toolsInventory)
-	// 宿主环境:体检(含一键安装可用性)+ 一键安装(经特权助手 pojun-hostd)
+	// 宿主环境:体检(含一键安装可用性)+ 一键安装(经特权助手 4zreco-hostd)
 	mux.HandleFunc("GET /api/hostenv/status", s.hostenvStatus)
 	mux.HandleFunc("PUT /api/hostenv/sources", s.hostenvSaveSources)
 	mux.HandleFunc("GET /api/c2/config", s.c2ConfigGet)
@@ -1554,7 +1555,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 // version 是鉴权的版本查询（更新卡轮询换装完成用）。web_build 是内嵌前端的
 // 内容摘要：同一后端版本重新构建前端时它也会变，更新卡与页面自检都以它为准。
 func (s *Server) version(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"service": "pojun", "version": BuildVersion, "web_build": BuildWeb})
+	writeJSON(w, 200, map[string]any{"service": "4zreco", "version": BuildVersion, "web_build": BuildWeb})
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
@@ -3103,7 +3104,7 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stage, err := os.MkdirTemp("", "pojun-finding-export-")
+	stage, err := os.MkdirTemp("", "4zreco-finding-export-")
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -5657,9 +5658,9 @@ func normalizeScopeAutoApprove(v string) string {
 
 // scopeAutoApproveFromPG 读取自动批准策略；公开版缺省 all（与内部版一致：
 // Agent 申请即批准，危险范围校验仍生效，错的/过宽的可由 remove_task_scope 撤回）。
-// POJUN_SCOPE_AUTO_APPROVE 可覆盖数据库设置。
+// ZRECO_SCOPE_AUTO_APPROVE 可覆盖数据库设置。
 func scopeAutoApproveFromPG(pg *db.DB) string {
-	if v := strings.TrimSpace(os.Getenv("POJUN_SCOPE_AUTO_APPROVE")); v != "" {
+	if v := strings.TrimSpace(envcompat.Get("SCOPE_AUTO_APPROVE")); v != "" {
 		return normalizeScopeAutoApprove(v)
 	}
 	if pg == nil {

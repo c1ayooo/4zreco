@@ -1,4 +1,4 @@
-// Command pojun runs the POJUN backend: the dual SQLite graph stores,
+// Command 4zreco runs the 4ZRECO backend: the dual SQLite graph stores,
 // the event-driven exploration engine, and the JSON HTTP API consumed by the
 // shadcn/ui frontend.
 package main
@@ -19,13 +19,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/config"
-	"github.com/chu0119/pojun/resource"
-	"github.com/chu0119/pojun/selfupdate"
-	"github.com/chu0119/pojun/server"
-	"github.com/chu0119/pojun/tlsmgr"
-	"github.com/chu0119/pojun/traffic"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/config"
+	"github.com/c1ayooo/4zreco/resource"
+	"github.com/c1ayooo/4zreco/selfupdate"
+	"github.com/c1ayooo/4zreco/server"
+	"github.com/c1ayooo/4zreco/tlsmgr"
+	"github.com/c1ayooo/4zreco/traffic"
 	"golang.org/x/net/http2"
 )
 
@@ -146,7 +146,7 @@ func run() int {
 	if _, e := os.Stat(cfgPath); e == nil {
 		log.Printf("[config] 配置文件: %s", cfgPath)
 	} else {
-		log.Printf("[config] 配置文件: %s (不存在 — 将仅尝试环境变量 POJUN_PG_DSN)", cfgPath)
+		log.Printf("[config] 配置文件: %s (不存在 — 将仅尝试环境变量 ZRECO_PG_DSN)", cfgPath)
 	}
 
 	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -235,7 +235,7 @@ func run() int {
 			tm.StartRenewLoop(ctx, func() (tlsmgr.Settings, bool) {
 				return srv.TLSSettings(), true // 自签 SAN 刷新与 ACME 续期都走这条循环
 			})
-			log.Printf("POJUN %s backend listening on %s (HTTPS+HTTP 同端口, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
+			log.Printf("4ZRECO %s backend listening on %s (HTTPS+HTTP 同端口, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
 			go func() { serveErr(httpSrv.Serve(sniff)) }()
 			startedTLS = true
 		}
@@ -257,7 +257,7 @@ func run() int {
 			listenAddr = actualAddr
 		}
 		srv.SetPlainRuntime(listenAddr)
-		log.Printf("POJUN %s backend listening on %s (HTTP, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
+		log.Printf("4ZRECO %s backend listening on %s (HTTP, data=%s, workers=%d)", version, listenAddr, *dataDir, mgr.Workers())
 		go func() { serveErr(httpSrv.Serve(ln)) }()
 	}
 

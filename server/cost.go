@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/pricing"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/pricing"
 )
 
 // estimateUSDCost 按模型名估算一次用量成本；定价表在 pricing 包（server 与

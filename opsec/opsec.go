@@ -6,7 +6,7 @@
 // curl/sqlmap 走 CURL_HOME/SQLMAP_AGENT 环境兜底；原生 HTTP 走 transport 兜底。
 // 三层同一份 UA（DefaultUserAgent），任务内一致，跨任务不随机。
 //
-// 回滚开关：POJUN_IDENTITY_INJECT=off 恢复命令原文；POJUN_CHILD_ENV_INHERIT_ALL=1
+// 回滚开关：ZRECO_IDENTITY_INJECT=off 恢复命令原文；ZRECO_CHILD_ENV_INHERIT_ALL=1
 // 恢复子进程继承平台凭据的旧行为。
 package opsec
 
@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 // DefaultUserAgent 是平台统一浏览器身份 UA（与 agent.DefaultTargetUserAgent 同值，
@@ -124,9 +126,9 @@ var identityCommandRules = []identityCommandRule{
 }
 
 // IdentityInjectEnabled reports whether identity header injection is on.
-// POJUN_IDENTITY_INJECT=off restores the pre-injection command text exactly.
+// ZRECO_IDENTITY_INJECT=off restores the pre-injection command text exactly.
 func IdentityInjectEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("POJUN_IDENTITY_INJECT"))) {
+	switch strings.ToLower(strings.TrimSpace(envcompat.Get("IDENTITY_INJECT"))) {
 	case "off", "0", "false", "no":
 		return false
 	}
@@ -490,9 +492,9 @@ func (t *browserHeaderTransport) RoundTrip(req *http.Request) (*http.Response, e
 // ── 子进程凭据剥离（内部版 v0.10.12 netegress/env.go 移植）──
 
 // ChildEnvInheritAll restores the pre-strip child-environment behavior.
-// POJUN_CHILD_ENV_INHERIT_ALL=1; nothing else changes.
+// ZRECO_CHILD_ENV_INHERIT_ALL=1; nothing else changes.
 func ChildEnvInheritAll() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("POJUN_CHILD_ENV_INHERIT_ALL"))) {
+	switch strings.ToLower(strings.TrimSpace(envcompat.Get("CHILD_ENV_INHERIT_ALL"))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -508,7 +510,8 @@ func SensitiveEnvKey(key string) bool {
 		return false
 	}
 	switch k {
-	case "POJUN_PG_DSN", "POJUN_VAULT_KEY", "POJUN_JWT_KEY",
+	case "ZRECO_PG_DSN", "ZRECO_VAULT_KEY", "ZRECO_JWT_KEY",
+		"POJUN_PG_DSN", "POJUN_VAULT_KEY", "POJUN_JWT_KEY", // rename-compat: 改名前的变量名，老部署的环境里还在，漏了就是把密钥递给子进程
 		"PGPASSWORD", "DATABASE_URL",
 		"GITHUB_TOKEN", "GH_TOKEN", "FOFA_KEY",
 		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",

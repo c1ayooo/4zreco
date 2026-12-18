@@ -18,9 +18,9 @@ import (
 
 	"github.com/Autumn-27/norma/hook"
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/honeyguard"
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/opsec"
+	"github.com/c1ayooo/4zreco/honeyguard"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/opsec"
 )
 
 // AuditEntry records one gated tool call.
@@ -349,7 +349,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	return hook.Result{}
 }
 
-// systemBlockMessage frames an intercept block as an POJUN platform-governance
+// systemBlockMessage frames an intercept block as an 4ZRECO platform-governance
 // decision so the agent does not mistake it for a target-side defense.
 //
 // The bare reasons ("禁止执行此工具" / "用户拒绝") read exactly like a WAF/403 on
@@ -362,7 +362,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 // Audit/history rows keep the raw reason (see Interceptor.Log); only the
 // model-facing tool_result carries this framing.
 func systemBlockMessage(reason string) string {
-	return "【POJUN 平台管控·非目标防御】此调用被平台拦截。" +
+	return "【4ZRECO 平台管控·非目标防御】此调用被平台拦截。" +
 		"原因：" + reason + "。此操作被禁止。"
 }
 

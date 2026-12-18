@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // TestSideProviderUsesEffectiveEffort ensures a side question taken from an

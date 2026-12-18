@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 func TestGoalRequiresCapabilityEvidence(t *testing.T) {
@@ -34,7 +34,7 @@ func TestGoalRequiresCapabilityEvidence(t *testing.T) {
 func TestProveGoalCapabilityGate(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {
-		t.Skip("requires POJUN_PG_DSN")
+		t.Skip("requires ZRECO_PG_DSN")
 	}
 	d, err := db.Open(dsn)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestProveGoalCapabilityGate(t *testing.T) {
 func TestProveGoalNegativeGoalAllowsFact(t *testing.T) {
 	dsn, _, err := db.DSN()
 	if err != nil || dsn == "" {
-		t.Skip("requires POJUN_PG_DSN")
+		t.Skip("requires ZRECO_PG_DSN")
 	}
 	d, err := db.Open(dsn)
 	if err != nil {

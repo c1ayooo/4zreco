@@ -15,7 +15,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/chu0119/pojun/tlsmgr"
+	"github.com/c1ayooo/4zreco/tlsmgr"
 )
 
 type hostRuleKind int

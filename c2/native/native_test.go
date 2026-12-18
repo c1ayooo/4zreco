@@ -7,19 +7,19 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
-	"github.com/chu0119/pojun/c2/protocol"
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/c2/protocol"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 func c2TestDB(t *testing.T) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("POJUN_PG_DSN")
+	dsn := envcompat.Get("PG_DSN")
 	if dsn == "" {
-		t.Skip("POJUN_PG_DSN not set")
+		t.Skip("ZRECO_PG_DSN not set")
 	}
 	d, err := db.Open(dsn)
 	if err != nil {

@@ -12,8 +12,8 @@ import (
 
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/sidequestion"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/sidequestion"
 )
 
 type sideAgentProvider struct {

@@ -14,9 +14,9 @@ import (
 
 	"github.com/Autumn-27/norma/skill"
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/traffic"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/traffic"
 )
 
 // wireAgentAugment connects the PG agent_visibility table into the agent runtime:

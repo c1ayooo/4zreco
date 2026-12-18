@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 // readCapacity 解析 /proc 与 cgroup 文件（纯文件读取，便于跨平台单测）。
@@ -32,7 +34,7 @@ func readCapacity(procRoot, sysRoot string, hostCPU float64) Capacity {
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		c.InContainer = true
 	}
-	if v := strings.TrimSpace(os.Getenv("POJUN_RESOURCE_CONTAINER")); v == "1" {
+	if v := strings.TrimSpace(envcompat.Get("RESOURCE_CONTAINER")); v == "1" {
 		c.InContainer = true
 	}
 
@@ -247,8 +249,8 @@ func minU64(a, b uint64) uint64 {
 
 // envPath 允许用环境变量覆盖 /proc、cgroup 根路径（容器/测试/非常规挂载）。
 // 只被 linux 构建的 detect_linux.go 引用；Windows 下看起来“未使用”，不要删。
-func envPath(key, def string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+func envPath(suffix, def string) string {
+	if v := strings.TrimSpace(envcompat.Get(suffix)); v != "" {
 		return v
 	}
 	return def

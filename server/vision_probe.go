@@ -9,7 +9,7 @@ package server
 // 自动探测：保存配置后后台探测一次，结果按配置指纹（format|base_url|model）落库。
 // 只有「视觉=自动」且「没测过/指纹变了」才会发请求，同配置不再重复花 token；
 // 同 profile 并发保存按 id 去重。网络/网关错误不落库（不是「不支持视觉」的证据）。
-// POJUN_VISION_AUTOPROBE=0 可关（测试与离线环境）。
+// ZRECO_VISION_AUTOPROBE=0 可关（测试与离线环境）。
 
 import (
 	"bytes"
@@ -19,16 +19,16 @@ import (
 	"image/png"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
-	"github.com/chu0119/pojun/agent"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/llmpresets"
+	"github.com/c1ayooo/4zreco/agent"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/llmpresets"
 )
 
 const (
@@ -220,7 +220,7 @@ func visionProbeNeeded(p *db.LLMProfile) bool {
 // visionAutoprobeEnabled lets tests and offline environments turn the automatic
 // probe off (it costs one tiny image request per changed configuration).
 func visionAutoprobeEnabled() bool {
-	return strings.TrimSpace(os.Getenv("POJUN_VISION_AUTOPROBE")) != "0"
+	return strings.TrimSpace(envcompat.Get("VISION_AUTOPROBE")) != "0"
 }
 
 // startVisionProbeBackfill schedules the one-off upgrade sweep: 20s after boot,

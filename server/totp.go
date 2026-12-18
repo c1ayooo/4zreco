@@ -41,8 +41,8 @@ const (
 	totpPendingTTL    = 10 * time.Minute
 	totpRecoveryCount = 10
 	totpRecoveryBytes = 16 // 128 bit
-	totpIssuer        = "Pojun"
-	totpAccount       = "POJUN"
+	totpIssuer        = "4zreco"
+	totpAccount       = "4ZRECO"
 )
 
 var (

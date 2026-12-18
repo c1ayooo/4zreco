@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // 批量建任务（S2 下放自内部版 908b1eee）：一次提交多个目标描述，逐个创建并走与

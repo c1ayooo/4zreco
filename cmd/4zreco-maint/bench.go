@@ -8,16 +8,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/eval"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/eval"
 )
 
 // runBench 是 P1-4 评测 harness 的离线入口。
 //
-//	pojun-maint bench score --config ... --scenario dvwa-sqli-xss --task 18 [--out run.json]
-//	pojun-maint bench validate [--scenario <dir>|builtin-id]
-//	pojun-maint bench compare --a run-a.json --b run-b.json [--out diff.json] [--markdown diff.md]
-//	pojun-maint bench retrieval --config ... [--golden golden.jsonl] [--out metrics.json] [--build-golden]
+//	4zreco-maint bench score --config ... --scenario dvwa-sqli-xss --task 18 [--out run.json]
+//	4zreco-maint bench validate [--scenario <dir>|builtin-id]
+//	4zreco-maint bench compare --a run-a.json --b run-b.json [--out diff.json] [--markdown diff.md]
+//	4zreco-maint bench retrieval --config ... [--golden golden.jsonl] [--out metrics.json] [--build-golden]
 //
 // score 只读任务数据：不重跑 agent、不改 DB、不发网络请求。
 // retrieval 只读知识库：默认跑 eval.BuiltinGoldenQueries()（3 个随包 kb-pack 的
@@ -29,7 +29,7 @@ func runBench(args []string) {
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("bench "+sub, flag.ExitOnError)
-	cfgPath := fs.String("config", "/opt/pojun/config.json", "POJUN config.json 路径")
+	cfgPath := fs.String("config", "/opt/4zreco/config.json", "4ZRECO config.json 路径")
 	scenarioPath := fs.String("scenario", "", "场景 manifest 文件或目录")
 	taskID := fs.Int64("task", 0, "score: 要评分的任务 ID")
 	outPath := fs.String("out", "", "输出 JSON 文件")
@@ -161,7 +161,7 @@ func runBench(args []string) {
 		fmt.Printf("Recall@5=%.3f  MRR@10=%.3f  nDCG@10=%.3f  无结果率=%.1f%%  P95=%.0fms\n",
 			m.RecallAt5, m.MRRAt10, m.NDCGAt10, m.NoResultRate*100, m.P95LatencyMS)
 		if m.RecallAt5 == 0 && m.NoResultRate > 0 {
-			fmt.Println("提示：内置样本依赖随包 kb-pack 已导入且为 approved。若库是空的，先运行 pojun-maint library import。")
+			fmt.Println("提示：内置样本依赖随包 kb-pack 已导入且为 approved。若库是空的，先运行 4zreco-maint library import。")
 		}
 		if *outPath != "" {
 			if err := eval.WriteJSON(*outPath, m); err != nil {
@@ -250,9 +250,9 @@ func passText(v bool) string {
 
 func benchUsage() {
 	fmt.Fprintln(os.Stderr, `usage:
-  pojun-maint bench score    --config <config.json> --scenario <builtin-id|scenario.json> --task <id> [--out run.json]
-  pojun-maint bench validate [--scenario <scenarios-dir|builtin-id>]
-  pojun-maint bench compare  --a <baseline.json> --b <new.json> [--out diff.json] [--markdown diff.md]
-  pojun-maint bench retrieval --config <config.json> [--golden <golden.jsonl>] [--out metrics.json]
-  pojun-maint bench retrieval --config <config.json> --build-golden --out <golden.jsonl> [--limit 120]`)
+  4zreco-maint bench score    --config <config.json> --scenario <builtin-id|scenario.json> --task <id> [--out run.json]
+  4zreco-maint bench validate [--scenario <scenarios-dir|builtin-id>]
+  4zreco-maint bench compare  --a <baseline.json> --b <new.json> [--out diff.json] [--markdown diff.md]
+  4zreco-maint bench retrieval --config <config.json> [--golden <golden.jsonl>] [--out metrics.json]
+  4zreco-maint bench retrieval --config <config.json> --build-golden --out <golden.jsonl> [--limit 120]`)
 }

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // TestHostFixFirstMessage：首条消息必须带齐修复纪律与缺失清单——模型拿到它

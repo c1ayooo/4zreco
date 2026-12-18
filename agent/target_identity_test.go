@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/agent/validators"
+	"github.com/c1ayooo/4zreco/agent/validators"
 )
 
 // brandTokens 是不得出现在 **target-facing 产物** 里的平台/能力标识。
@@ -18,10 +18,13 @@ import (
 // 对象名，或落成 agent 手里的脚本，而被模型抄进后续命令。客户侧蓝队会把它当成
 // 攻击者的签名，产生指向本产品的假 IoC。
 //
+// 改名前的名字一并列入：升级上来的实例，路径、环境变量、库角色里仍是旧名，
+// 抄进载荷同样暴露平台（rename-compat）。
+//
 // 范围刻意限定在 target-facing 与模型可见的产物，**不扫全仓**：日志、错误文案、
 // CLI 名、报告导出、发往 GitHub/GHSA 等第三方的 UA 都不在内——那些要么到不了
 // 目标，要么自报身份反而是正常且有益的。一个会误报的 lint 最后一定会被关掉。
-var brandTokens = []string{"pojun", "破军", "spa-api-recon"}
+var brandTokens = []string{"4zreco", "zreco", "pojun", "破军", "spa-api-recon"} // rename-compat
 
 func assertNoBrand(t *testing.T, what, body string) {
 	t.Helper()

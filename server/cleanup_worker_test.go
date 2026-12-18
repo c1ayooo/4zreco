@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	pgdb "github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/traffic"
+	pgdb "github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/traffic"
 )
 
 func TestValidTaskStagingDir(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/payload"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/payload"
 )
 
 // Payload Lab：模板/编码/哈希/自检。只生成文件，不执行、不自动投递；

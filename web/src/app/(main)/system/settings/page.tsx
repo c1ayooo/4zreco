@@ -885,8 +885,13 @@ export default function SystemSettingsPage() {
         <div className="order-14 lg:col-span-2 [&_[data-slot=card]]:h-full">
           <HostAllowlistCard />
         </div>
+        {/* 一张卡一个网格单元：本网格给每张卡 h-full，两张卡同放一个单元会各自撑满
+            整个单元高度——第一张底部留白，第二张被顶到单元外、压在下一区卡片下面
+            （范围自动审批的三个单选项因此点不到）。 */}
         <div className="order-15 lg:col-span-2 [&_[data-slot=card]]:h-full">
           <PathPrefixCard />
+        </div>
+        <div className="order-15 lg:col-span-2">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">

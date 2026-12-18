@@ -37,8 +37,8 @@ import (
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/opsec"
-	"github.com/chu0119/pojun/resource"
+	"github.com/c1ayooo/4zreco/opsec"
+	"github.com/c1ayooo/4zreco/resource"
 )
 
 // jobLifecycleMu 串行化「作业启动+登记」与「暂停/删除清理」。

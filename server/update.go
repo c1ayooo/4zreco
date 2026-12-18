@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chu0119/pojun/hostd"
-	"github.com/chu0119/pojun/selfupdate"
+	"github.com/c1ayooo/4zreco/hostd"
+	"github.com/c1ayooo/4zreco/selfupdate"
 )
 
 // 页面一键更新的 HTTP 面。真正的下载/校验/换装逻辑全在 selfupdate 包里，
@@ -242,7 +242,7 @@ type updateProgress struct {
 // updateHub 持有一次升级的进度并广播给 SSE 订阅者。
 //
 // running 同时充当互斥：升级期间再次 POST /api/update/apply 直接 409，
-// 避免两个 goroutine 同时往同一个 pojun.new 写。
+// 避免两个 goroutine 同时往同一个 4zreco.new 写。
 type updateHub struct {
 	mu      sync.Mutex
 	running bool
@@ -478,7 +478,7 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, map[string]any{"ok": true, "target": rel.TagName})
 }
 
-// updateRollback 主动退回上一版本（换装前备份的 pojun.old）。
+// updateRollback 主动退回上一版本（换装前备份的 4zreco.old）。
 func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {
 	if _, running := updHub.snapshot(); running {
 		writeErr(w, 409, "更新正在进行中，无法回滚")

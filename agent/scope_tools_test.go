@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
 )
 
 // Agent 自主管理范围（scope_auto_approve 下放）：能列出自己添加的行、撤回它们；

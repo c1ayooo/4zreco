@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/chu0119/pojun/tlsmgr"
+	"github.com/c1ayooo/4zreco/tlsmgr"
 )
 
 func TestTLSResetAddrOff(t *testing.T) {

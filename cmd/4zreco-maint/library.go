@@ -2,8 +2,8 @@ package main
 
 // 知识库内容包的离线校验与导入。
 //
-//	pojun-maint library lint   --pack skills/web-attack-methods/kb-packs/kb-web-api
-//	pojun-maint library import --pack <dir> --config /opt/pojun/config.json [--status approved]
+//	4zreco-maint library lint   --pack skills/web-attack-methods/kb-packs/kb-web-api
+//	4zreco-maint library import --pack <dir> --config /opt/4zreco/config.json [--status approved]
 //
 // lint 不连数据库，可放进 CI；import 走与启动播种同一套 SeedKBEntriesBatch，
 // 同一 id+version 只播一次，不覆盖用户已有条目。
@@ -18,7 +18,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/chu0119/pojun/db"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
 )
 
 var (
@@ -60,13 +61,13 @@ func publicIPs(s string) []string {
 
 func runLibrary(args []string) {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: pojun-maint library <lint|import> --pack <dir> [--config path] [--status draft|approved]")
+		fmt.Fprintln(os.Stderr, "usage: 4zreco-maint library <lint|import> --pack <dir> [--config path] [--status draft|approved]")
 		os.Exit(2)
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("library "+sub, flag.ExitOnError)
 	packDir := fs.String("pack", "", "内容包目录（含 manifest.json）")
-	cfgPath := fs.String("config", "/opt/pojun/config.json", "import: POJUN config.json 路径")
+	cfgPath := fs.String("config", "/opt/4zreco/config.json", "import: 4ZRECO config.json 路径")
 	status := fs.String("status", "", "import: 初始状态（缺省 draft；approved 才进默认检索）")
 	_ = fs.Parse(args[1:])
 	if strings.TrimSpace(*packDir) == "" {
@@ -146,7 +147,7 @@ func importKBPack(dir, cfgPath, status string) error {
 	}
 	dsn, err := loadDSN(cfgPath)
 	if err != nil {
-		if env := strings.TrimSpace(os.Getenv("POJUN_PG_DSN")); env != "" {
+		if env := strings.TrimSpace(envcompat.Get("PG_DSN")); env != "" {
 			dsn, err = env, nil
 		}
 	}

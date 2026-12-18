@@ -2,16 +2,15 @@
 
 [🇨🇳 中文](README.md) | [🇬🇧 English](README.en.md) | [🇷🇺 Русский](README.ru.md) | [🇯🇵 日本語](README.ja.md) | [🇰🇷 한국어](README.ko.md)
 
-<img src="screenshots/pojun-logo.png" width="88" alt="Pojun"/>
+<img src="screenshots/4zreco-logo.png" width="88" alt="4zreco"/>
 
-# 破军 Pojun
+# 4zreco
 
 **AI 自主渗透测试平台 · 从一句话目标到可交付漏洞报告**
 
-> 破军，北斗第七星，主杀伐、主变局。<br/>
 > 找到防线的破口，并把破口证明给你看。
 
-[![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
+[![CI](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml/badge.svg)](https://github.com/c1ayooo/4zreco/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Docker-lightgrey)
@@ -19,11 +18,11 @@
 
 **Go 单体后端** · **Next.js 内嵌前端** · **PostgreSQL** · **多 Agent 自主推进** · **全程证据留痕**
 
-📦 [一条命令安装](#快速开始) · 🧠 [单技能版 pojun-skill](https://github.com/chu0119/pojun-skill) —— 本平台方法论的单 skill 版，任意 AI Agent 即装即用
+📦 [一条命令安装](#快速开始) · 🧠 [单技能版 ](https://github.com/chu0119/pojun-skill)<!-- rename-compat: 上游技能仓库仍在旧名下 --> —— 本平台方法论的单 skill 版，任意 AI Agent 即装即用
 
 📊 **实战基线（真实授权项目，Kali 部署）**：12 任务 · 56,000+ 工具调用 · **295 个确认漏洞**（严重 28 / 高危 140）· 全程无人值守
 
-<img src="screenshots/zh-CN/pojun-dashboard.png" width="860" alt="破军 Pojun — 战情指挥台"/>
+<img src="screenshots/zh-CN/4zreco-dashboard.png" width="860" alt="4zreco — 战情指挥台"/>
 
 <sub>↑ 战情指挥台 · 界面支持中文 / English / Русский / 日本語 / 한국어（图为合成演示数据，见[界面速览](#界面速览)）</sub>
 
@@ -40,7 +39,7 @@
 **Linux（Debian / Ubuntu / RHEL / Kali 等，root 执行，全自动交互安装）：**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 脚本首屏先选**界面语言**（中文 / English / Русский / 日本語 / 한국어，回车即默认），
@@ -51,7 +50,7 @@ curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh 
 **macOS 13+（Apple Silicon / Intel，一条命令，不需要 sudo）：**
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | bash
 ```
 
 自动完成：Homebrew 检测（没有就装）→ PostgreSQL 16 安装与服务化 → 下载并
@@ -62,7 +61,7 @@ curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh 
 **Windows / 已有 Docker（工具链全在镜像里，宿主机零安装）：**
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
 cp .env.example .env    # Windows 用 copy；至少改 POSTGRES_PASSWORD
 # Windows（Docker Desktop，WSL2 后端）：
 docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
@@ -95,7 +94,7 @@ docker compose up -d
 | | |
 |---|---|
 | **🚀 部署** | [快速开始](#快速开始) · [安装详解](#安装详解) · [配置速查](#配置速查) |
-| **🧭 先读** | [为什么是破军](#为什么是破军) · [60 秒看懂](#60-秒看懂) · [界面速览](#界面速览) · [核心能力总览](#核心能力总览) |
+| **🧭 先读** | [为什么是 4zreco](#为什么是-4zreco) · [60 秒看懂](#60-秒看懂) · [界面速览](#界面速览) · [核心能力总览](#核心能力总览) |
 | **🧠 能力** | [核心能力总览](#核心能力总览) · [特色能力深潜](#特色能力深潜) · [能力深潜](#能力深潜) · [系统架构](#系统架构) |
 | **📱 专项** | [微信小程序](#13-微信小程序渗透包是入口后端才是主战场) · [APK/移动端](#14-移动端与二进制apk-只是入口之一) · [源码/JS/契约](#15-源码--前端--api-契约把看不见的接口挖出来) · [出口基础设施](#17-出口基础设施代理池clashssh-跳板c2) |
 | **⚖️ 差异** | [关键设计取舍](#关键设计取舍与不变量) · [与同类项目的差异](#与同类项目的差异) · [适用与不适用](#适用与不适用) |
@@ -105,7 +104,7 @@ docker compose up -d
 ---
 
 
-## 为什么是破军
+## 为什么是 4zreco
 
 自主渗透 Agent 最容易被误解成「让大模型连续调用扫描器」。真正跑过授权项目的人
 都知道，难点不在发起扫描，而在下面四个问题：
@@ -119,16 +118,16 @@ docker compose up -d
 4. **它的边界可信吗？** 说「只测授权范围」，但 Bash、MCP、浏览器、代理各走各的，
    平台根本不知道真实出口和真实请求。
 
-**这四件事，友商大多交给提示词；破军把它们全部做成了代码级机制**——目标闸门、
+**这四件事，友商大多交给提示词；4zreco 把它们全部做成了代码级机制**——目标闸门、
 证据分级与回归、三层上下文、写回守卫与出口回执，下面逐一展开。
 
-破军的设计目标不是「让 AI 多打几个工具」，而是把一名守纪律的渗透测试工程师的
+4zreco 的设计目标不是「让 AI 多打几个工具」，而是把一名守纪律的渗透测试工程师的
 工作方式拆成可执行的机制：**目标要可验收、发现要可证明、攻击链要能续跳、
 范围要能落到代码、长任务要能收得住、成本要能算得清。**
 
 ### 它和「AI + 扫描器」的根本区别
 
-| | 常见做法 | 破军 |
+| | 常见做法 | 4zreco |
 |---|---|---|
 | 任务完成 | 模型自评 / 轮数用完即停 | 目标 + 验收标准 + `goal_met` 闸门；未达成强制记「未完成」 |
 | 漏洞确认 | 扫描器输出直接入库 | 证据分级 + 机械验证 + 对抗式自检；critical/high 必须可复现 |
@@ -140,7 +139,7 @@ docker compose up -d
 | 攻击面 | Web 扫描为主 | 小程序 / APK / 源码 / JS / LLM / 云 / AD / 中间件 / 无线 / 合约 |
 | 成本 | 单通道烧到限流 | 多通道轮询 + 熔断 + 角色路由 + 预算闸门 + 工具路由学习 |
 
-> 破军不追求「一键打穿所有目标」。它追求的是：**在授权范围内，把能证明的漏洞
+> 4zreco 不追求「一键打穿所有目标」。它追求的是：**在授权范围内，把能证明的漏洞
 > 打深、把不能证明的结论降级、把没做完的任务如实标成没做完。**
 
 单机实测基线（真实授权项目数据，Kali 部署）：12 个任务、56,000+ 次工具调用、
@@ -163,7 +162,7 @@ docker compose up -d
 
 ## 60 秒看懂
 
-| 阶段 | 破军做了什么 |
+| 阶段 | 4zreco 做了什么 |
 |---|---|
 | **输入** | 一句话目标 + 授权范围（域名/IP/企业主体）；可选 SRC Program Profile（平台、scope、excluded、RPS、时间窗、并发、dry-run） |
 | **专项面** | 小程序（wxapkg）/ APK / 源码 / JS / AI-LLM / 云-K8s / AD / 中间件协议 / 无线 / 合约，分别加载对应 Skill 与工具链，不强行套 Web 流程 |
@@ -188,57 +187,57 @@ docker compose up -d
 
 | 战情总览：待处置发现、异常任务、Token 消耗、活动流一屏统览 | 任务列表：状态、目标进度、漏洞分布、Worker 一屏可见 |
 | :---: | :---: |
-| ![战情总览](screenshots/zh-CN/pojun-dashboard.png) | ![任务列表](screenshots/zh-CN/pojun-tasks.png) |
+| ![战情总览](screenshots/zh-CN/4zreco-dashboard.png) | ![任务列表](screenshots/zh-CN/4zreco-tasks.png) |
 
 **任务执行与人在环路**
 
 | 任务详情·作战台：planner 研判与 worker 执行会话流实时可见 | 任务总览：目标达成、出口回执、Program Profile、目标登录凭据 |
 | :---: | :---: |
-| ![任务详情](screenshots/zh-CN/pojun-task-detail.png) | ![任务总览](screenshots/zh-CN/pojun-task-overview.png) |
+| ![任务详情](screenshots/zh-CN/4zreco-task-detail.png) | ![任务总览](screenshots/zh-CN/4zreco-task-overview.png) |
 
 | 资产覆盖图：已测/未测与覆盖缺口，力导向图交互探索 | 跨任务发现：严重度统计、任务归属、复测/深入入口 |
 | :---: | :---: |
-| ![资产覆盖图](screenshots/zh-CN/pojun-task-coverage.png) | ![发现](screenshots/zh-CN/pojun-findings.png) |
+| ![资产覆盖图](screenshots/zh-CN/4zreco-task-coverage.png) | ![发现](screenshots/zh-CN/4zreco-findings.png) |
 
 **发现、证据与红队**
 
 | 漏洞详情：摘要、复现命令、证据 PoC、状态卡、导出 Word | 全局流量：所有 HTTP(S) 往来逐请求留存，可按漏洞绑定回放 |
 | :---: | :---: |
-| ![漏洞详情](screenshots/zh-CN/pojun-finding-detail.png) | ![流量](screenshots/zh-CN/pojun-traffic.png) |
+| ![漏洞详情](screenshots/zh-CN/4zreco-finding-detail.png) | ![流量](screenshots/zh-CN/4zreco-traffic.png) |
 
 | 原生 C2：监听器、植入体注册审批、任务控制台与出口形态 | 全局资产：企业 / 根域名 / IP / 子域名 / 应用 / 服务 / 接口统一台账 |
 | :---: | :---: |
-| ![C2](screenshots/zh-CN/pojun-c2.png) | ![资产](screenshots/zh-CN/pojun-assets.png) |
+| ![C2](screenshots/zh-CN/4zreco-c2.png) | ![资产](screenshots/zh-CN/4zreco-assets.png) |
 
 **平台配置与质量运营**
 
 | 漏洞情报：NVD / KEV / GHSA / PoC 时间流、EPSS 评分与同步水位 | 技能库：方法论技能、调用排行与未命中告警 |
 | :---: | :---: |
-| ![漏洞情报](screenshots/zh-CN/pojun-vulnintel.png) | ![技能库](screenshots/zh-CN/pojun-skills.png) |
+| ![漏洞情报](screenshots/zh-CN/4zreco-vulnintel.png) | ![技能库](screenshots/zh-CN/4zreco-skills.png) |
 
 | MCP：常用预设、按 Agent 授权可见、健康检查与延迟 | Agents：内置多角色 + 自定义，按角色配模型 / Skill / MCP / 工具 |
 | :---: | :---: |
-| ![MCP](screenshots/zh-CN/pojun-mcp.png) | ![Agent](screenshots/zh-CN/pojun-agents.png) |
+| ![MCP](screenshots/zh-CN/4zreco-mcp.png) | ![Agent](screenshots/zh-CN/4zreco-agents.png) |
 
 | 模型与路由：多通道轮询、熔断、故障转移、额度与窗口 | 宿主环境：92 项工具/协议库体检、装机代理与镜像源、一键安装 |
 | :---: | :---: |
-| ![LLM](screenshots/zh-CN/pojun-llm.png) | ![宿主环境](screenshots/zh-CN/pojun-hostenv.png) |
+| ![LLM](screenshots/zh-CN/4zreco-llm.png) | ![宿主环境](screenshots/zh-CN/4zreco-hostenv.png) |
 
 | 系统配置：安全加固、通知保留、界面语言（五语）切换 | 登录：首装即选界面语言，五语开箱即用 |
 | :---: | :---: |
-| ![系统配置](screenshots/zh-CN/pojun-settings.png) | ![登录](screenshots/zh-CN/pojun-login.png) |
+| ![系统配置](screenshots/zh-CN/4zreco-settings.png) | ![登录](screenshots/zh-CN/4zreco-login.png) |
 
 | 对话与协同：任务问答、即席分析、多会话上下文引用 | 出口状态：录制代理/代理池/全局代理/直连形态与泄露判定 |
 | :---: | :---: |
-| ![对话](screenshots/zh-CN/pojun-chat.png) | ![出口状态](screenshots/zh-CN/pojun-egress.png) |
+| ![对话](screenshots/zh-CN/4zreco-chat.png) | ![出口状态](screenshots/zh-CN/4zreco-egress.png) |
 
 | FOFA 连接配置：中转站端点、多 Key 轮换、一键测试连通 | 系统日志：引擎/服务事件流，审计与排障 |
 | :---: | :---: |
-| ![FOFA 配置](screenshots/zh-CN/pojun-mcp-fofa.png) | ![系统日志](screenshots/zh-CN/pojun-logs.png) |
+| ![FOFA 配置](screenshots/zh-CN/4zreco-mcp-fofa.png) | ![系统日志](screenshots/zh-CN/4zreco-logs.png) |
 
 | 高级设置：约束注入/意图软预算/峰谷调度/压缩参数/实验功能按需开启 | 移动端：390 宽度下对话/任务/设置可用 |
 | :---: | :---: |
-| ![高级设置](screenshots/zh-CN/pojun-settings-advanced.png) | ![移动端](screenshots/zh-CN/pojun-mobile-chat.png) |
+| ![高级设置](screenshots/zh-CN/4zreco-settings-advanced.png) | ![移动端](screenshots/zh-CN/4zreco-mobile-chat.png) |
 
 ---
 
@@ -301,7 +300,7 @@ sequenceDiagram
 
 ### 2. 目标闸门：完成判定不可被绕过
 
-自主 Agent 最常见的问题是「跑着跑着就宣布完成」。破军把完成判定从模型手里拿走：
+自主 Agent 最常见的问题是「跑着跑着就宣布完成」。4zreco 把完成判定从模型手里拿走：
 
 - `set_goals` 支持每条目标带 `criteria`（可核验验收标准）。目标拆解提示词强制
   产出 criteria，例如：
@@ -351,7 +350,7 @@ flowchart LR
 
 ### 4. 证据链：从「漏洞存在」到「影响可验证」
 
-破军把 finding 的可信度拆成可检查的层级，而不是一个模型自报的 severity：
+4zreco 把 finding 的可信度拆成可检查的层级，而不是一个模型自报的 severity：
 
 | 层级 | 含义 | 典型证据 |
 |---|---|---|
@@ -400,12 +399,12 @@ flowchart LR
 | `diff_responses` | 两个 HTTP 响应的结构化差异（越权/可枚举/状态机三类） |
 | `search_vulns` / `get_poc` / `scan_with_nuclei` | 版本区间判定、PoC 检索、模板化扫描，与资产指纹联动 |
 
-**后台作业**是长任务的关键：传统 Agent 的单轮超时会把长扫描直接杀掉；破军把
+**后台作业**是长任务的关键：传统 Agent 的单轮超时会把长扫描直接杀掉；4zreco 把
 作业进程与 run 生命周期解耦，worker 可以先继续做别的意图，稍后回来取结果。
 
 ### 6. 上下文经济：Index / Summary / Raw 三层
 
-长任务失败往往不是模型不聪明，而是上下文被低价值历史塞满。破军把上下文切成三层：
+长任务失败往往不是模型不聪明，而是上下文被低价值历史塞满。4zreco 把上下文切成三层：
 
 | 层 | 预算 | 内容 | 注入对象 |
 |---|---|---|---|
@@ -426,7 +425,7 @@ flowchart LR
 - **压缩与冷图**：支持上下文压缩、旧节点折叠；压缩目标、证据、约束不被静默丢弃，
   压缩失败有降级路径。
 
-> 上下文可以压缩，纪律不能压缩。这是破军与「简单截断历史」最大的区别。
+> 上下文可以压缩，纪律不能压缩。这是 4zreco 与「简单截断历史」最大的区别。
 
 ### 7. 成本与模型治理：把「能跑完」做成工程问题
 
@@ -462,7 +461,7 @@ flowchart LR
 - 当 Agent 工具 schema 过多时，可按上限注入核心工具，其余通过 BM25 检索 +
   deferred tools 按需加载；
 - BM25 分词支持中文单字/二元组与 ASCII 单词，`search_tools` 返回匹配工具；
-- **默认 `POJUN_TOOL_VISIBILITY_LIMIT=0`（关闭）**：这是刻意的保守选择——schema
+- **默认 `ZRECO_TOOL_VISIBILITY_LIMIT=0`（关闭）**：这是刻意的保守选择——schema
   裁剪会改变模型行为，必须先证明不降低产出再默认开。
 
 ### 8. 范围与出口：把「授权边界」落到代码
@@ -488,7 +487,7 @@ flowchart LR
 
 **诚实的边界说明**：以上硬约束只覆盖原生 HTTP 执行器。Bash / MCP / 浏览器没有
 统一请求入口，平台无法在不伪造边界的前提下保证每一个子进程的实际出口——因此
-破军不会声称「Bash 也被硬限制」，而是把它标成「按提示词与宿主策略自律」。
+4zreco 不会声称「Bash 也被硬限制」，而是把它标成「按提示词与宿主策略自律」。
 这是刻意的工程诚实。
 
 #### 8.2 任务出口回执（issue #39）
@@ -508,7 +507,7 @@ flowchart LR
 
 #### 8.3 不可信工具输出隔离
 
-目标响应、网页内容、扫描器输出都可能包含提示注入。破军在工具出口加一层：
+目标响应、网页内容、扫描器输出都可能包含提示注入。4zreco 在工具出口加一层：
 
 - 用 `<UNTRUSTED_TOOL_OUTPUT tool="...">` 包裹外部内容，转义分隔符；
 - 命中「ignore previous instructions / 你现在是 / 忽略以上」等模式时追加警示；
@@ -559,7 +558,7 @@ Agent 在目标页面发现「同一个集团的新域名」时，用 `add_task_
 
 ### 9. 漏洞情报运营：按时间流，而不是静态知识库
 
-多数同类产品的情报是「按组件查」；破军做的是「**最近 7 天爆了什么 → 匹配我的
+多数同类产品的情报是「按组件查」；4zreco 做的是「**最近 7 天爆了什么 → 匹配我的
 资产 → 排进任务**」：
 
 - NVD 全量/增量（实测库 42 万+）+ **CISA KEV 在野利用** + GitHub Advisory
@@ -585,7 +584,7 @@ Agent 在目标页面发现「同一个集团的新域名」时，用 `add_task_
   凭据获取 → 横向移动 → 数据获取回传 → 收尾）+ 证据纪律。
 - **后渗透工具**：impacket / netexec / evil-winrm / chisel / ligolo-ng / proxychains /
   socat / linpeas / pspy / responder / sqlmap / hydra / hashcat / nuclei / ffuf …
-  92 项工具/协议库在「宿主环境」页统一体检与安装（可一键的自动装，仅手工的显示安装提示；特权助手 pojun-hostd 串行排队）。
+  92 项工具/协议库在「宿主环境」页统一体检与安装（可一键的自动装，仅手工的显示安装提示；特权助手 4zreco-hostd 串行排队）。
 - **移动端与中间件**：APK 逆向（jadx/apktool/aapt/adb/frida/objection）、微信小程序
   解包、MQTT/AMQP/数据库/SOAP 等协议客户端库，覆盖 Web 之外的攻击面。
 
@@ -599,14 +598,14 @@ Agent 在目标页面发现「同一个集团的新域名」时，用 `add_task_
 
 ```bash
 # 校验全部内置场景
-pojun-maint bench validate
+4zreco-maint bench validate
 
 # 对某个真实任务按指定场景打分（只读 DB，不重跑 agent、不发网络请求）
-pojun-maint bench score --config /opt/pojun/config.json \
+4zreco-maint bench score --config /opt/4zreco/config.json \
   --scenario dvwa-sqli-xss --task 18 --out run-a.json
 
 # A/B 对比两次运行；出现回归时退出码非 0，可直接接 CI
-pojun-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
+4zreco-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
 ```
 
 - `score` 使用只读数据库连接，不会修改任务数据；这是「评测不污染生产」的硬约束。
@@ -623,7 +622,7 @@ pojun-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
 
 - 默认 no-op，不引入额外开销；设置 `OTEL_TRACES_EXPORTER=otlp` 或
   `OTEL_EXPORTER_OTLP_ENDPOINT` 后启用 OTLP/HTTP 导出；
-- span：`pojun.plan` / `pojun.worker` / `pojun.main_agent` / `execute_tool.<name>`；
+- span：`4zreco.plan` / `4zreco.worker` / `4zreco.main_agent` / `execute_tool.<name>`；
 - 工具 span 带工具名、参数摘要、错误状态；可与现有 activity 日志对照排障。
 
 #### 11.4 价值看门狗
@@ -648,7 +647,7 @@ pojun-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
 
 ## 特色能力深潜
 
-这一节专门讲「破军有什么是单点工具/普通 Agent 套壳没有的」。不是把功能名堆成清单，
+这一节专门讲「4zreco 有什么是单点工具/普通 Agent 套壳没有的」。不是把功能名堆成清单，
 而是按攻击面讲清楚：**输入是什么、平台做了什么、最后闭环到哪里**。
 
 ### 能力地图：同一套平台，不是同一个扫描器
@@ -669,7 +668,7 @@ pojun-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
 | 可扩展性 | 35 Skill、13 MCP 预设、92 工具、16 Playbook、自定义 command/script/http/shell 工具 | 按任务装配 → 下一次运行生效 |
 | 质量与运营 | 目标闸门、证据分级、确定性回归、评测 harness、OTel、命令/日志审计 | 可验收、可复测、可排障 |
 
-> 大多数同类项目只覆盖其中 1–2 行，且停在「工具输出」；破军把每一行都接到
+> 大多数同类项目只覆盖其中 1–2 行，且停在「工具输出」；4zreco 把每一行都接到
 > 资产图、证据链、finding 与报告上。
 
 ### 13. 微信小程序渗透：包是入口，后端才是主战场
@@ -693,7 +692,7 @@ pojun-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
 `V1MMWX` 解密也做在平台内：`PBKDF2-HMAC-SHA1(appid, "saltiest", 1000, 32)` 派生密钥，
 AES-256-CBC 解头部，尾部按 AppID 末位字符 XOR。**不执行包内任何代码**，只做解析与提取。
 
-> 很多工具「解包 exit 0」但实际上 WXML 绑定全丢、页面结构是占位符。破军不信退出码，
+> 很多工具「解包 exit 0」但实际上 WXML 绑定全丢、页面结构是占位符。4zreco 不信退出码，
 > 只信质量门禁和 `manifest.json` 的质量分。
 
 #### 13.2 `miniapp_audit`：一次调用出接口/密钥/云环境
@@ -744,7 +743,7 @@ AES-256-CBC 解头部，尾部按 AppID 末位字符 XOR。**不执行包内任�
 
 #### 13.5 为什么这是特色
 
-单看解包，市面上有 KillWxapkg/wedecode；单看抓包，有 Proxifier/mitmproxy。破军的差异是
+单看解包，市面上有 KillWxapkg/wedecode；单看抓包，有 Proxifier/mitmproxy。4zreco 的差异是
 **把「包 → 接口 → 资产 → 双身份验证 → 流量证据 → 回归 → 报告」做成同一条流水线**：
 
 - 解包产物自动进入任务目录与证据链，不靠人工搬文件；
@@ -809,7 +808,7 @@ SPA 站点最常见的高价值入口不是目录爆破，而是**前端 sourcem
 
 ### 16. 多攻击面：AI/LLM、云、AD、中间件、无线、合约
 
-破军不是「Web 扫描器 + 几个 shell 命令」，而是按攻击面加载对应方法论与工具：
+4zreco 不是「Web 扫描器 + 几个 shell 命令」，而是按攻击面加载对应方法论与工具：
 
 | 攻击面 | 平台能力 |
 |---|---|
@@ -822,12 +821,12 @@ SPA 站点最常见的高价值入口不是目录爆破，而是**前端 sourcem
 
 **中间件协议**是特别容易被通用扫描器漏掉的一块：近 30 天 NVD 的 CVSS≥9.0 漏洞里，
 Apache CXF、RabbitMQ、MQTT broker、MariaDB、GitLab、Splunk、F5、Fortinet 等协议型
-中间件占很大比例，而 nmap/nuclei 往往只给通用指纹。破军直接给 Agent 15 个协议客户端，
+中间件占很大比例，而 nmap/nuclei 往往只给通用指纹。4zreco 直接给 Agent 15 个协议客户端，
 让它能「跟中间件说话」：枚举队列、读集合、调管理 API、取设备配置，再由漏洞情报决定怎么打。
 
 ### 17. 出口基础设施：代理池、Clash、SSH 跳板、C2
 
-多数 Agent 只有一个「HTTP_PROXY」输入框。破军把出口做成可运营的基础设施：
+多数 Agent 只有一个「HTTP_PROXY」输入框。4zreco 把出口做成可运营的基础设施：
 
 - **代理池**：HTTP/HTTPS/SOCKS5 条目，权重、启用/停用、批量导入、导入即验活；
   轮询 / 按目标粘性 / 首次随机 / random 四种策略；后台健康检查 + 连败熔断 + 自动恢复；
@@ -878,7 +877,7 @@ Apache CXF、RabbitMQ、MQTT broker、MariaDB、GitLab、Splunk、F5、Fortinet 
   planner 的 `graph_overview`、coverage nudge、autopilot 续杯、Word/Markdown 报告四处同源；
 - **资产拦截规则**：按域名/IP/URL/CIDR 配置 allow/deny，先拦后许，任务级白名单。
 
-> 大多数扫描器的「资产列表」是结果页；破军的资产图是**规划输入 + 覆盖度量 + 报告章节**，
+> 大多数扫描器的「资产列表」是结果页；4zreco 的资产图是**规划输入 + 覆盖度量 + 报告章节**，
 > 三者用同一份数据。
 
 ### 20. 运营与协同：把「跑完」之后的活也接住
@@ -976,9 +975,9 @@ flowchart TB
 
 ### 架构优势：为什么是「单机 Go 单体」，而不是「Python 脚本 + LangChain + 一堆中间件」
 
-破军的架构选择不是为了「技术上更酷」，而是为了让自主渗透在真实环境里跑得住：
+4zreco 的架构选择不是为了「技术上更酷」，而是为了让自主渗透在真实环境里跑得住：
 
-| 维度 | 常见做法 | 破军的选择 |
+| 维度 | 常见做法 | 4zreco 的选择 |
 |---|---|---|
 | 运行时 | Python 脚本 + 框架 + Node 前端 + Redis/Celery | **Go 单体后端** + Next.js 静态导出后 `go:embed` 内嵌；主服务一个二进制 |
 | 状态 | 进程内存 / 对话历史 | **PostgreSQL 唯一事实源**：任务、双图、意图、finding、证据、活动全部落库 |
@@ -1013,7 +1012,7 @@ flowchart TB
 
 ## 关键设计取舍与不变量
 
-这些是破军代码里真正「不允许被优化掉」的东西：
+这些是 4zreco 代码里真正「不允许被优化掉」的东西：
 
 1. **宁可 timeout，也不假 done。** 未达成目标的任务不能落 `done`；报告必须如实
    呈现 `x/y 目标`。
@@ -1064,7 +1063,7 @@ flowchart TB
 在**全新 Linux 服务器**（Debian/Ubuntu/CentOS/RHEL/Kali 等）上以 root 执行：
 
 ```bash
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash
 ```
 
 脚本会交互式问你（直接回车用默认值）：
@@ -1079,7 +1078,7 @@ curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh 
 
 ```bash
 # 全默认（二进制、直连）
-curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash -s -- -y
+curl -fsSL https://github.com/c1ayooo/4zreco/releases/latest/download/install.sh | sudo bash -s -- -y
 # 带代理 + 顺装常用渗透工具
 curl -fsSL .../install.sh | sudo bash -s -- --install-proxy=http://10.0.0.14:7897 --with-tools
 # Docker 形态
@@ -1087,22 +1086,22 @@ curl -fsSL .../install.sh | sudo bash -s -- --mode=docker
 ```
 
 幂等：重复执行 = 原地升级；`config.json` / `jwt.key` / 数据 / 数据库不动。
-卸载：`systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun`。
+卸载：`systemctl disable --now 4zreco 4zreco-hostd && rm -rf /opt/4zreco`。
 
 ### 方式二：Docker Compose 直跑（ghcr 已发布镜像）
 
 已经会用 Docker 的话，不需要 install.sh：
 
 ```bash
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
-cp .env.example .env      # 至少改 POSTGRES_PASSWORD；POJUN_TAG 可钉到具体版本 tag（默认跟随最新发布）
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco && cd 4zreco
+cp .env.example .env      # 至少改 POSTGRES_PASSWORD；ZRECO_TAG 可钉到具体版本 tag（默认跟随最新发布）
 docker compose up -d      # → http://127.0.0.1:8787
 ```
 
 **Windows（Docker Desktop，WSL2 后端）**：
 
 ```powershell
-git clone --depth 1 https://github.com/chu0119/Pojun.git pojun; cd pojun
+git clone --depth 1 https://github.com/c1ayooo/4zreco.git 4zreco; cd 4zreco
 copy .env.example .env    # 至少改 POSTGRES_PASSWORD
 docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
 # → http://127.0.0.1:8787
@@ -1114,11 +1113,11 @@ docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
 - **回连接收器**：容器内 direct 模式解析出的 LHOST 是容器网段 IP，外部目标连不到——
   在「监听器 / C2」页把出口形态设为 **manual**、地址填 Windows 宿主机的局域网 IP
   （`ipconfig` 查看），监听端口与映射端口 1:1 对应；Windows 防火墙放行对应端口；
-- 数据备份：`docker run --rm -v <项目名>_pojun-data:/data -v "%cd%:/backup" alpine tar czf /backup/pojun-data.tgz -C /data .`；
+- 数据备份：`docker run --rm -v <项目名>_pojun-data:/data -v "%cd%:/backup" alpine tar czf /backup/pojun-data.tgz -C /data .`；<!-- rename-compat: 上游技能仓库仍在旧名下 -->
 - 其余与 Linux 相同：镜像内置常用渗透工具链 / LibreOffice / Playwright，无需在
   Windows 宿主机安装任何工具链。建议 Docker Desktop 分配 ≥8G 内存。
 
-- 镜像 `ghcr.io/chu0119/pojun`，amd64/arm64 双架构，`POJUN_TAG` 默认 `latest`；
+- 镜像 `ghcr.io/c1ayooo/4zreco`，amd64/arm64 双架构，`ZRECO_TAG` 默认 `latest`；
   渗透工具随镜像内置（与二进制 `--with-tools` 同一套）：nmap / masscan /
   sqlmap / hydra / whatweb / nikto / ffuf / john / impacket / socat /
   proxychains / nuclei / httpx / subfinder / naabu / dnsx / katana / tlsx /
@@ -1131,8 +1130,8 @@ docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
 
 ### 方式三：下载预编译包（Linux / macOS，amd64 与 arm64）
 
-到 [Releases](https://github.com/chu0119/Pojun/releases) 下载对应平台包
-`pojun-<版本>-<平台>-<架构>.zip`（附 SHA256SUMS），解压后：
+到 [Releases](https://github.com/c1ayooo/4zreco/releases) 下载对应平台包
+`4zreco-<版本>-<平台>-<架构>.zip`（附 SHA256SUMS），解压后：
 
 ```bash
 cp config.example.json config.json   # 填好 database 连接
@@ -1152,7 +1151,7 @@ Homebrew + launchd，与 Linux 同款体验；下面的手动方式适合不想�
   Node ≥ 20（Playwright MCP）与 `uv`（FOFA MCP）按需安装；
 - 渗透工具链（nmap/sqlmap/nuclei 等）用 `brew install` 按需装，没有的工具
   「宿主环境」页会如实显示缺失——agent 会绕开缺失工具改用可用的；
-- 特权助手 `pojun-hostd` 与批量装工具是 Linux 体系，macOS 上不可用（影响：
+- 特权助手 `4zreco-hostd` 与批量装工具是 Linux 体系，macOS 上不可用（影响：
   「一键装齐」按钮不可用，其余功能完整）；
 - `masscan`/`nmap -sS` 等特权扫描需要 root/sudo，与 Linux 同理。
 
@@ -1161,11 +1160,11 @@ Homebrew + launchd，与 Linux 同款体验；下面的手动方式适合不想�
 ```bash
 cd web && npm ci && npm run build:static && cd ..
 cp -r web/out server/webui/dist
-CGO_ENABLED=0 go build -tags embedui -o pojun ./cmd/pojun
-CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # 可选：特权安装助手（Linux）
+CGO_ENABLED=0 go build -tags embedui -o 4zreco ./cmd/4zreco
+CGO_ENABLED=0 go build -o 4zreco-hostd ./cmd/4zreco-hostd   # 可选：特权安装助手（Linux）
 ./start.sh
 # 交叉编译其他平台示例（macOS Apple Silicon）：
-# CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o pojun-darwin-arm64 ./cmd/pojun
+# CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags embedui -o 4zreco-darwin-arm64 ./cmd/4zreco
 ```
 
 ### 公网部署
@@ -1179,23 +1178,26 @@ CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # 可选：特权安�
 **页面一键更新**（系统配置 → 版本与更新）：下载 → SHA256 校验 → 冒烟测试 →
 原子换装 → 失败自动回滚到上一版。升级只换程序不动数据，schema 幂等迁移。
 
+- **从改名前的版本（≤ v0.4.140）升级**：旧版更新器找的是旧资产名，一键更新不可用——
+  用上面的安装命令重装一次，目录、服务与数据自动迁移。详见
+  [部署手册 §0b](docs/部署手册.md)。
 - **进度跨刷新**：下载进度在进程内，但「进行中/阶段/百分比/版本」与「上次结果
   （running/staged/failed）」都会随 `/api/update/check` 返回；刷新页面后会自动
   接回 SSE，重复点更新遇到 409 也会接入现有进度，而不是只弹一句错误。
-- **更新专用代理**：`更新专用代理` 设置（或 `POJUN_UPDATE_PROXY`）只作用于
-  版本检查 / 整包下载 / hostd 跟随升级。解析顺序：页面设置 → `POJUN_UPDATE_PROXY`
-  → 装机代理（`POJUN_INSTALL_PROXY`）→ 全局代理 → 直连。**不改变任务的目标流量
+- **更新专用代理**：`更新专用代理` 设置（或 `ZRECO_UPDATE_PROXY`）只作用于
+  版本检查 / 整包下载 / hostd 跟随升级。解析顺序：页面设置 → `ZRECO_UPDATE_PROXY`
+  → 装机代理（`ZRECO_INSTALL_PROXY`）→ 全局代理 → 直连。**不改变任务的目标流量
   出口**；页面「测试」会真实请求一次 GitHub Release（20s 超时，固定地址）。
 
 ---
 
 ## 配置速查
 
-**数据库**（`config.json` 或 `POJUN_PG_DSN`）：
+**数据库**（`config.json` 或 `ZRECO_PG_DSN`）：
 
 ```json
-{ "database": { "host": "127.0.0.1", "port": 5432, "user": "pojun",
-                "password": "…", "dbname": "pojun", "sslmode": "disable" } }
+{ "database": { "host": "127.0.0.1", "port": 5432, "user": "zreco",
+                "password": "…", "dbname": "zreco", "sslmode": "disable" } }
 ```
 
 **LLM**：环境变量 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 可兜底，UI「LLM 配置」页
@@ -1220,7 +1222,7 @@ CGO_ENABLED=0 go build -o pojun-hostd ./cmd/pojun-hostd   # 可选：特权安�
 
 ```bash
 # 默认 0 = 关闭；设置为 30 表示最多注入 30 个工具 schema，其余按需检索
-POJUN_TOOL_VISIBILITY_LIMIT=30 ./start.sh
+ZRECO_TOOL_VISIBILITY_LIMIT=30 ./start.sh
 ```
 
 **OpenTelemetry（可选）**：
@@ -1274,16 +1276,16 @@ HTTP-01 / TLS-ALPN-01，IP 证书 shortlived 自动续期）。
 - **安装器**：`install.sh` 默认 `127.0.0.1:8787`；`--listen=0.0.0.0:8787` 放开所有
   接口，`--listen=<局域网IP>:8787` 只绑该网卡，`--listen=:8787` 等价所有接口（会告警）。
 - **Docker**：仓库根的 `docker-compose.yml` 宿主侧默认 `127.0.0.1:8787:8787`；
-  局域网直连用 `POJUN_BIND_IP=0.0.0.0 docker compose up -d`（不推荐）。容器内始终
+  局域网直连用 `ZRECO_BIND_IP=0.0.0.0 docker compose up -d`（不推荐）。容器内始终
   监听 `0.0.0.0:8787`，宿主限制只由 compose 的绑定地址负责。
 - **安装器生成的 compose**（`install.sh --mode=docker`）：宿主地址在生成时已展开成
-  字面量（如 `127.0.0.1:8787:8787`），因此 `POJUN_BIND_IP` **对它不生效**。放开需
+  字面量（如 `127.0.0.1:8787:8787`），因此 `ZRECO_BIND_IP` **对它不生效**。放开需
   重跑 `install.sh --mode=docker --listen=0.0.0.0:<端口>`，或直接修改
-  `/opt/pojun/docker-compose.yml` 的 ports 后 `docker compose up -d`。
+  `/opt/4zreco/docker-compose.yml` 的 ports 后 `docker compose up -d`。
 - **推荐**：公网只暴露 HTTPS 反向代理（上面的 nginx），后端继续绑回环。
 - **升级须知**：重跑 `install.sh` 会重写 systemd unit / launchd plist / 生成的
   compose 并重启服务，监听地址会回到 `127.0.0.1:8787`。保留旧的局域网直连必须
-  显式传 `--listen=0.0.0.0:<端口>`（仓库 compose 部署可用 `POJUN_BIND_IP=0.0.0.0`；
+  显式传 `--listen=0.0.0.0:<端口>`（仓库 compose 部署可用 `ZRECO_BIND_IP=0.0.0.0`；
   安装器生成的 compose 只认 `--listen`，见上一条）。
 - `docker-compose.bench.yml` 是测评镜像的有意例外：`network_mode: host` + 镜像
   CMD 的 `-addr :8787`，不受上述宿主发布限制。
@@ -1351,7 +1353,7 @@ Memory 知识库 / Filesystem / HexStrike 工具桥（150+ 安全工具桥接）
 
 ### 逐项对照
 
-| 维度 | 常见同类 | Pojun |
+| 维度 | 常见同类 | 4zreco |
 |---|---|---|
 | 完成判定 | LLM 自评「任务完成」即可收官 | 目标 + 验收标准 + `goal_met` 闸门，未全达成强制记未完成 |
 | 漏洞可信度 | 扫描器输出直接入库 | 机械验证凭据闸门 + L1-L4 证据分级 + 对抗式自检，critical/high 必须 L3+ |
@@ -1450,22 +1452,22 @@ go test ./...   # 连 PG 跑全量（CI 用 -p 1 串行防跨包死锁）
 cd web && npx tsc --noEmit && NEXT_EXPORT=1 npx next build
 ```
 
-- 后端：`go run ./cmd/pojun`（`-tags embedui` 内嵌前端）
+- 后端：`go run ./cmd/4zreco`（`-tags embedui` 内嵌前端）
 - 前端：`cd web && npm run dev`（`/api` 反代热更新）
 - Mock 预览：`cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
 评测：
 
 ```bash
-go run ./cmd/pojun-maint bench validate
-go run ./cmd/pojun-maint bench score --config config.json --scenario <id> --task <id>
-go run ./cmd/pojun-maint bench compare --a a.json --b b.json
+go run ./cmd/4zreco-maint bench validate
+go run ./cmd/4zreco-maint bench score --config config.json --scenario <id> --task <id>
+go run ./cmd/4zreco-maint bench compare --a a.json --b b.json
 ```
 
 项目结构：
 
 ```
-cmd/            程序入口（pojun 主服务 / pojun-hostd 特权助手 / pojun-maint 维护工具）
+cmd/            程序入口（4zreco 主服务 / 4zreco-hostd 特权助手 / 4zreco-maint 维护工具）
 agent/          多 Agent 层：planner / worker / mainagent / 领域工具（tools_*.go）
 db/             PostgreSQL 唯一存储：schema.sql（幂等迁移）+ 全部表 Store
 server/         HTTP 服务：路由 / 引擎调度 / Manager / 会话 / 报告 / 更新
@@ -1558,6 +1560,6 @@ docs/           设计文档 / 部署手册 / 能力对照
 
 <div align="center">
 
-**破军 · Pojun** — 找到防线的破口，并把破口证明给你看。
+**4zreco** — 找到防线的破口，并把破口证明给你看。
 
 </div>

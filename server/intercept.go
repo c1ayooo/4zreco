@@ -12,11 +12,11 @@ import (
 	"strings"
 
 	"github.com/Autumn-27/norma/llm"
-	"github.com/chu0119/pojun/db"
-	"github.com/chu0119/pojun/guard"
-	"github.com/chu0119/pojun/honeyguard"
-	"github.com/chu0119/pojun/intercept"
-	"github.com/chu0119/pojun/llmrec"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/guard"
+	"github.com/c1ayooo/4zreco/honeyguard"
+	"github.com/c1ayooo/4zreco/intercept"
+	"github.com/c1ayooo/4zreco/llmrec"
 )
 
 // judgeWorkerLane is the usage-ledger "worker" label for intercept fallback-judge
@@ -25,7 +25,7 @@ const judgeWorkerLane = "judge"
 
 // honeypotGuard returns a guard wired with the manager's interceptor plus the
 // honeypot countermeasure policy (issue #118), read from environment variables
-// (POJUN_HONEYPOT_GUARD / POJUN_HONEYPOT_MODE / POJUN_HONEYPOT_QUARANTINE_MODE).
+// (ZRECO_HONEYPOT_GUARD / ZRECO_HONEYPOT_MODE / ZRECO_HONEYPOT_QUARANTINE_MODE).
 // Used by both chat and task runtimes so every agent lane gets the same floor.
 func honeypotGuard(ic *intercept.Interceptor) *guard.Guard {
 	g := guard.NewWithInterceptor(ic)

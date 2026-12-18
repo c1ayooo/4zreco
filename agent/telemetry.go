@@ -12,7 +12,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	actool "github.com/Autumn-27/norma/tool"
-	"github.com/chu0119/pojun/telemetry"
+	"github.com/c1ayooo/4zreco/telemetry"
 )
 
 type tracedTool struct{ actool.CoreTool }

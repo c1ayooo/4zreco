@@ -1,4 +1,4 @@
-# Pojun i18n 术语表
+# 4zreco i18n 术语表
 
 > 翻译或新增文案前先读本表。同一术语在所有 namespace 中必须使用统一译法；产品概念优先于字面直译。
 > 全量翻译建议给模型提供页面上下文（源文件路径/组件名），而不是把单条中文孤立送译。
@@ -46,7 +46,7 @@
 
 以下保持原样，不翻译：
 
-- Pojun、破军（非中文界面统一写 Pojun）
+- 4zreco（各语言界面一律写 `4zreco`，不写成 `4Zreco`；全大写只用于 `4ZRECO` 这种常量语境）
 - C2、WebShell、PoC、JWT、GraphQL、OAuth、SAML、TOTP、MFA
 - nuclei、nmap、masscan、naabu、httpx、ffuf、gobuster、sqlmap、Burp、Metasploit、Playwright、Chromium
 - ScopeSentry、MCP、FOFA、Payload（产品术语按上下文）

@@ -166,6 +166,10 @@ func TestClassifyToolResult(t *testing.T) {
 	if got := classifyToolResult("list_findings", []byte(platformBlockMarker+" 禁止"), false); got != "blocked" {
 		t.Fatalf("平台拦截前缀对任何工具都应生效: %q", got)
 	}
+	// 改名前落库的历史结果是旧前缀，同样要判 blocked。
+	if got := classifyToolResult("Bash", []byte(legacyPlatformBlockMarker+" 此操作被禁止。"), false); got != "blocked" {
+		t.Fatalf("改名前的平台拦截前缀应判 blocked: %q", got)
+	}
 }
 
 // 日志前缀必须带出 agent 角色与归属 id——否则日志无法定位到具体意图。
