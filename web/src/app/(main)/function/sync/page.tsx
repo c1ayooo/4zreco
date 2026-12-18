@@ -5,6 +5,7 @@ import * as React from "react";
 import { AlertCircleIcon, CheckCircle2Icon, DownloadIcon, PlugZapIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { PageHeader } from "@/components/page-header";
 import { api } from "@/lib/api";
 import type { SSProject, SSTask } from "@/lib/types";
 
@@ -37,11 +37,7 @@ const ASSET_TYPES: { key: string; label: string }[] = [
 export default function AssetSyncPage() {
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader
-        eyebrow="TARGETS / SYNC"
-        title="ScopeSentry 同步"
-        description="从 ScopeSentry 项目/任务导入资产入库"
-      />
+      <PageHeader eyebrow="TARGETS / SYNC" title="ScopeSentry 同步" />
       <Tabs defaultValue="scopesentry">
         <TabsList>
           <TabsTrigger value="scopesentry">ScopeSentry</TabsTrigger>
@@ -144,7 +140,7 @@ function DataSourceCard({
           <StatusBadge status={status} loading={loading} />
         </CardTitle>
         <Button variant="ghost" size="sm" onClick={onChanged} disabled={loading}>
-          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> 刷新
+          <RefreshCwIcon className={loading ? "size-4 motion-safe:animate-spin" : "size-4"} /> 刷新
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -160,12 +156,10 @@ function DataSourceCard({
         ) : (
           <>
             {!status.configured && (
-              <p className="text-warning text-sm">
-                数据源已创建但未配置，请填写 MCP 地址与 API Key 后启用。
-              </p>
+              <p className="text-sm text-warning">数据源已创建但未配置，请填写 MCP 地址与 API Key 后启用。</p>
             )}
             {status.configured && !status.enabled && (
-              <p className="text-warning text-sm">数据源已配置但未启用，保存后将自动启用。</p>
+              <p className="text-sm text-warning">数据源已配置但未启用，保存后将自动启用。</p>
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
@@ -395,12 +389,12 @@ function SyncWorkbench() {
             />
           </div>
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-            <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
+            <RefreshCwIcon className={loading ? "size-4 motion-safe:animate-spin" : "size-4"} />
           </Button>
           <div className="flex-1" />
           <span className="text-muted-foreground text-xs">已选 {selected.size}</span>
           <Button onClick={runSync} disabled={syncing || selected.size === 0}>
-            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> 同步选中
+            <DownloadIcon className={syncing ? "size-4 motion-safe:animate-pulse" : "size-4"} /> 同步选中
           </Button>
         </div>
 

@@ -52,9 +52,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useSideQuestions } from "@/hooks/use-side-questions";
 import { api, sseUrl } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { MOCK } from "@/lib/mock/enabled";
 import { isBtwCommand } from "@/lib/side-questions";
-import { useT } from "@/lib/i18n/i18n-provider";
 import { taskAssetSourceLabel, taskAssetTypeLabel } from "@/lib/task-assets";
 import type {
   Activity,
@@ -194,7 +194,8 @@ function wireSessionKey(taskId: string, key: string): string {
 // "plan"/"system" 在字面上完全相同，共用一套 store/守卫就会把上一个任务的
 // 会话显示到当前任务里。
 function sessionKeyOf(a: Activity, taskId: string): string {
-  if (a.worker === "system" || a.kind === "llm_switch" || a.kind === "llm_failover") return taskScopedKey(taskId, "system");
+  if (a.worker === "system" || a.kind === "llm_switch" || a.kind === "llm_failover")
+    return taskScopedKey(taskId, "system");
   if (a.worker === "mainagent") return taskScopedKey(taskId, `main:${a.main_seg ?? 0}`); // one key per conversation segment
   if (a.worker === "planner") return taskScopedKey(taskId, "plan");
   if (a.intent_id) return taskScopedKey(taskId, `intent:${a.intent_id}`);
@@ -218,7 +219,7 @@ function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
 function statusIcon(status: SessionStatus) {
   switch (status) {
     case "running": // 执行中
-      return <Loader2Icon className="size-3.5 animate-spin text-info" />;
+      return <Loader2Icon className="size-3.5 text-info motion-safe:animate-spin" />;
     case "paused":
       return <PauseIcon className="size-3.5 text-warning" />;
     case "pending": // 待领取(open intent)
@@ -416,7 +417,7 @@ function SessionItem({
   ) : s.role === "worker" ? (
     statusIcon(s.status)
   ) : s.live ? (
-    <Loader2Icon className="size-3.5 animate-spin text-info" />
+    <Loader2Icon className="size-3.5 text-info motion-safe:animate-spin" />
   ) : null;
 
   const cancellable =
@@ -439,7 +440,7 @@ function SessionItem({
       >
         {icon ?? <span className="size-3.5 shrink-0" />}
         {s.intent_id && (
-          <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+          <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
             #{s.intent_id}
           </span>
         )}
@@ -460,13 +461,13 @@ function SessionItem({
         )}
         {hasPending && <ShieldAlertIcon className="size-3.5 shrink-0 text-warning" />}
         {!active && unread ? (
-          <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-info/15 px-1 font-medium text-[10px] text-info tabular-nums">
+          <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-info/15 px-1 font-medium text-[11px] text-info tabular-nums">
             {unread > 99 ? "99+" : unread}
           </span>
         ) : null}
         {s.live && (
-          <span className="inline-flex items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 font-medium text-[10px] text-info">
-            <span className="size-1 animate-pulse rounded-full bg-info" />
+          <span className="inline-flex items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 font-medium text-[11px] text-info">
+            <span className="size-1 rounded-full bg-info motion-safe:animate-pulse" />
             实时
           </span>
         )}
@@ -1230,10 +1231,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
   // 后台的继承本身是有用的（少干重复活、结论可复用），不需要改；这里只解决
   // **前端视图按任务分开**的问题：继承的折叠进一个可展开分组，默认收起。
   const workerSessions = React.useMemo(() => allIntents.map(intentToSession), [allIntents]);
-  const ownWorkerSessions = React.useMemo(
-    () => workerSessions.filter((s) => !s.inherited),
-    [workerSessions],
-  );
+  const ownWorkerSessions = React.useMemo(() => workerSessions.filter((s) => !s.inherited), [workerSessions]);
   // 继承的按来源任务分组（一个任务可以继承多个来源）。
   const inheritedWorkerGroups = React.useMemo(() => {
     const bySource = new Map<number, Session[]>();
@@ -1700,7 +1698,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       · {activeDisplayTitle}
                     </span>
                     {hiddenUnread > 0 && (
-                      <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-info/15 px-1 font-medium text-[10px] text-info tabular-nums lg:hidden">
+                      <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-info/15 px-1 font-medium text-[11px] text-info tabular-nums lg:hidden">
                         {hiddenUnread > 99 ? "99+" : hiddenUnread}
                       </span>
                     )}
@@ -1710,16 +1708,14 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               {!MOCK && (
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1 text-[10px]",
+                    "inline-flex items-center gap-1 text-[11px]",
                     sseLive ? "text-success" : "text-warning",
                   )}
-                  title={sseLive
-                    ? t("sessions.liveOk")
-                    : t("sessions.liveBroken")}
+                  title={sseLive ? t("sessions.liveOk") : t("sessions.liveBroken")}
                 >
                   {sseLive ? (
                     <>
-                      <span className="size-1 animate-pulse rounded-full bg-success" />
+                      <span className="size-1 rounded-full bg-success motion-safe:animate-pulse" />
                       {t("sessions.live")}
                     </>
                   ) : (
@@ -1751,8 +1747,9 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   </div>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {t("sessions.in")} {(taskTokens.input_tokens ?? 0).toLocaleString()} · {t("sessions.out")} {(taskTokens.output_tokens ?? 0).toLocaleString()} ·
-                  {t("sessions.cacheR")} {(taskTokens.cache_read_tokens ?? 0).toLocaleString()} · {t("sessions.cacheW")}{" "}
+                  {t("sessions.in")} {(taskTokens.input_tokens ?? 0).toLocaleString()} · {t("sessions.out")}{" "}
+                  {(taskTokens.output_tokens ?? 0).toLocaleString()} ·{t("sessions.cacheR")}{" "}
+                  {(taskTokens.cache_read_tokens ?? 0).toLocaleString()} · {t("sessions.cacheW")}{" "}
                   {(taskTokens.cache_write_tokens ?? 0).toLocaleString()}
                   {taskCost ? (
                     <>
@@ -1795,7 +1792,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground disabled:opacity-50"
                         >
                           {creatingMain ? (
-                            <Loader2Icon className="size-3.5 animate-spin" />
+                            <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                           ) : (
                             <PlusIcon className="size-3.5" />
                           )}
@@ -1836,7 +1833,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         className="mt-0.5 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-muted-foreground text-xs hover:bg-accent/50"
                       >
                         {loadingOlderIntents ? (
-                          <Loader2Icon className="size-3.5 animate-spin" />
+                          <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                         ) : (
                           <RotateCwIcon className="size-3.5" />
                         )}
@@ -1923,14 +1920,16 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 const title = isWorker
                   ? t("sessions.workerSession")
                   : active.role === "mainagent"
-                    ? tf("sessions.mainSessionTitle", `主 Agent · 会话 #${active.seg ? active.seg + 1 : 1}`, { n: (active.seg ?? 0) + 1 })
+                    ? tf("sessions.mainSessionTitle", `主 Agent · 会话 #${active.seg ? active.seg + 1 : 1}`, {
+                        n: (active.seg ?? 0) + 1,
+                      })
                     : active.title;
                 const titleEl = <span className="min-w-0 truncate font-medium text-sm">{title}</span>;
                 return meta?.json ? (
                   <Tooltip>
                     <TooltipTrigger asChild>{titleEl}</TooltipTrigger>
                     <TooltipContent side="bottom" align="start" className="max-h-80 max-w-sm overflow-auto p-0">
-                      <pre className="p-2 text-[10px] leading-relaxed">{JSON.stringify(meta.json, null, 2)}</pre>
+                      <pre className="p-2 text-[11px] leading-relaxed">{JSON.stringify(meta.json, null, 2)}</pre>
                     </TooltipContent>
                   </Tooltip>
                 ) : (
@@ -1965,13 +1964,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 <Badge variant="outline">来源任务 #{active.source_task_id} · 只读历史</Badge>
               )}
               {active.live && (
-                <span className="inline-flex items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 font-medium text-[10px] text-info">
-                  <span className="size-1 animate-pulse rounded-full bg-info" />
+                <span className="inline-flex items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 font-medium text-[11px] text-info">
+                  <span className="size-1 rounded-full bg-info motion-safe:animate-pulse" />
                   实时
                 </span>
               )}
               {activeState?.hasMore && (
-                <span className="text-[10px] text-muted-foreground" title="向上滚动加载更早历史">
+                <span className="text-[11px] text-muted-foreground" title="向上滚动加载更早历史">
                   ↑ 更早历史
                 </span>
               )}
@@ -2053,13 +2052,13 @@ export function SessionsTab({ taskId }: { taskId: string }) {
               <div className="min-w-0 max-w-full p-4" ref={contentRef}>
                 {activeState?.loadingMore && (
                   <div className="flex items-center justify-center gap-2 pb-2 text-muted-foreground text-xs">
-                    <Loader2Icon className="size-3.5 animate-spin" />
+                    <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                     {t("sessions.loadEarlier")}
                   </div>
                 )}
                 {showLoader ? (
                   <div className="flex items-center gap-2 pl-9 text-muted-foreground text-xs">
-                    <Loader2Icon className="size-3.5 animate-spin" />
+                    <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                     加载活动流…
                   </div>
                 ) : activeState?.error ? (
@@ -2127,9 +2126,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                     inputGroup
                     rows={1}
                     aria-label="给主 Agent 发消息"
-                    placeholder={
-                      mainBusy ? t("sessions.mainBusyPlaceholder") : t("sessions.mainPlaceholder")
-                    }
+                    placeholder={mainBusy ? t("sessions.mainBusyPlaceholder") : t("sessions.mainPlaceholder")}
                     value={input}
                     disabled={sending}
                     onValueChange={setInput}
@@ -2149,7 +2146,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                       title="上传文件"
                       aria-label="上传文件"
                     >
-                      {uploading ? <Loader2Icon className="animate-spin" /> : <PaperclipIcon />}
+                      {uploading ? <Loader2Icon className="motion-safe:animate-spin" /> : <PaperclipIcon />}
                     </InputGroupButton>
                     {mainBusy && isBtwCommand(input) && (
                       <InputGroupButton size="icon-xs" onClick={send} aria-label="发送旁路问题">
@@ -2166,7 +2163,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         title="停止当前执行"
                         aria-label="停止当前执行"
                       >
-                        {stopping ? <Loader2Icon className="animate-spin" /> : <SquareIcon />}
+                        {stopping ? <Loader2Icon className="motion-safe:animate-spin" /> : <SquareIcon />}
                       </InputGroupButton>
                     ) : (
                       <InputGroupButton
@@ -2178,7 +2175,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         title="发送消息"
                         aria-label="发送消息"
                       >
-                        {sending ? <Loader2Icon className="animate-spin" /> : <ArrowUpIcon />}
+                        {sending ? <Loader2Icon className="motion-safe:animate-spin" /> : <ArrowUpIcon />}
                       </InputGroupButton>
                     )}
                   </InputGroupAddon>
@@ -2211,7 +2208,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                   <InputGroupAddon align="block-end">
                     <span
                       className={cn(
-                        "px-1 text-[10px] text-muted-foreground tabular-nums",
+                        "px-1 text-[11px] text-muted-foreground tabular-nums",
                         workerMessageCharCount(workerMessage) > MAX_WORKER_MESSAGE_CHARS && "text-destructive",
                       )}
                     >
@@ -2233,7 +2230,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                         aria-label="暂停当前 Worker"
                       >
                         {controllingIntent === active.intent_id ? (
-                          <Loader2Icon className="animate-spin" />
+                          <Loader2Icon className="motion-safe:animate-spin" />
                         ) : (
                           <SquareIcon />
                         )}
@@ -2250,7 +2247,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           aria-label="直接继续执行"
                         >
                           {controllingIntent === active.intent_id ? (
-                            <Loader2Icon className="animate-spin" />
+                            <Loader2Icon className="motion-safe:animate-spin" />
                           ) : (
                             "直接继续"
                           )}
@@ -2358,7 +2355,7 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 disabled={!cancelIntent || controllingIntent !== null || !cancelReason.trim()}
                 onClick={() => cancelIntent && void controlWorker(cancelIntent, "cancel", cancelReason, deleteMode)}
               >
-                {controllingIntent ? <Loader2Icon className="animate-spin" /> : <Trash2Icon />}
+                {controllingIntent ? <Loader2Icon className="motion-safe:animate-spin" /> : <Trash2Icon />}
                 {deleteMode === "hard" ? "彻底删除" : "确认删除"}
               </AlertDialogAction>
             </AlertDialogFooter>

@@ -104,7 +104,7 @@ func (m *Manager) linkVulnIntelAssets() {
 			if alerted[assetID] {
 				continue
 			}
-			text := intelHintPrefix + vulnintel.FormatHint(ms, assetID)
+			text := vulnintel.FormatHint(ms, assetID) // FormatHint 已以 intelHintPrefix 开头
 			// "human" 作者位 = 平台注入的提示,与 UI 手工 add_hint 同源可见。
 			if _, err := ts.AddNode(db.KindHint, map[string]any{"text": text}, 0, "active", "human", []int64{assetID}); err != nil {
 				log.Printf("[vulnintel] 任务 %d 挂情报 hint 失败: %v", taskID, err)

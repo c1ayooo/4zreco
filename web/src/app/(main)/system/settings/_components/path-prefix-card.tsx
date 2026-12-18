@@ -77,7 +77,7 @@ export function PathPrefixCard() {
       if (enabled && next) {
         toast.success("路径前缀已启用，正在跳转到新地址…");
         // 用服务端返回的新前缀，不能用旧页面里的 withBase。
-        window.location.href = next + "/";
+        window.location.href = `${next}/`;
         return;
       }
       if (wasEnabled && !enabled) {
@@ -108,7 +108,7 @@ export function PathPrefixCard() {
       <CardContent className="space-y-4">
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2Icon className="size-4 animate-spin" />
+            <Loader2Icon className="size-4 motion-safe:animate-spin" />
             正在读取配置…
           </div>
         ) : loadError ? (
@@ -122,17 +122,12 @@ export function PathPrefixCard() {
           <>
             <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
               <div>
-                <div className="text-sm font-medium">启用路径前缀</div>
-                <div className="text-xs text-muted-foreground">
+                <div className="font-medium text-sm">启用路径前缀</div>
+                <div className="text-muted-foreground text-xs">
                   关闭时管理面在根路径（与升级前一致）。改动保存后立即生效，需要刷新页面。
                 </div>
               </div>
-              <Switch
-                aria-label="启用路径前缀"
-                checked={enabled}
-                onCheckedChange={setEnabled}
-                disabled={saving}
-              />
+              <Switch aria-label="启用路径前缀" checked={enabled} onCheckedChange={setEnabled} disabled={saving} />
             </div>
 
             <div className="space-y-1.5">
@@ -146,29 +141,24 @@ export function PathPrefixCard() {
                   className="font-mono"
                   disabled={saving || !enabled}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={randomize}
-                  disabled={saving || !enabled}
-                >
+                <Button type="button" variant="outline" onClick={randomize} disabled={saving || !enabled}>
                   <ShuffleIcon className="mr-1 size-4" />
                   随机生成
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-muted-foreground text-xs">
                 只允许字母、数字、<code>_</code> 与 <code>-</code>，以 <code>/</code> 开头、不以
-                <code>/</code> 结尾；保留段 <code>/api</code>、<code>/_next</code>、
-                <code>/login</code>、<code>/setup</code> 不可用。关闭前缀时保留配置，便于再次启用。
+                <code>/</code> 结尾；保留段 <code>/api</code>、<code>/_next</code>、<code>/login</code>、
+                <code>/setup</code> 不可用。关闭前缀时保留配置，便于再次启用。
               </p>
             </div>
 
             {enabled ? (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
+              <div className="rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
                 保存后当前页面会跳转到 <code className="font-mono">{prefix.trim() || "（未填写）"}/</code>。
-                安装器、Docker healthcheck 与监控仍探测根 <code>GET /api/health</code>（唯一豁免）；
-                其它根路径将返回 404。反向代理必须使用不带 URI 的{" "}
-                <code>proxy_pass http://127.0.0.1:8787;</code>，否则前缀会被反代提前剥掉。
+                安装器、Docker healthcheck 与监控仍探测根 <code>GET /api/health</code>（唯一豁免）； 其它根路径将返回
+                404。反向代理必须使用不带 URI 的 <code>proxy_pass http://127.0.0.1:8787;</code>
+                ，否则前缀会被反代提前剥掉。
               </div>
             ) : null}
 
@@ -187,7 +177,7 @@ export function PathPrefixCard() {
               </div>
               <Button onClick={() => void save()} disabled={saving || !password.trim()}>
                 {saving ? (
-                  <Loader2Icon className="mr-1 size-4 animate-spin" />
+                  <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
                 ) : (
                   <SaveIcon className="mr-1 size-4" />
                 )}

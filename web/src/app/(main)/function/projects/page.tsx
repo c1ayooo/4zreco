@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { ScopeTextEditor } from "@/components/scope-text-editor";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,7 +27,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -162,7 +162,8 @@ export default function ProjectsPage() {
     try {
       const r = await api.addProjectScope(scopeTarget.id, scopeText, scopeReason.trim());
       const problems = [...r.errors];
-      if (r.added === 0 && problems.length === 0) problems.push(tf("projects.scopeNoNew", "没有新增规则（可能全部与已有规则重复）"));
+      if (r.added === 0 && problems.length === 0)
+        problems.push(tf("projects.scopeNoNew", "没有新增规则（可能全部与已有规则重复）"));
       const summary =
         tf("projects.scopeAppended", "新增 {added} 条范围规则", { added: r.added }) +
         (r.skipped ? tf("projects.scopeSkipped", "，跳过重复 {n} 条", { n: r.skipped }) : "");
@@ -220,7 +221,12 @@ export default function ProjectsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-semibold text-xl tracking-tight">{tf("projects.title", "项目")}</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" className="h-8" onClick={() => void router.push("/function/tasks?create=1")}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8"
+            onClick={() => void router.push("/function/tasks?create=1")}
+          >
             <ListTodoIcon className="size-3.5" /> {tf("projects.newTask", "新建任务")}
           </Button>
           <Button size="sm" className="h-8" onClick={openCreate}>
@@ -285,8 +291,8 @@ export default function ProjectsPage() {
                   </Badge>
                 )}
               </div>
-              {p.description ? <p className="text-muted-foreground line-clamp-2 text-xs">{p.description}</p> : null}
-              <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+              {p.description ? <p className="line-clamp-2 text-muted-foreground text-xs">{p.description}</p> : null}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs tabular-nums">
                 <span className="inline-flex items-center gap-1">
                   <ListTodoIcon className="size-3" /> {tf("projects.tasks", "任务")} {p.task_count}
                 </span>
@@ -300,18 +306,18 @@ export default function ProjectsPage() {
               {p.scope.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {p.scope.slice(0, 3).map((r) => (
-                    <Badge key={r.id} variant="secondary" className="max-w-full px-1.5 py-0 font-mono text-[10px]">
+                    <Badge key={r.id} variant="secondary" className="max-w-full px-1.5 py-0 font-mono text-[11px]">
                       <span className="truncate">{r.raw}</span>
                     </Badge>
                   ))}
                   {p.scope.length > 3 && (
-                    <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                    <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
                       +{p.scope.length - 3}
                     </Badge>
                   )}
                 </div>
               )}
-              <div className="text-muted-foreground mt-auto flex items-center gap-1 pt-1 text-[11px]">
+              <div className="mt-auto flex items-center gap-1 pt-1 text-[11px] text-muted-foreground">
                 <span className="tabular-nums">{new Date(p.created_at).toLocaleDateString()}</span>
                 {/* 操作按钮叠在整卡点击层之上 */}
                 <span className="relative ml-auto flex items-center gap-0.5">
@@ -359,7 +365,7 @@ export default function ProjectsPage() {
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="text-destructive hover:text-destructive size-7"
+                    className="size-7 text-destructive hover:text-destructive"
                     aria-label={tf("projects.delete", "删除")}
                     title={tf("projects.delete", "删除")}
                     onClick={() => setDeleteTarget(p)}
@@ -377,7 +383,9 @@ export default function ProjectsPage() {
       <Dialog open={editTarget !== undefined} onOpenChange={(o) => !o && setEditTarget(undefined)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{editTarget === null ? tf("projects.createTitle", "新建项目") : tf("projects.editTitle", "编辑项目")}</DialogTitle>
+            <DialogTitle>
+              {editTarget === null ? tf("projects.createTitle", "新建项目") : tf("projects.editTitle", "编辑项目")}
+            </DialogTitle>
           </DialogHeader>
           <div className="flex flex-col gap-4">
             <Field>
@@ -423,7 +431,9 @@ export default function ProjectsPage() {
       <Dialog open={scopeTarget !== null} onOpenChange={(o) => !o && setScopeTarget(null)}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{tf("projects.scopeTitle", "项目范围 — {name}", { name: scopeTarget?.name ?? "" })}</DialogTitle>
+            <DialogTitle>
+              {tf("projects.scopeTitle", "项目范围 — {name}", { name: scopeTarget?.name ?? "" })}
+            </DialogTitle>
             <DialogDescription>
               {tf("projects.scopeDesc", "范围是项目的组织定义；在该项目下新建任务时种入任务的初始范围。")}
             </DialogDescription>
@@ -459,15 +469,19 @@ export default function ProjectsPage() {
               <div className="flex flex-col divide-y">
                 {scopeTarget.scope.map((rule) => (
                   <div key={rule.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                    <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                    <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[11px]">
                       {scopeKindLabel(rule.kind, tf)}
                     </Badge>
                     <span className="min-w-0 flex-1 truncate font-mono text-xs">{rule.raw}</span>
-                    {rule.reason && <span className="text-muted-foreground hidden max-w-48 truncate text-[11px] sm:inline">{rule.reason}</span>}
+                    {rule.reason && (
+                      <span className="hidden max-w-48 truncate text-[11px] text-muted-foreground sm:inline">
+                        {rule.reason}
+                      </span>
+                    )}
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      className="text-destructive hover:text-destructive size-6 shrink-0"
+                      className="size-6 shrink-0 text-destructive hover:text-destructive"
                       aria-label={tf("projects.delete", "删除")}
                       onClick={() => void removeScope(rule)}
                     >
@@ -485,7 +499,9 @@ export default function ProjectsPage() {
       <AlertDialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{tf("projects.deleteTitle", "删除项目「{name}」？", { name: deleteTarget?.name ?? "" })}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {tf("projects.deleteTitle", "删除项目「{name}」？", { name: deleteTarget?.name ?? "" })}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {tf(
                 "projects.deleteDesc",
@@ -496,11 +512,7 @@ export default function ProjectsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{tf("projects.cancel", "取消")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => void removeProject()}
-              disabled={deleting}
-            >
+            <AlertDialogAction variant="destructive" onClick={() => void removeProject()} disabled={deleting}>
               {deleting ? tf("projects.deleting", "删除中…") : tf("projects.delete", "删除")}
             </AlertDialogAction>
           </AlertDialogFooter>

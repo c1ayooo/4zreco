@@ -58,7 +58,7 @@ func (m *Manager) vulnIntelProxy() string {
 func (m *Manager) vulnIntelConfig() vulnintel.Config {
 	cfg := vulnintel.Config{
 		PocEnabled:   m.pg.GetBool(settingVulnIntelPocEnabled, false),
-		EPSSEnabled:  m.pg.GetBool(settingVulnIntelEPSSEnabled, false),
+		EPSSEnabled:  m.pg.GetBool(settingVulnIntelEPSSEnabled, true),
 		BackfillDays: intSetting(m.pg, settingVulnIntelBackfillDays, 0),
 	}
 	cfg.ProxyURL = m.vulnIntelProxy()
@@ -376,8 +376,8 @@ func (m *Manager) syncGhsaVersions(ctx context.Context) {
 	if len(res.Errors) > 0 {
 		log.Printf("[vulnintel] GHSA 本轮 %d 条出错（首个: %s）", len(res.Errors), res.Errors[0])
 	}
-	// 记游标：取本轮最晚的 updated。
-	latest := m.latestGhsaUpdated(ctx)
+	// 记游标：用本轮拉到的 advisory 里最晚的 updated_at（见 GhsaSyncResult.LatestUpdated）。
+	latest := res.LatestUpdated
 	if latest.After(since) {
 		_ = m.pg.SetSetting(settingVulnIntelGhsaCursor, latest.UTC().Format(time.RFC3339))
 		since = latest

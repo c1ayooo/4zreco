@@ -98,16 +98,16 @@ export function AgentPromptChain({
       <div className="grid gap-2">
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="grid gap-2">
-            <div className="h-6 w-40 animate-pulse rounded bg-muted/60" />
+            <div className="h-6 w-40 rounded bg-muted/60 motion-safe:animate-pulse" />
             {Array.from({ length: 4 }).map((__, j) => (
-              <div key={j} className="h-9 animate-pulse rounded-md border bg-muted/40" />
+              <div key={j} className="h-9 rounded-md border bg-muted/40 motion-safe:animate-pulse" />
             ))}
           </div>
         ))}
       </div>
     ) : pc.error ? (
-      <div className="rounded-lg border border-red-700/40 bg-red-700/5 p-4 dark:border-red-400/40 dark:bg-red-400/5">
-        <p className="font-medium text-red-700 text-sm dark:text-red-400">装配链读取失败</p>
+      <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4">
+        <p className="font-medium text-destructive text-sm">装配链读取失败</p>
         <p className="mt-1 text-muted-foreground text-xs">{pc.error}</p>
         <Button
           className="mt-3 text-xs focus-visible:ring-2 focus-visible:ring-foreground"

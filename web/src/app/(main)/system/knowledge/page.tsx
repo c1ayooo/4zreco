@@ -7,6 +7,7 @@
 // 漏洞类/平台/CVE），方便从「哪些问题没人查」「哪些维度条目多」反推补条目。
 
 import * as React from "react";
+
 import {
   BookOpenIcon,
   CheckIcon,
@@ -35,37 +36,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import type {
-  KnowledgeEntry,
-  KnowledgeEntryInput,
-  KnowledgeFacets,
-  KnowledgeRetrievalStats,
-} from "@/lib/types";
+import type { KnowledgeEntry, KnowledgeEntryInput, KnowledgeFacets, KnowledgeRetrievalStats } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZES = [10, 20, 50, 100];
@@ -219,7 +195,7 @@ function qualityBadge(score?: number) {
   return (
     <Badge
       variant={score >= 0.7 ? "default" : score >= 0.4 ? "secondary" : "outline"}
-      className="font-normal text-[10px] tabular-nums"
+      className="font-normal text-[11px] tabular-nums"
       title="启发式质量分（正文/命令/来源/证据强度）"
     >
       {(score * 100).toFixed(0)}
@@ -380,22 +356,24 @@ export default function KnowledgePage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div>
-        <div className="mb-1 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">SYSTEM / KNOWLEDGE</div>
+        <div className="mb-1 font-mono text-[11px] text-muted-foreground uppercase tracking-[0.14em]">
+          SYSTEM / KNOWLEDGE
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <BookOpenIcon className="h-5 w-5 text-muted-foreground" />
-          <h1 className="font-semibold text-xl tracking-tight">知识库</h1>
-          <Badge variant="secondary">{total}</Badge>
-        </div>
-        <div className="flex items-center gap-2">
-          {statChip("已采纳", "approved", "text-success")}
-          {statChip("草稿", "draft", "text-warning")}
-          {statChip("已弃用", "deprecated", "text-muted-foreground")}
-          <Button size="sm" onClick={openCreate}>
-            <PlusIcon className="size-4" />
-            新建
-          </Button>
-        </div>
+          <div className="flex items-center gap-2">
+            <BookOpenIcon className="h-5 w-5 text-muted-foreground" />
+            <h1 className="font-semibold text-xl tracking-tight">知识库</h1>
+            <Badge variant="secondary">{total}</Badge>
+          </div>
+          <div className="flex items-center gap-2">
+            {statChip("已采纳", "approved", "text-success")}
+            {statChip("草稿", "draft", "text-warning")}
+            {statChip("已弃用", "deprecated", "text-muted-foreground")}
+            <Button size="sm" onClick={openCreate}>
+              <PlusIcon className="size-4" />
+              新建
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -407,21 +385,15 @@ export default function KnowledgePage() {
           </div>
           <div className="rounded-md border px-3 py-2">
             <div className="text-muted-foreground text-xs">无结果率</div>
-            <div className="font-semibold text-lg tabular-nums">
-              {(retrieval.zero_result_rate * 100).toFixed(1)}%
-            </div>
+            <div className="font-semibold text-lg tabular-nums">{(retrieval.zero_result_rate * 100).toFixed(1)}%</div>
           </div>
           <div className="rounded-md border px-3 py-2">
             <div className="text-muted-foreground text-xs">P95 延迟</div>
-            <div className="font-semibold text-lg tabular-nums">
-              {Math.round(retrieval.p95_latency_ms)}ms
-            </div>
+            <div className="font-semibold text-lg tabular-nums">{Math.round(retrieval.p95_latency_ms)}ms</div>
           </div>
           <div className="rounded-md border px-3 py-2">
             <div className="text-muted-foreground text-xs">Actor+Task 归因率</div>
-            <div className="font-semibold text-lg tabular-nums">
-              {(retrieval.attributed_rate * 100).toFixed(1)}%
-            </div>
+            <div className="font-semibold text-lg tabular-nums">{(retrieval.attributed_rate * 100).toFixed(1)}%</div>
           </div>
         </div>
       ) : null}
@@ -540,7 +512,7 @@ export default function KnowledgePage() {
         </Select>
 
         <div className="ml-auto flex items-center gap-2 text-muted-foreground text-xs">
-          {loading && <Loader2Icon className="size-3.5 animate-spin" />}
+          {loading && <Loader2Icon className="size-3.5 motion-safe:animate-spin" />}
           <span className="tabular-nums">
             {total === 0 ? 0 : (page - 1) * size + 1}–{(page - 1) * size + items.length} / {total}
           </span>
@@ -587,7 +559,9 @@ export default function KnowledgePage() {
             {items.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="h-32 whitespace-normal text-center text-muted-foreground text-sm">
-                  {loading ? "加载中…" : "暂无知识条目。启动时会导入随包分发的 3 个 kb-pack（草稿/已采纳按 manifest）；也可点「新建」手工录入。"}
+                  {loading
+                    ? "加载中…"
+                    : "暂无知识条目。启动时会导入随包分发的 3 个 kb-pack（草稿/已采纳按 manifest）；也可点「新建」手工录入。"}
                 </TableCell>
               </TableRow>
             ) : (
@@ -598,11 +572,9 @@ export default function KnowledgePage() {
                       {e.title}
                     </div>
                     {e.description ? (
-                      <div className="mt-0.5 line-clamp-1 text-muted-foreground text-xs">
-                        {e.description}
-                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-muted-foreground text-xs">{e.description}</div>
                     ) : null}
-                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground sm:hidden">
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground sm:hidden">
                       <span>{STATUS_LABELS[e.status] ?? e.status}</span>
                       <span>·</span>
                       <span>{LAYER_LABELS[e.layer] ?? e.layer}</span>
@@ -619,7 +591,7 @@ export default function KnowledgePage() {
                   <TableCell className="hidden md:table-cell">
                     <div className="text-xs">{ORIGIN_LABELS[e.origin] ?? e.origin}</div>
                     {e.source ? (
-                      <div className="max-w-28 truncate text-[10px] text-muted-foreground" title={e.source}>
+                      <div className="max-w-28 truncate text-[11px] text-muted-foreground" title={e.source}>
                         {e.source}
                       </div>
                     ) : null}
@@ -627,12 +599,12 @@ export default function KnowledgePage() {
                   <TableCell className="hidden lg:table-cell">
                     <div className="flex flex-wrap gap-1">
                       {(e.products ?? []).slice(0, 2).map((p) => (
-                        <Badge key={`p-${p}`} variant="secondary" className="font-normal text-[10px]">
+                        <Badge key={`p-${p}`} variant="secondary" className="font-normal text-[11px]">
                           {p}
                         </Badge>
                       ))}
                       {(e.vuln_classes ?? []).slice(0, 2).map((c) => (
-                        <Badge key={`c-${c}`} variant="outline" className="font-normal text-[10px]">
+                        <Badge key={`c-${c}`} variant="outline" className="font-normal text-[11px]">
                           {c}
                         </Badge>
                       ))}
@@ -656,13 +628,7 @@ export default function KnowledgePage() {
                           <CheckIcon className="size-3.5" />
                         </Button>
                       )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        title="编辑"
-                        onClick={() => openEdit(e)}
-                      >
+                      <Button variant="ghost" size="icon" className="size-7" title="编辑" onClick={() => openEdit(e)}>
                         <PencilIcon className="size-3.5" />
                       </Button>
                       <Button
@@ -781,10 +747,7 @@ export default function KnowledgePage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label>证据强度</Label>
-                <Select
-                  value={form.confidence}
-                  onValueChange={(v) => setForm({ ...form, confidence: v })}
-                >
+                <Select value={form.confidence} onValueChange={(v) => setForm({ ...form, confidence: v })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -863,7 +826,7 @@ export default function KnowledgePage() {
               取消
             </Button>
             <Button onClick={save} disabled={saving}>
-              {saving && <Loader2Icon className="size-4 animate-spin" />}
+              {saving && <Loader2Icon className="size-4 motion-safe:animate-spin" />}
               保存
             </Button>
           </SheetFooter>

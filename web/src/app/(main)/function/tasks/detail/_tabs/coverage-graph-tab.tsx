@@ -1,30 +1,16 @@
 "use client";
 
 import * as React from "react";
+
 import type { Graph as G6Graph } from "@antv/g6";
-import {
-  AppWindow,
-  Building2,
-  Globe,
-  Link2,
-  type LucideIcon,
-  Radio,
-  RefreshCw,
-  Server,
-  Waypoints,
-} from "lucide-react";
+import { AppWindow, Building2, Globe, Link2, type LucideIcon, Radio, RefreshCw, Server, Waypoints } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { api } from "@/lib/api"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
 import type { CoverageAssetRef, CoverageAssetRefs, CoverageGraphEdge, CoverageGraphNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -335,7 +321,9 @@ function AssetSheet({
           <>
             <SheetHeader className="border-b p-4">
               <div className="flex items-center gap-2.5 pr-8">
-                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}>
+                <span
+                  className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}
+                >
                   <Icon className="size-4 text-primary-foreground" />
                 </span>
                 <div className="min-w-0">
@@ -472,7 +460,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   const [loading, setLoading] = React.useState(true);
   // 图引擎是动态 import 的独立 chunk：换装后旧标签页取它可能 404。失败必须可见，
   // 否则用户只看到一片空白、控制台在生产构建里也被剥离。
-  const [engineError, setEngineError] = React.useState<string | null>(null);
+  const [_engineError, setEngineError] = React.useState<string | null>(null);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const graphRef = React.useRef<G6Graph | null>(null);
@@ -514,7 +502,10 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   // 结构签名：只在可见节点/边集合变化时重建图 + 重跑布局，避免无谓抖动。
   const sig = React.useMemo(
     () =>
-      `${renderNodes.map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`).sort().join(",")}|${renderEdges.length}`,
+      `${renderNodes
+        .map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`)
+        .sort()
+        .join(",")}|${renderEdges.length}`,
     [renderNodes, renderEdges],
   );
 
@@ -662,8 +653,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
               {coverageEnabled && (
                 <>
                   {" "}
-                  · {t("cov.tested")}{" "}
-                  <span className="font-semibold text-success tabular-nums">{tested}</span>
+                  · {t("cov.tested")} <span className="font-semibold text-success tabular-nums">{tested}</span>
                 </>
               )}
             </span>
@@ -671,7 +661,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
             <span className="text-muted-foreground">{loading ? t("common.loading") : t("cov.empty")}</span>
           )}
           <Button variant="ghost" size="icon" className="size-6" onClick={fetchGraph} title="刷新">
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+            <RefreshCw className={cn("size-3.5", loading && "motion-safe:animate-spin")} />
           </Button>
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-1.5">
@@ -703,9 +693,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
             <span className="size-3 rounded-full border border-border border-dashed bg-muted" /> {t("cov.legendOut")}
           </span>
         </div>
-        <p className="border-border/60 border-t pt-2 text-muted-foreground/80 leading-relaxed">
-          {t("cov.hint")}
-        </p>
+        <p className="border-border/60 border-t pt-2 text-muted-foreground/80 leading-relaxed">{t("cov.hint")}</p>
       </div>
 
       <AssetSheet node={selectedAsset} taskId={taskId} onOpenChange={(o) => !o && setSelectedAsset(null)} />

@@ -253,14 +253,14 @@ export function C2NativeCard() {
           <CardTitle className="flex items-center gap-2 text-base">
             <TerminalIcon className="size-4" /> {t("c2n.title")}
           </CardTitle>
-          <p className="text-muted-foreground mt-1 text-xs">
+          <p className="mt-1 text-muted-foreground text-xs">
             HTTP Beacon 监听器 + 脚本植入体（PowerShell 7 / Python）。植入体注册后
             <b>必须人工审批</b>才会上线；拒绝为终态。base_url 需目标可达，公网端口自行放行。
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading}>
-            <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
+            <RefreshCwIcon className={loading ? "size-4 motion-safe:animate-spin" : "size-4"} />
           </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <PlusIcon className="size-4" /> {t("c2n.new")}
@@ -268,7 +268,7 @@ export function C2NativeCard() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Table className="table-fixed w-full">
+        <Table className="w-full table-fixed">
           <TableHeader>
             <TableRow>
               <TableHead className="w-28">{t("tasks.table.name")}</TableHead>
@@ -282,7 +282,7 @@ export function C2NativeCard() {
           <TableBody>
             {listeners.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-muted-foreground py-8 text-center text-sm">
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground text-sm">
                   {loading ? t("common.loading") : t("c2n.empty")}
                 </TableCell>
               </TableRow>
@@ -302,7 +302,7 @@ export function C2NativeCard() {
                     >
                       {l.name}
                     </button>
-                    <div className="text-[10px] text-muted-foreground">
+                    <div className="text-[11px] text-muted-foreground">
                       #{l.id} · 任务 {l.task_id}
                     </div>
                   </TableCell>
@@ -312,7 +312,9 @@ export function C2NativeCard() {
                   <TableCell>{statusBadge(l.status)}</TableCell>
                   <TableCell className="text-xs">
                     {online}
-                    {waiting > 0 && <span className="text-muted-foreground">（{t("c2n.pendingN", { n: waiting })}）</span>}
+                    {waiting > 0 && (
+                      <span className="text-muted-foreground">（{t("c2n.pendingN", { n: waiting })}）</span>
+                    )}
                   </TableCell>
                   <TableCell className="truncate font-mono text-xs" title={l.base_url}>
                     {l.base_url || "—"}
@@ -339,7 +341,7 @@ export function C2NativeCard() {
                         <KeyRoundIcon className="size-4" />
                       </Button>
                       <Button variant="ghost" size="icon" title="删除" onClick={() => void remove(l)}>
-                        <Trash2Icon className="text-destructive size-4" />
+                        <Trash2Icon className="size-4 text-destructive" />
                       </Button>
                     </div>
                   </TableCell>
@@ -351,16 +353,18 @@ export function C2NativeCard() {
 
         <div className="grid gap-3 lg:grid-cols-2">
           <div className="rounded-lg border">
-            <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-medium">
+            <div className="flex items-center justify-between border-b px-3 py-2 font-medium text-xs">
               <span className="flex items-center gap-1">
                 <MonitorIcon className="size-3.5" /> {t("c2n.sessions")}（{visibleSessions.length}
                 {pendingCount > 0 && <>，{t("c2n.pendingN", { n: pendingCount })}</>}）
               </span>
-              <span className="text-muted-foreground">{selectedListener ? t("c2n.pickedListener") : t("c2n.allListeners")}</span>
+              <span className="text-muted-foreground">
+                {selectedListener ? t("c2n.pickedListener") : t("c2n.allListeners")}
+              </span>
             </div>
             <div className="max-h-72 overflow-auto">
               {visibleSessions.length === 0 && (
-                <p className="text-muted-foreground p-3 text-xs">{t("c2n.noSessions")}</p>
+                <p className="p-3 text-muted-foreground text-xs">{t("c2n.noSessions")}</p>
               )}
               {visibleSessions.map((s) => (
                 <div
@@ -379,10 +383,10 @@ export function C2NativeCard() {
                     <span className="min-w-0 flex-1 truncate" title={`${s.username}@${s.host}`}>
                       {s.username}@{s.host}
                     </span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
                       {s.os}/{s.arch}
                     </span>
-                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground" title={s.remote_addr}>
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={s.remote_addr}>
                       {s.remote_addr}
                     </span>
                   </button>
@@ -400,7 +404,7 @@ export function C2NativeCard() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="text-destructive h-6 px-2"
+                        className="h-6 px-2 text-destructive"
                         disabled={approving === s.id}
                         title="拒绝（终态，密钥丢弃）"
                         onClick={() => void decideSession(s, false)}
@@ -415,7 +419,7 @@ export function C2NativeCard() {
           </div>
 
           <div className="rounded-lg border">
-            <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-medium">
+            <div className="flex items-center justify-between border-b px-3 py-2 font-medium text-xs">
               <span>{t("c2n.taskConsole")}</span>
               <span className="text-muted-foreground">
                 {selectedSession
@@ -439,7 +443,9 @@ export function C2NativeCard() {
                     <Badge variant="outline" className="font-mono">
                       #{t.id}
                     </Badge>
-                    <Badge variant={t.status === "done" ? "default" : t.status === "failed" ? "destructive" : "secondary"}>
+                    <Badge
+                      variant={t.status === "done" ? "default" : t.status === "failed" ? "destructive" : "secondary"}
+                    >
                       {c2Label(t.status)}
                     </Badge>
                     {t.approval_status !== "approved" && (
@@ -453,7 +459,9 @@ export function C2NativeCard() {
                         <Button
                           size="sm"
                           className="h-6 px-2"
-                          onClick={() => void api.c2NativeApprove(t.id, true).then(() => loadTasks(selectedSession!.id))}
+                          onClick={() =>
+                            void api.c2NativeApprove(t.id, true).then(() => loadTasks(selectedSession!.id))
+                          }
                         >
                           批准
                         </Button>
@@ -461,14 +469,18 @@ export function C2NativeCard() {
                           size="sm"
                           variant="outline"
                           className="h-6 px-2"
-                          onClick={() => void api.c2NativeApprove(t.id, false).then(() => loadTasks(selectedSession!.id))}
+                          onClick={() =>
+                            void api.c2NativeApprove(t.id, false).then(() => loadTasks(selectedSession!.id))
+                          }
                         >
                           拒绝
                         </Button>
                       </>
                     )}
                   </div>
-                  {t.output && <pre className="mt-1 max-h-32 overflow-auto break-words whitespace-pre-wrap">{t.output}</pre>}
+                  {t.output && (
+                    <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words">{t.output}</pre>
+                  )}
                   {t.error && <p className="mt-1 text-destructive">{t.error}</p>}
                 </div>
               ))}
@@ -487,18 +499,22 @@ export function C2NativeCard() {
                   placeholder={
                     selectedSession && selectedSession.status === "online" ? "id / whoami" : "先选择一条在线会话"
                   }
-                  disabled={!selectedSession || selectedSession.status !== "online"}
+                  disabled={selectedSession?.status !== "online"}
                   className="font-mono text-xs"
                 />
                 <Button
                   onClick={() => void run()}
-                  disabled={!selectedSession || selectedSession.status !== "online" || !command.trim() || running}
+                  disabled={selectedSession?.status !== "online" || !command.trim() || running}
                 >
                   <SendIcon className="size-4" /> {t("c2n.dispatch")}
                 </Button>
               </div>
-              <label className="text-muted-foreground mt-1 flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} />
+              <label className="mt-1 flex items-center gap-2 text-muted-foreground text-xs">
+                <input
+                  type="checkbox"
+                  checked={requireApproval}
+                  onChange={(e) => setRequireApproval(e.target.checked)}
+                />
                 {t("c2n.approveFirst")}
               </label>
             </div>
@@ -507,11 +523,13 @@ export function C2NativeCard() {
 
         {selectedListener && events.length > 0 && (
           <div className="rounded-lg border">
-            <div className="border-b px-3 py-2 text-xs font-medium">{t("c2n.events")}</div>
+            <div className="border-b px-3 py-2 font-medium text-xs">{t("c2n.events")}</div>
             <div className="max-h-40 overflow-auto p-3 text-xs">
               {events.map((e) => (
                 <div key={e.id} className="flex gap-2 border-b py-1 last:border-0">
-                  <span className="shrink-0 text-muted-foreground">{new Date(e.created_at).toLocaleTimeString("zh-CN")}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {new Date(e.created_at).toLocaleTimeString("zh-CN")}
+                  </span>
                   <Badge variant={e.level === "error" ? "destructive" : "outline"} className="h-5 shrink-0">
                     {e.category || e.level}
                   </Badge>
@@ -535,11 +553,19 @@ export function C2NativeCard() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>任务 ID</Label>
-                <Input value={form.task_id} onChange={(e) => setForm({ ...form, task_id: e.target.value })} placeholder="必填" />
+                <Input
+                  value={form.task_id}
+                  onChange={(e) => setForm({ ...form, task_id: e.target.value })}
+                  placeholder="必填"
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>名称</Label>
-                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="可空" />
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="可空"
+                />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -549,7 +575,11 @@ export function C2NativeCard() {
               </div>
               <div className="space-y-1.5">
                 <Label>端口</Label>
-                <Input value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} placeholder="1024-65535" />
+                <Input
+                  value={form.port}
+                  onChange={(e) => setForm({ ...form, port: e.target.value })}
+                  placeholder="1024-65535"
+                />
               </div>
             </div>
             <div className="space-y-1.5">
@@ -577,14 +607,18 @@ export function C2NativeCard() {
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>生成载荷 · {payloadFor?.name}</DialogTitle>
-            <DialogDescription>脚本含 bootstrap secret，只显示这一次；请立即投递或保存，不要粘贴到日志/聊天。</DialogDescription>
+            <DialogDescription>
+              脚本含 bootstrap secret，只显示这一次；请立即投递或保存，不要粘贴到日志/聊天。
+            </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1.5">
               <Label>目标系统</Label>
               <Select
                 value={payloadForm.os}
-                onValueChange={(v) => setPayloadForm({ ...payloadForm, os: v, format: v === "windows" ? "powershell" : "python" })}
+                onValueChange={(v) =>
+                  setPayloadForm({ ...payloadForm, os: v, format: v === "windows" ? "powershell" : "python" })
+                }
               >
                 <SelectTrigger className="w-32">
                   <SelectValue />

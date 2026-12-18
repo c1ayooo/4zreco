@@ -4,18 +4,18 @@ import { useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { LanguageSwitcher } from "@/components/console/language-switcher";
 import { AlertTriangle, ShieldHalf } from "lucide-react";
 
+import { LanguageSwitcher } from "@/components/console/language-switcher";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
-import { useT } from "@/lib/i18n/i18n-provider";
-import { withBase } from "@/lib/base-path";
 import { auth } from "@/lib/auth";
+import { withBase } from "@/lib/base-path";
+import { useT } from "@/lib/i18n/i18n-provider";
 
 // 认证页防指纹约定（公网部署场景）：
 //   1. 文案与结构不出现产品名、不引用 /logo.png（图片哈希最容易被测绘）；
@@ -85,7 +85,9 @@ export default function LoginPage() {
     if (err.status === 429) return err.message || t("auth.login.rateLimited");
     if (err.status === 503) return err.message || t("auth.login.mfaUnavailable");
     if (mfaStage) {
-      return err.status === 401 ? err.message || t("auth.login.wrongCode") : err.message || tf("auth.login.verifyFailed", "验证失败，请稍后再试");
+      return err.status === 401
+        ? err.message || t("auth.login.wrongCode")
+        : err.message || tf("auth.login.verifyFailed", "验证失败，请稍后再试");
     }
     if (err.status === 403 && err.message.includes("未初始化")) return t("auth.login.notInitialized");
     if (err.status === 401) return t("auth.login.wrongCredentials");
@@ -123,7 +125,9 @@ export default function LoginPage() {
 
     const payload = recoveryMode ? { recovery_code: recoveryCode.trim() } : { code: code.trim() };
     if (recoveryMode ? !payload.recovery_code : !/^\d{6}$/.test(payload.code ?? "")) {
-      setError(recoveryMode ? tf("auth.login.needRecovery", "请输入恢复码") : tf("auth.login.needTotp", "请输入 6 位验证码"));
+      setError(
+        recoveryMode ? tf("auth.login.needRecovery", "请输入恢复码") : tf("auth.login.needTotp", "请输入 6 位验证码"),
+      );
       return;
     }
     setLoading(true);
@@ -144,7 +148,7 @@ export default function LoginPage() {
     return (
       <div role="status" className="flex min-h-dvh items-center justify-center text-muted-foreground">
         <div className="flex items-center gap-3">
-          <ShieldHalf className="size-5 animate-pulse text-primary" />
+          <ShieldHalf className="size-5 text-primary motion-safe:animate-pulse" />
           {t("auth.login.checking")}
         </div>
       </div>
@@ -153,7 +157,7 @@ export default function LoginPage() {
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden p-6">
-      <div className="absolute right-4 top-4 z-10">
+      <div className="absolute top-4 right-4 z-10">
         <LanguageSwitcher />
       </div>
       {/* 背景：双层动画光晕 + 细网格 + 底部渐隐 */}
@@ -178,12 +182,12 @@ export default function LoginPage() {
           style={{ background: "radial-gradient(ellipse, hsl(210 80% 50%) 0%, transparent 70%)" }}
         />
         <div
-          className="absolute left-1/2 top-1/2 h-[80vh] w-[60vw] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-[0.04]"
+          className="absolute top-1/2 left-1/2 h-[80vh] w-[60vw] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-[0.04]"
           style={{ background: "radial-gradient(ellipse, hsl(var(--primary)) 0%, transparent 70%)" }}
         />
       </div>
 
-      <div className="relative w-full max-w-sm animate-in fade-in slide-in-from-bottom-6 duration-500">
+      <div className="fade-in slide-in-from-bottom-6 relative w-full max-w-sm animate-in duration-500">
         <div className="rounded-2xl border bg-card/80 p-8 shadow-xl backdrop-blur-md">
           <div className="mb-8 flex flex-col items-center gap-4 text-center">
             <div className="relative">
@@ -219,7 +223,9 @@ export default function LoginPage() {
             {stage === "password" ? (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="username" className="text-muted-foreground text-xs">{t("auth.login.username")}</Label>
+                  <Label htmlFor="username" className="text-muted-foreground text-xs">
+                    {t("auth.login.username")}
+                  </Label>
                   <Input
                     id="username"
                     value="4ZRECO"
@@ -228,7 +234,9 @@ export default function LoginPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="password" className="text-muted-foreground text-xs">{t("auth.login.password")}</Label>
+                  <Label htmlFor="password" className="text-muted-foreground text-xs">
+                    {t("auth.login.password")}
+                  </Label>
                   <div className="relative">
                     <Input
                       id="password"
@@ -244,7 +252,7 @@ export default function LoginPage() {
                     />
                     <div
                       aria-hidden
-                      className={`absolute -bottom-px left-1/2 h-px -translate-x-1/2 bg-primary transition-all duration-300 ${
+                      className={`absolute -bottom-px left-1/2 h-px -translate-x-1/2 bg-primary transition-[width,opacity] duration-300 ${
                         focused ? "w-full opacity-100" : "w-0 opacity-0"
                       }`}
                     />
@@ -299,9 +307,7 @@ export default function LoginPage() {
                     />
                   )}
                   <p className="text-muted-foreground text-xs">
-                    {recoveryMode
-                      ? t("auth.login.recoveryHint")
-                      : t("auth.login.totpHint")}
+                    {recoveryMode ? t("auth.login.recoveryHint") : t("auth.login.totpHint")}
                   </p>
                 </div>
                 <div className="flex items-center justify-between text-xs">
@@ -330,12 +336,10 @@ export default function LoginPage() {
                 </div>
               </>
             )}
-            {error && (
-              <p className="animate-in fade-in slide-in-from-top-1 text-destructive text-sm">{error}</p>
-            )}
+            {error && <p className="fade-in slide-in-from-top-1 animate-in text-destructive text-sm">{error}</p>}
             <Button
               type="submit"
-              className="h-10 w-full font-medium tracking-wide transition-all duration-200 hover:shadow-md"
+              className="h-10 w-full font-medium tracking-wide transition-shadow duration-200 hover:shadow-md"
               disabled={
                 loading ||
                 (stage === "password"
@@ -347,7 +351,7 @@ export default function LoginPage() {
             >
               {loading ? (
                 <span className="flex items-center gap-2">
-                  <span className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  <span className="inline-block size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />
                   {stage === "totp" ? t("auth.login.verifying") : t("auth.login.signingIn")}
                 </span>
               ) : stage === "totp" ? (
@@ -359,9 +363,7 @@ export default function LoginPage() {
           </form>
         </div>
 
-        <p className="mt-6 text-center text-muted-foreground/60 text-xs">
-          {t("auth.login.restricted")}
-        </p>
+        <p className="mt-6 text-center text-muted-foreground/60 text-xs">{t("auth.login.restricted")}</p>
       </div>
 
       <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
@@ -377,16 +379,12 @@ export default function LoginPage() {
             onScroll={handleTermsScroll}
             className="max-h-[55vh] space-y-4 overflow-y-auto px-6 py-5 text-muted-foreground text-sm leading-relaxed"
           >
-            <p>
-              本系统仅供授权人员在合法授权范围内开展安全评估工作。登录即表示您确认已理解并接受以下约束：
-            </p>
+            <p>本系统仅供授权人员在合法授权范围内开展安全评估工作。登录即表示您确认已理解并接受以下约束：</p>
             <ul className="ml-5 list-disc space-y-2">
               <li>
                 仅可对**已获得明确书面授权**的目标开展测试；对任何未授权系统发起扫描、探测或利用均属违规乃至违法行为；
               </li>
-              <li>
-                本系统具备在服务器上执行命令的能力——请妥善保管访问凭据，凭据泄露等同于服务器控制权泄露；
-              </li>
+              <li>本系统具备在服务器上执行命令的能力——请妥善保管访问凭据，凭据泄露等同于服务器控制权泄露；</li>
               <li>
                 系统内置拦截与审批机制用于降低误操作风险，但不构成对使用合法性的担保；使用产生的全部法律责任由使用者自行承担；
               </li>

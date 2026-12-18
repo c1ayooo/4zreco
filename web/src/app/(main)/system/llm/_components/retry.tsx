@@ -303,7 +303,7 @@ export function RetryPolicyPanel() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed p-10 text-muted-foreground text-sm">
-        <Loader2Icon className="size-4 animate-spin" /> 读取重试策略…
+        <Loader2Icon className="size-4 motion-safe:animate-spin" /> 读取重试策略…
       </div>
     );
   }
@@ -327,7 +327,7 @@ export function RetryPolicyPanel() {
 
       <div className="flex gap-2">
         <Button onClick={save} disabled={saving}>
-          {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
+          {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <SaveIcon />}
           保存
         </Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>

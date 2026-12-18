@@ -2,42 +2,9 @@
 
 import * as React from "react";
 
-import {
-  Loader2Icon,
-  PlugZapIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  StarIcon,
-  Trash2Icon,
-  ZapIcon,
-} from "lucide-react";
+import { Loader2Icon, PlugZapIcon, PlusIcon, RotateCcwIcon, StarIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,11 +15,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
-import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride } from "@/lib/types";
+import type { LLMPoolMember, LLMPoolStatus, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ProfileSheet } from "./_components/profile-sheet";
@@ -62,9 +36,9 @@ import { humanizeTestError } from "./_components/shared";
 
 // 卡片上协议徽章的配色：anthropic 橙 / openai 绿 / responses 蓝，一眼区分协议族。
 const FORMAT_BADGE_CLS: Record<string, string> = {
-  anthropic: "border-orange-500/40 text-orange-600 dark:text-orange-400",
-  openai: "border-emerald-500/40 text-emerald-600 dark:text-emerald-400",
-  "openai-responses": "border-sky-500/40 text-sky-600 dark:text-sky-400",
+  anthropic: "border-warning/40 text-warning",
+  openai: "border-success/40 text-success",
+  "openai-responses": "border-info/40 text-info",
 };
 
 // 「视觉」徽标的 hover 说明：结论是怎么来的（实测 / 用户指定 / 预设 / 名字推断）。
@@ -103,11 +77,11 @@ function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   if (m?.state === "degraded") {
     return {
       label: `异常 · 失败 ${m.fails} 次`,
-      cls: "border-amber-500/50 text-amber-600 dark:text-amber-400",
+      cls: "border-warning/50 text-warning",
       hint: m.last_error,
     };
   }
-  return { label: "正常", cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" };
+  return { label: "正常", cls: "border-success/50 text-success" };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -247,7 +221,7 @@ function PoolSheet({
                         </span>
                         <span className="font-medium">{m.name}</span>
                         {m.active && (
-                          <Badge variant="outline" className="border-amber-400/50 text-amber-500">
+                          <Badge variant="outline" className="border-warning/50 text-warning">
                             激活
                           </Badge>
                         )}
@@ -376,9 +350,17 @@ export default function LLMPage() {
       const c = await api.llmCheck(p.format, p.base_url ?? "", "", p.proxy ?? "", Number(p.id), p.user_agent ?? "");
       if (c.ok) {
         const t = await api.testLLM(
-          p.format, p.model, p.base_url ?? "", "", p.proxy ?? "",
-          p.thinking_type ?? "", p.reasoning_effort ?? "", Number(p.id),
-          p.streaming ?? true, p.session_header_key ?? "", p.user_agent ?? "",
+          p.format,
+          p.model,
+          p.base_url ?? "",
+          "",
+          p.proxy ?? "",
+          p.thinking_type ?? "",
+          p.reasoning_effort ?? "",
+          Number(p.id),
+          p.streaming ?? true,
+          p.session_header_key ?? "",
+          p.user_agent ?? "",
         );
         if (t.ok) toast.success(`「${p.name}」连通正常 · ${t.latency_ms ?? "?"}ms · ${t.model ?? p.model}`);
         else toast.error(`「${p.name}」实测失败：${humanizeTestError(t.error ?? "")}`, { duration: 10000 });
@@ -417,15 +399,12 @@ export default function LLMPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-semibold text-xl tracking-tight">LLM</h1>
-          <p className="text-muted-foreground text-sm">
-            {t("llm.pageDesc")}
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
             <ZapIcon /> {t("llm.poolConfig")}
             {poolOn && (
-              <Badge variant="outline" className="ml-1 border-emerald-500/50 text-emerald-600 dark:text-emerald-400">
+              <Badge variant="outline" className="ml-1 border-success/50 text-success">
                 {t("llm.poolOn")}
               </Badge>
             )}
@@ -462,7 +441,7 @@ export default function LLMPage() {
                   }}
                   className={cn(
                     "cursor-pointer gap-0 py-4 outline-none transition-colors hover:border-foreground/30",
-                    p.is_default && "border-amber-400/50 bg-amber-400/5",
+                    p.is_default && "border-warning/50 bg-warning/5",
                   )}
                 >
                   <CardContent className="grid gap-2 px-4">
@@ -470,7 +449,7 @@ export default function LLMPage() {
                       <StarIcon
                         className={cn(
                           "mt-0.5 size-4 shrink-0",
-                          p.is_default ? "fill-amber-400 text-amber-400" : "text-muted-foreground",
+                          p.is_default ? "fill-warning text-warning" : "text-muted-foreground",
                         )}
                       />
                       <div className="min-w-0 flex-1">
@@ -480,12 +459,14 @@ export default function LLMPage() {
                             {p.format}
                           </Badge>
                           {p.prompt?.trim() && (
-                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">独立提示词</Badge>
+                            <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                              独立提示词
+                            </Badge>
                           )}
                           {p.vision && (
                             <Badge
                               variant="outline"
-                              className="border-sky-500/40 px-1.5 py-0 text-[10px] text-sky-600 dark:text-sky-400"
+                              className="border-info/40 px-1.5 py-0 text-[11px] text-info"
                               title={`视觉：支持图片输入（${VISION_SOURCE_LABELS[p.vision_source ?? "default"] ?? p.vision_source}）`}
                             >
                               视觉
@@ -536,7 +517,7 @@ export default function LLMPage() {
                           void quickTest(p);
                         }}
                       >
-                        {quickTesting === p.id ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
+                        {quickTesting === p.id ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugZapIcon />}
                         {t("llm.test")}
                       </Button>
                       <Button
@@ -588,19 +569,27 @@ export default function LLMPage() {
       <PoolSheet open={poolOpen} onOpenChange={setPoolOpen} pool={pool} onReload={loadPool} />
 
       {/* ── 删除二次确认 ── */}
-      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => { if (!o) setPendingDelete(null); }}>
+      <AlertDialog
+        open={!!pendingDelete}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{tf("llm.deleteTitle", "删除 LLM 配置「{name}」？", { name: pendingDelete?.name })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("llm.deleteBody")}
-            </AlertDialogDescription>
+            <AlertDialogTitle>
+              {tf("llm.deleteTitle", "删除 LLM 配置「{name}」？", { name: pendingDelete?.name })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("llm.deleteBody")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
             <AlertDialogAction
               disabled={deleting}
-              onClick={(e) => { e.preventDefault(); if (pendingDelete) void remove(pendingDelete); }}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) void remove(pendingDelete);
+              }}
             >
               {deleting ? tf("common.deleting", "删除中…") : t("common.delete")}
             </AlertDialogAction>

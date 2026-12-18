@@ -133,7 +133,7 @@ export function MFACard() {
 
   const downloadCodes = () => {
     if (!recoveryCodes) return;
-    const blob = new Blob([recoveryCodes.join("\n") + "\n"], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob([`${recoveryCodes.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -149,20 +149,18 @@ export function MFACard() {
           <KeyRoundIcon className="size-4" />
           两步验证（TOTP）
           {status ? (
-            <Badge variant={status.enabled ? "default" : "secondary"}>
-              {status.enabled ? "已启用" : "未启用"}
-            </Badge>
+            <Badge variant={status.enabled ? "default" : "secondary"}>{status.enabled ? "已启用" : "未启用"}</Badge>
           ) : null}
         </CardTitle>
         <CardDescription>
-          启用后，仅凭密码无法登录：还需输入身份验证器中的 6 位验证码或一枚一次性恢复码。
-          种子与恢复码哈希存于服务端 data/mfa（0600），不会进入设置回显或诊断包。
+          启用后，仅凭密码无法登录：还需输入身份验证器中的 6 位验证码或一枚一次性恢复码。 种子与恢复码哈希存于服务端
+          data/mfa（0600），不会进入设置回显或诊断包。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2Icon className="size-4 animate-spin" />
+            <Loader2Icon className="size-4 motion-safe:animate-spin" />
             正在读取状态…
           </div>
         ) : loadError ? (
@@ -175,21 +173,21 @@ export function MFACard() {
         ) : (
           <>
             {status?.enabled ? (
-              <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
-                已启用{status.bound_at ? `（绑定于 ${new Date(status.bound_at).toLocaleString()}）` : ""}；
-                剩余恢复码 <span className="font-medium text-foreground">{status.recovery_codes_remaining}</span> 个。
+              <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-muted-foreground text-xs">
+                已启用{status.bound_at ? `（绑定于 ${new Date(status.bound_at).toLocaleString()}）` : ""}； 剩余恢复码{" "}
+                <span className="font-medium text-foreground">{status.recovery_codes_remaining}</span> 个。
                 {status.recovery_codes_remaining <= 3 ? " 建议尽快重新生成。" : ""}
               </div>
             ) : (
-              <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
+              <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-muted-foreground text-xs">
                 未启用。绑定需要当前密码 + 一次身份验证器验证码；启用后当前会话会续签，其他已登录会话立即失效。
               </div>
             )}
 
             {recoveryCodes ? (
-              <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
-                <div className="text-sm font-medium">恢复码（只显示这一次）</div>
-                <p className="text-xs text-muted-foreground">
+              <div className="space-y-2 rounded-md border border-warning/40 bg-warning/5 p-3">
+                <div className="font-medium text-sm">恢复码（只显示这一次）</div>
+                <p className="text-muted-foreground text-xs">
                   每枚恢复码只能使用一次。请离线保存；丢失设备且恢复码用尽时，只能在本机运行
                   <code className="mx-1">4zreco-maint reset-admin-mfa</code>破窗。
                 </p>
@@ -205,7 +203,7 @@ export function MFACard() {
 
             {setup ? (
               <div className="space-y-3 rounded-md border border-border/60 p-3">
-                <div className="text-sm font-medium">扫描二维码并输入当前验证码完成绑定</div>
+                <div className="font-medium text-sm">扫描二维码并输入当前验证码完成绑定</div>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -216,7 +214,7 @@ export function MFACard() {
                     className="size-48 shrink-0 rounded border bg-white p-1"
                   />
                   <div className="min-w-0 flex-1 space-y-2">
-                    <div className="text-xs text-muted-foreground">无法扫码时手动输入密钥：</div>
+                    <div className="text-muted-foreground text-xs">无法扫码时手动输入密钥：</div>
                     <code className="block break-all rounded bg-muted/50 p-2 font-mono text-xs">{setup.secret}</code>
                     <div className="space-y-1.5">
                       <Label htmlFor="mfa-enable-code">验证器当前 6 位验证码</Label>
@@ -233,7 +231,7 @@ export function MFACard() {
                     </div>
                     <div className="flex gap-2">
                       <Button onClick={() => void enable()} disabled={busy !== null || !/^\d{6}$/.test(code.trim())}>
-                        {busy === "enable" ? <Loader2Icon className="mr-1 size-4 animate-spin" /> : null}
+                        {busy === "enable" ? <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" /> : null}
                         完成绑定
                       </Button>
                       <Button variant="ghost" onClick={() => setSetup(null)} disabled={busy !== null}>
@@ -263,9 +261,7 @@ export function MFACard() {
                       </Label>
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="mfa-factor">
-                        {useRecovery ? "恢复码" : "当前 6 位验证码"}
-                      </Label>
+                      <Label htmlFor="mfa-factor">{useRecovery ? "恢复码" : "当前 6 位验证码"}</Label>
                       {useRecovery ? (
                         <Input
                           id="mfa-factor"
@@ -310,21 +306,37 @@ export function MFACard() {
                   {status?.enabled ? (
                     <>
                       <Button variant="outline" onClick={() => void startSetup()} disabled={busy !== null}>
-                        {busy === "setup" ? <Loader2Icon className="mr-1 size-4 animate-spin" /> : <RefreshCwIcon className="mr-1 size-4" />}
+                        {busy === "setup" ? (
+                          <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <RefreshCwIcon className="mr-1 size-4" />
+                        )}
                         重新绑定
                       </Button>
                       <Button variant="outline" onClick={() => void regenerate()} disabled={busy !== null}>
-                        {busy === "regenerate" ? <Loader2Icon className="mr-1 size-4 animate-spin" /> : <DownloadIcon className="mr-1 size-4" />}
+                        {busy === "regenerate" ? (
+                          <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <DownloadIcon className="mr-1 size-4" />
+                        )}
                         重新生成恢复码
                       </Button>
                       <Button variant="outline" onClick={() => void disable()} disabled={busy !== null}>
-                        {busy === "disable" ? <Loader2Icon className="mr-1 size-4 animate-spin" /> : <ShieldOffIcon className="mr-1 size-4" />}
+                        {busy === "disable" ? (
+                          <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
+                        ) : (
+                          <ShieldOffIcon className="mr-1 size-4" />
+                        )}
                         关闭两步验证
                       </Button>
                     </>
                   ) : (
                     <Button onClick={() => void startSetup()} disabled={busy !== null || !password.trim()}>
-                      {busy === "setup" ? <Loader2Icon className="mr-1 size-4 animate-spin" /> : <ShieldCheckIcon className="mr-1 size-4" />}
+                      {busy === "setup" ? (
+                        <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
+                      ) : (
+                        <ShieldCheckIcon className="mr-1 size-4" />
+                      )}
                       生成绑定二维码
                     </Button>
                   )}

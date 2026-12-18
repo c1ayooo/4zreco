@@ -11,11 +11,11 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  CoinsIcon,
+  GlobeIcon,
   ImageIcon,
   ImageOffIcon,
   KeyRoundIcon,
-  CoinsIcon,
-  GlobeIcon,
   ListChecksIcon,
   PencilIcon,
   PlusIcon,
@@ -26,12 +26,12 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 
+import { ArtifactDataViewerDialog } from "@/components/artifact-data-viewer";
 import { ClampedText } from "@/components/clamped-text";
 import { StatusBadge } from "@/components/status-badge";
-import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { TaskCredentialDialog } from "@/components/task-credential-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,38 +42,38 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArtifactDataViewerDialog } from "@/components/artifact-data-viewer";
-import { TaskCredentialDialog } from "@/components/task-credential-dialog";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ZoomableImageDialog } from "@/components/zoomable-image-dialog";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { ZoomableImageDialog } from "@/components/zoomable-image-dialog";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
-import { toast } from "sonner";
 import type {
-  AuthCheckResult,
   AssetInterceptKind,
   AssetInterceptRule,
+  AuthCheckResult,
   Finding,
   ModelTokenStat,
+  ProgramProfile,
   Stats,
   Task,
-  ProgramProfile,
+  TaskArtifact,
+  TaskAuthConfigView,
   TaskConstraint,
+  TaskCredential,
   TaskEgressResponse,
   TaskEgressSnapshot,
   TaskGoal,
-  TaskArtifact,
-  TaskAuthConfigView,
-  TaskCredential,
   TaskNode,
-  TaskScopeRow,
   TaskQuarantineRow,
+  TaskScopeRow,
 } from "@/lib/types";
 
 // 紧凑格式化 token 数（12345 → 12.3k，2000000 → 2M）。
@@ -136,12 +136,7 @@ function ListMore({
 }) {
   if (total <= limit) return null;
   return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className="h-7 w-fit px-1.5 text-muted-foreground text-xs"
-      onClick={onToggle}
-    >
+    <Button size="sm" variant="ghost" className="h-7 w-fit px-1.5 text-muted-foreground text-xs" onClick={onToggle}>
       {expanded ? "收起" : `展开其余 ${total - limit} 条`}
     </Button>
   );
@@ -611,7 +606,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             <Button size="sm" variant="outline" disabled={goalBusy || !goalText.trim()} onClick={() => void addGoal()}>
               <PlusIcon className="size-3.5" /> 添加
             </Button>
-            {goalErr && <span className="text-destructive text-xs">{goalErr}</span>}          </div>
+            {goalErr && <span className="text-destructive text-xs">{goalErr}</span>}{" "}
+          </div>
           {/* 目标列表 */}
           {goals.length > 0 ? (
             <div className="flex flex-col gap-1.5">
@@ -647,7 +643,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       disabled={goalBusy || !editText.trim()}
                       onClick={() => void saveEditGoal(g)}
                     >
-                      <CheckIcon className="size-3.5 text-emerald-500" />
+                      <CheckIcon className="size-3.5 text-success" />
                     </Button>
                     <Button
                       size="sm"
@@ -687,7 +683,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                       disabled={goalBusy}
                       onClick={() => void removeGoal(g)}
                     >
-                      <Trash2Icon className="size-3.5 text-red-500" />
+                      <Trash2Icon className="size-3.5 text-destructive" />
                     </Button>
                   </div>
                 ),
@@ -795,9 +791,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   <div key={c.id} className="flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                     <span
                       className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs ${
-                        c.kind === "allow"
-                          ? "bg-success/15 text-success"
-                          : "bg-destructive/15 text-destructive"
+                        c.kind === "allow" ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"
                       }`}
                     >
                       {c.kind === "allow" ? "允许" : "禁止"}
@@ -1080,19 +1074,31 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <ShieldAlertIcon className="size-4 text-warning" /> 资产隔离区
-              <span className="font-normal text-muted-foreground text-xs">（{quarantine.length} 条越界资产，未挂到本任务）</span>
+              <span className="font-normal text-muted-foreground text-xs">
+                （{quarantine.length} 条越界资产，未挂到本任务）
+              </span>
             </CardTitle>
             <CardDescription>
-              这些资产只登记为全局资产，不参与本任务覆盖与派发。如确属目标，请先在「测试范围」申请并等待批准，再让 Agent 重新登记。
+              这些资产只登记为全局资产，不参与本任务覆盖与派发。如确属目标，请先在「测试范围」申请并等待批准，再让 Agent
+              重新登记。
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-1.5">
             {(showAllQuarantine ? quarantine : quarantine.slice(0, LIST_LIMIT)).map((q) => (
               <div key={q.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
-                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">{q.asset_type}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={q.reason}>{q.asset_label}</span>
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
+                  {q.asset_type}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-mono text-xs" title={q.reason}>
+                  {q.asset_label}
+                </span>
                 <span className="shrink-0 text-muted-foreground text-xs">{q.tool}</span>
-                <Button size="sm" variant="ghost" className="h-6 shrink-0 px-1.5" onClick={() => void dismissQuarantine(q)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 shrink-0 px-1.5"
+                  onClick={() => void dismissQuarantine(q)}
+                >
                   <Trash2Icon className="size-3.5 text-destructive" />
                 </Button>
               </div>
@@ -1225,7 +1231,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
               <span className="font-normal text-muted-foreground text-xs">（共 {blocked.length} 条，可重跑）</span>
             </CardTitle>
             <Button size="sm" variant="outline" disabled={rerunning.has("__all__")} onClick={() => void rerunAll()}>
-              <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "animate-spin" : ""}`} />
+              <RefreshCwIcon className={`size-3.5 ${rerunning.has("__all__") ? "motion-safe:animate-spin" : ""}`} />
               全部重跑
             </Button>
           </CardHeader>
@@ -1241,7 +1247,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                   disabled={rerunning.has(i.id)}
                   onClick={() => void rerunOne(i.id)}
                 >
-                  <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "animate-spin" : ""}`} />
+                  <RefreshCwIcon className={`size-3 ${rerunning.has(i.id) ? "motion-safe:animate-spin" : ""}`} />
                   重跑
                 </Button>
               </div>
@@ -1384,7 +1390,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldCheckIcon className="size-4 text-sky-500" /> 任务级资产拦截 / 允许
+          <ShieldCheckIcon className="size-4 text-info" /> 任务级资产拦截 / 允许
           <span className="font-normal text-muted-foreground text-xs">
             （仅本任务生效，不进全局；先拦截后允许，共 {rules.length} 条）
           </span>
@@ -1424,7 +1430,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
           <Button size="sm" variant="outline" disabled={busy || !newPattern.trim()} onClick={() => void add()}>
             <PlusIcon className="size-3.5" /> 添加
           </Button>
-          {err && <span className="text-red-500 text-xs">{err}</span>}
+          {err && <span className="text-destructive text-xs">{err}</span>}
         </div>
         {/* 规则列表 */}
         {rules.length > 0 ? (
@@ -1476,7 +1482,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                     disabled={busy || !editPattern.trim()}
                     onClick={() => void saveEdit(r)}
                   >
-                    <CheckIcon className="size-3.5 text-emerald-500" />
+                    <CheckIcon className="size-3.5 text-success" />
                   </Button>
                   <Button
                     size="sm"
@@ -1492,9 +1498,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                 <div key={r.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-sm">
                   <span
                     className={`shrink-0 rounded px-1.5 py-0.5 text-xs ${
-                      r.action === "allow"
-                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                        : "bg-red-500/15 text-red-600 dark:text-red-400"
+                      r.action === "allow" ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"
                     }`}
                   >
                     {r.action === "allow" ? "允许" : "拦截"}
@@ -1521,7 +1525,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
                     disabled={busy}
                     onClick={() => void remove(r)}
                   >
-                    <Trash2Icon className="size-3.5 text-red-500" />
+                    <Trash2Icon className="size-3.5 text-destructive" />
                   </Button>
                 </div>
               ),
@@ -1542,7 +1546,6 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     </Card>
   );
 }
-
 
 // ── 出口回执（issue #39）──
 // 展示的是任务构建 Agent 时实际注入的出口快照，不是当前系统设置，也不是
@@ -1609,8 +1612,20 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
     maxConcurrent: string;
   };
   const empty: Form = {
-    platform: "", handle: "", scope: "", excluded: "", scanners: "", rps: "", dryRun: false, allowRace: false,
-    allowedHosts: "", deniedHosts: "", windowStart: "", windowEnd: "", timezone: "", maxConcurrent: "",
+    platform: "",
+    handle: "",
+    scope: "",
+    excluded: "",
+    scanners: "",
+    rps: "",
+    dryRun: false,
+    allowRace: false,
+    allowedHosts: "",
+    deniedHosts: "",
+    windowStart: "",
+    windowEnd: "",
+    timezone: "",
+    maxConcurrent: "",
   };
   const fromProfile = (p: ProgramProfile | null): Form => ({
     platform: p?.platform ?? "",
@@ -1628,8 +1643,16 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
     timezone: p?.timezone ?? "",
     maxConcurrent: p?.max_concurrent ? String(p.max_concurrent) : "",
   });
-  const splitLines = (s: string) => s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  const splitList = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  const splitLines = (s: string) =>
+    s
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const splitList = (s: string) =>
+    s
+      .split(/[,\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
 
   const [form, setForm] = React.useState<Form>(empty);
   const [saved, setSaved] = React.useState<ProgramProfile | null>(null);
@@ -1640,17 +1663,24 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
   React.useEffect(() => {
     let alive = true;
     setLoading(true);
-    api.taskProgramProfile(taskId)
+    api
+      .taskProgramProfile(taskId)
       .then((r) => {
         if (!alive) return;
         setSaved(r.profile);
         setForm(fromProfile(r.profile));
         setError(false);
       })
-      .catch(() => { if (alive) setError(true); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-  }, [taskId]);
+      .catch(() => {
+        if (alive) setError(true);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [taskId, fromProfile]);
 
   async function persist(profile: ProgramProfile) {
     setSaving(true);
@@ -1695,12 +1725,26 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
     });
   }
 
-  const configured = !!saved && (saved.platform || saved.handle || saved.scope?.length ||
-    saved.excluded?.length || saved.scanners_allowed?.length || saved.allow_race || saved.dry_run ||
-    saved.rps || saved.allowed_hosts?.length || saved.denied_hosts?.length ||
-    saved.window_start || saved.max_concurrent);
+  const configured =
+    !!saved &&
+    (saved.platform ||
+      saved.handle ||
+      saved.scope?.length ||
+      saved.excluded?.length ||
+      saved.scanners_allowed?.length ||
+      saved.allow_race ||
+      saved.dry_run ||
+      saved.rps ||
+      saved.allowed_hosts?.length ||
+      saved.denied_hosts?.length ||
+      saved.window_start ||
+      saved.max_concurrent);
   const platformLabel: Record<string, string> = {
-    hackerone: "HackerOne", bugcrowd: "Bugcrowd", intigriti: "Intigriti", yeswehack: "YesWeHack", other: "其他",
+    hackerone: "HackerOne",
+    bugcrowd: "Bugcrowd",
+    intigriti: "Intigriti",
+    yeswehack: "YesWeHack",
+    other: "其他",
   };
 
   return (
@@ -1712,12 +1756,18 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
             <Badge variant="outline">任务级</Badge>
             {configured ? (
               <>
-                {saved?.platform ? <Badge variant="secondary">{platformLabel[saved.platform] ?? saved.platform}</Badge> : null}
+                {saved?.platform ? (
+                  <Badge variant="secondary">{platformLabel[saved.platform] ?? saved.platform}</Badge>
+                ) : null}
                 {saved?.handle ? <span className="text-muted-foreground text-sm">{saved.handle}</span> : null}
                 {saved?.rps ? <Badge variant="secondary">{saved.rps} req/s</Badge> : null}
                 {saved?.dry_run ? <Badge variant="destructive">dry-run</Badge> : null}
                 {saved?.allow_race ? <Badge variant="secondary">允许竞态</Badge> : null}
-                {saved?.window_start ? <Badge variant="outline">{saved.window_start}-{saved.window_end}</Badge> : null}
+                {saved?.window_start ? (
+                  <Badge variant="outline">
+                    {saved.window_start}-{saved.window_end}
+                  </Badge>
+                ) : null}
               </>
             ) : (
               <span className="text-muted-foreground text-sm">未配置（不影响现有流程）</span>
@@ -1729,7 +1779,8 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
             </CollapsibleTrigger>
           </CardTitle>
           <CardDescription>
-            平台/handle、公开 scope、excluded、允许的扫描器、目标 RPS 与 dry-run。保存后下一次 Agent 装配生效，不中断正在运行的 run。
+            平台/handle、公开 scope、excluded、允许的扫描器、目标 RPS 与 dry-run。保存后下一次 Agent
+            装配生效，不中断正在运行的 run。
           </CardDescription>
         </CardHeader>
         <CollapsibleContent>
@@ -1750,12 +1801,19 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">Program handle</span>
-                <Input value={form.handle} onChange={(e) => setForm({ ...form, handle: e.target.value })} placeholder="acme" />
+                <Input
+                  value={form.handle}
+                  onChange={(e) => setForm({ ...form, handle: e.target.value })}
+                  placeholder="acme"
+                />
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">目标 RPS（0=不限）</span>
                 <Input
-                  type="number" min={0} max={100} step="0.1"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.1"
                   value={form.rps}
                   onChange={(e) => setForm({ ...form, rps: e.target.value })}
                   placeholder="2"
@@ -1773,39 +1831,80 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
             <div className="grid gap-3 lg:grid-cols-2">
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">Program 公开 scope（每行一条，仅上下文）</span>
-                <Textarea rows={3} value={form.scope} onChange={(e) => setForm({ ...form, scope: e.target.value })} placeholder="example.com" />
+                <Textarea
+                  rows={3}
+                  value={form.scope}
+                  onChange={(e) => setForm({ ...form, scope: e.target.value })}
+                  placeholder="example.com"
+                />
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">Excluded（每行一条，永不可测）</span>
-                <Textarea rows={3} value={form.excluded} onChange={(e) => setForm({ ...form, excluded: e.target.value })} placeholder="admin.example.com" />
+                <Textarea
+                  rows={3}
+                  value={form.excluded}
+                  onChange={(e) => setForm({ ...form, excluded: e.target.value })}
+                  placeholder="admin.example.com"
+                />
               </label>
             </div>
             <div className="grid gap-3 lg:grid-cols-2">
               <label className="flex flex-col gap-1.5 text-sm">
-                <span className="text-muted-foreground text-xs">原生 HTTP allowlist（每行 host，支持 *.example.com；空=不限）</span>
-                <Textarea rows={3} value={form.allowedHosts} onChange={(e) => setForm({ ...form, allowedHosts: e.target.value })} placeholder="example.com 或 *.api.example.com" />
+                <span className="text-muted-foreground text-xs">
+                  原生 HTTP allowlist（每行 host，支持 *.example.com；空=不限）
+                </span>
+                <Textarea
+                  rows={3}
+                  value={form.allowedHosts}
+                  onChange={(e) => setForm({ ...form, allowedHosts: e.target.value })}
+                  placeholder="example.com 或 *.api.example.com"
+                />
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">原生 HTTP denylist（每行 host，优先于 allow）</span>
-                <Textarea rows={3} value={form.deniedHosts} onChange={(e) => setForm({ ...form, deniedHosts: e.target.value })} placeholder="admin.example.com" />
+                <Textarea
+                  rows={3}
+                  value={form.deniedHosts}
+                  onChange={(e) => setForm({ ...form, deniedHosts: e.target.value })}
+                  placeholder="admin.example.com"
+                />
               </label>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">测试时间窗开始（HH:MM）</span>
-                <Input type="time" value={form.windowStart} onChange={(e) => setForm({ ...form, windowStart: e.target.value })} />
+                <Input
+                  type="time"
+                  value={form.windowStart}
+                  onChange={(e) => setForm({ ...form, windowStart: e.target.value })}
+                />
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">测试时间窗结束（HH:MM）</span>
-                <Input type="time" value={form.windowEnd} onChange={(e) => setForm({ ...form, windowEnd: e.target.value })} />
+                <Input
+                  type="time"
+                  value={form.windowEnd}
+                  onChange={(e) => setForm({ ...form, windowEnd: e.target.value })}
+                />
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">时区（IANA，空=服务器本地）</span>
-                <Input value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} placeholder="Asia/Shanghai" />
+                <Input
+                  value={form.timezone}
+                  onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+                  placeholder="Asia/Shanghai"
+                />
               </label>
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="text-muted-foreground text-xs">原生 HTTP 并发上限（0=不限）</span>
-                <Input type="number" min={0} max={32} value={form.maxConcurrent} onChange={(e) => setForm({ ...form, maxConcurrent: e.target.value })} placeholder="4" />
+                <Input
+                  type="number"
+                  min={0}
+                  max={32}
+                  value={form.maxConcurrent}
+                  onChange={(e) => setForm({ ...form, maxConcurrent: e.target.value })}
+                  placeholder="4"
+                />
               </label>
             </div>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -1818,7 +1917,15 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
                 允许竞态/条件竞争
               </label>
               <div className="ml-auto flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => { setForm(empty); void persist({}); }} disabled={saving}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setForm(empty);
+                    void persist({});
+                  }}
+                  disabled={saving}
+                >
                   清除
                 </Button>
                 <Button size="sm" onClick={() => void save()} disabled={saving || loading}>
@@ -1828,8 +1935,8 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
             </div>
             <p className="text-muted-foreground text-xs">
               Scope 不是授权范围的替代品：实际可测范围仍以 task_scope/约束为准；excluded 命中即不得测试。
-              RPS/dry-run/host allow-deny/时间窗/并发只对原生 http_request/session_login 硬生效；
-              Bash/MCP 没有统一请求入口，按提示词自律，不应把它当成完整硬边界。
+              RPS/dry-run/host allow-deny/时间窗/并发只对原生 http_request/session_login 硬生效； Bash/MCP
+              没有统一请求入口，按提示词自律，不应把它当成完整硬边界。
             </p>
           </CardContent>
         </CollapsibleContent>
@@ -1873,8 +1980,8 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
   const fixedUAs = snapshot?.ua?.surfaces?.filter((s) => s.class === "platform_fixed" && s.value) ?? [];
   const runtimeUAs = snapshot?.ua?.surfaces?.filter((s) => s.class === "runtime_default") ?? [];
   const fixedValues = Array.from(new Set(fixedUAs.map((s) => s.value).filter(Boolean)));
-  const singleFixedUA = fixedValues.length === 1 ? fixedValues[0] ?? "" : "";
-  const chrome = singleFixedUA ? singleFixedUA.match(/Chrome\/[\d.]+/)?.[0] ?? singleFixedUA : "";
+  const singleFixedUA = fixedValues.length === 1 ? (fixedValues[0] ?? "") : "";
+  const chrome = singleFixedUA ? (singleFixedUA.match(/Chrome\/[\d.]+/)?.[0] ?? singleFixedUA) : "";
   const capturedAt = snapshot?.captured_at ? new Date(snapshot.captured_at).toLocaleString("zh-CN") : "";
   const captureLabel = !snapshot
     ? "—"
@@ -1899,7 +2006,7 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
             disabled={busy}
             onClick={() => void load()}
           >
-            <RefreshCwIcon className={busy ? "size-3.5 animate-spin" : "size-3.5"} /> 刷新
+            <RefreshCwIcon className={busy ? "size-3.5 motion-safe:animate-spin" : "size-3.5"} /> 刷新
           </Button>
         </CardTitle>
         <CardDescription>
@@ -1915,7 +2022,7 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
             尚未记录构建快照——任务首次运行并构建 Agent 后生成；归档/恢复后的任务需下次运行才会重新记录。
           </p>
         )}
-        {data && data.built && data.compatible === false && (
+        {data?.built && data.compatible === false && (
           <p className="text-muted-foreground text-sm">
             {data.reason === "unsupported_schema_version"
               ? `该回执由更新版本的平台写入（schema v${data.schema_version ?? "?"}），当前界面无法解析；升级平台后即可查看。`
@@ -1957,11 +2064,7 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
                 </div>
                 {snapshot.capture.note && (
                   <span
-                    className={
-                      snapshot.capture.effective
-                        ? "text-muted-foreground text-xs"
-                        : "text-xs text-amber-600 dark:text-amber-500"
-                    }
+                    className={snapshot.capture.effective ? "text-muted-foreground text-xs" : "text-warning text-xs"}
                   >
                     {snapshot.capture.note}
                   </span>
@@ -2002,9 +2105,7 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
             )}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
               <span>实际出口 IP：构建期不可观测（声明策略；IP 级对账待 #25 流量归属）</span>
-              {!snapshot.roles_uniform && (
-                <Badge variant="destructive">三角色出口不一致（代理池轮询/随机）</Badge>
-              )}
+              {!snapshot.roles_uniform && <Badge variant="destructive">三角色出口不一致（代理池轮询/随机）</Badge>}
             </div>
             <Collapsible>
               <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground">
@@ -2025,9 +2126,7 @@ function TaskEgressCard({ taskId, status }: { taskId: string; status?: string })
                         <tr key={r.role} className="border-t">
                           <td className="py-1 pr-3">{r.role}</td>
                           <td className="py-1 pr-3">
-                            <Badge variant={egressBadgeVariant(r.kind)}>
-                              {EGRESS_KIND_LABEL[r.kind] ?? r.kind}
-                            </Badge>
+                            <Badge variant={egressBadgeVariant(r.kind)}>{EGRESS_KIND_LABEL[r.kind] ?? r.kind}</Badge>
                           </td>
                           <td className="max-w-[18rem] truncate py-1 font-mono" title={r.address || "—"}>
                             {r.kind === "direct" ? "—（直连）" : !r.parse_ok ? "地址不可解析" : r.address || "—"}
@@ -2127,7 +2226,10 @@ function TaskAuthCard({ taskId }: { taskId: string }) {
 
   const load = React.useCallback(async () => {
     try {
-      const [t, list] = await Promise.all([api.task(taskId), api.taskCredentials(taskId).catch(() => ({ credentials: [] }))]);
+      const [t, list] = await Promise.all([
+        api.task(taskId),
+        api.taskCredentials(taskId).catch(() => ({ credentials: [] })),
+      ]);
       setCfg(t.auth_config ?? null);
       setCreds(list.credentials);
     } catch {
@@ -2224,7 +2326,7 @@ function TaskAuthCard({ taskId }: { taskId: string }) {
           <div className="flex flex-col gap-2">
             {creds.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2.5">
-                <span className="font-mono text-xs text-muted-foreground">#{c.id}</span>
+                <span className="font-mono text-muted-foreground text-xs">#{c.id}</span>
                 <span className="font-medium">{c.role}</span>
                 {statusBadge(c.status)}
                 <span className="text-muted-foreground text-xs">
@@ -2236,7 +2338,12 @@ function TaskAuthCard({ taskId }: { taskId: string }) {
                   </span>
                 ) : null}
                 <div className="ml-auto flex gap-1">
-                  <Button size="sm" variant="ghost" disabled={checkingId === c.id} onClick={() => void checkCredential(c)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={checkingId === c.id}
+                    onClick={() => void checkCredential(c)}
+                  >
                     {checkingId === c.id ? "验证中…" : "自检"}
                   </Button>
                   <Button
@@ -2249,7 +2356,12 @@ function TaskAuthCard({ taskId }: { taskId: string }) {
                   >
                     编辑
                   </Button>
-                  <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void removeCredential(c)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive"
+                    onClick={() => void removeCredential(c)}
+                  >
                     删除
                   </Button>
                 </div>
@@ -2263,7 +2375,7 @@ function TaskAuthCard({ taskId }: { taskId: string }) {
           </div>
         ) : cfg?.enabled && result ? (
           <div className="text-sm">
-            <span className={result.ok ? "text-emerald-600" : "text-red-600"}>
+            <span className={result.ok ? "text-success" : "text-destructive"}>
               {result.ok ? "登录成功" : "登录未通过"}
             </span>
             <span className="text-muted-foreground">
@@ -2290,7 +2402,6 @@ function TaskAuthCard({ taskId }: { taskId: string }) {
     </Card>
   );
 }
-
 
 // TaskArtifactsCard 任务证据附件（v0.4.9 起；v0.4.15 交互重做）：
 // 默认折叠；缩略图走服务端 480px 缩略图（一次拉几十张 3MB 原图会导致部分
@@ -2401,8 +2512,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
     ["document", "spreadsheet", "presentation", "pdf"].includes(a.kind) ||
     /\.(docx?|xlsx?|pptx?|pdf|odt|ods|odp|rtf)$/i.test(a.name);
   const isDataFile = (a: TaskArtifact) =>
-    ["data", "log"].includes(a.kind) ||
-    /\.(json|jsonl|ndjson|csv|tsv|txt|log|out|diff)$/i.test(a.name);
+    ["data", "log"].includes(a.kind) || /\.(json|jsonl|ndjson|csv|tsv|txt|log|out|diff)$/i.test(a.name);
   const documents = list.filter((a) => a.kind !== "image" && isDoc(a) && !isDataFile(a));
   const dataFiles = list.filter((a) => a.kind !== "image" && isDataFile(a));
   const files = list.filter((a) => a.kind !== "image" && !isDoc(a) && !isDataFile(a));
@@ -2414,7 +2524,8 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
     if (ext === "pdf" || a.kind === "pdf") return "PDF";
     return a.kind;
   };
-  const fmtSize = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+  const fmtSize = (n: number) =>
+    n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`;
   const thumbUrl = (id: number) => `${api.artifactUrl(taskId, id)}?thumb=1`;
   const fullUrl = (id: number) => api.artifactUrl(taskId, id);
   const downloadUrl = (id: number) => `${api.artifactUrl(taskId, id)}?download=1`;
@@ -2426,7 +2537,9 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
     try {
       const r = await api.artifactsAutoBind(taskId);
       if (r.bound > 0) {
-        toast.success(`智能关联：${r.bound} 条数据证据已归属到漏洞${r.skipped ? `（${r.skipped} 条歧义/无主机特征跳过）` : ""}`);
+        toast.success(
+          `智能关联：${r.bound} 条数据证据已归属到漏洞${r.skipped ? `（${r.skipped} 条歧义/无主机特征跳过）` : ""}`,
+        );
         await load({ v: true });
       } else {
         toast.info("没有可自动归属的数据证据（无主机特征或多漏洞歧义，已跳过）");
@@ -2471,8 +2584,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
           : filter === "file"
             ? files.map((a) => a.id)
             : list.map((a) => a.id);
-  const selectVisible = () =>
-    setSelected((cur) => Array.from(new Set([...cur, ...visibleIDs])));
+  const selectVisible = () => setSelected((cur) => Array.from(new Set([...cur, ...visibleIDs])));
   return (
     <>
       <Card>
@@ -2506,7 +2618,8 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
           <CardContent className="flex flex-col gap-4">
             {list.length === 0 && (
               <p className="text-muted-foreground text-sm">
-                暂无证据附件。可点右上「扫描补登记」把历史任务已抓到的图片纳入证据库；新任务会由 worker 在取证时自动登记。
+                暂无证据附件。可点右上「扫描补登记」把历史任务已抓到的图片纳入证据库；新任务会由 worker
+                在取证时自动登记。
               </p>
             )}
             {selected.length > 0 && (
@@ -2528,12 +2641,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                 <Button size="sm" disabled={assigning} onClick={() => void applyAssignment()}>
                   {assigning ? "保存中…" : "应用归属"}
                 </Button>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={deleting}
-                  onClick={() => setConfirmDeleteOpen(true)}
-                >
+                <Button size="sm" variant="destructive" disabled={deleting} onClick={() => setConfirmDeleteOpen(true)}>
                   <Trash2Icon className="size-3.5" />
                   删除所选
                 </Button>
@@ -2588,7 +2696,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                           className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
                       )}
-                      <span className="pointer-events-none absolute inset-x-0 bottom-0 line-clamp-1 bg-black/55 px-1.5 py-0.5 text-[10px] text-white">
+                      <span className="pointer-events-none absolute inset-x-0 bottom-0 line-clamp-1 bg-black/55 px-1.5 py-0.5 text-[11px] text-white">
                         {a.finding_id ? `#${a.finding_id} · ` : ""}
                         {a.note || a.name}
                       </span>
@@ -2644,7 +2752,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                             {a.preview_error ? <span className="line-clamp-2 break-all">{a.preview_error}</span> : null}
                           </span>
                         )}
-                        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
+                        <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
                           {docLabel(a)}
                           {ready ? ` · ${a.preview_pages} 页` : ""}
                           {a.finding_id ? ` · #${a.finding_id}` : ""}
@@ -2688,7 +2796,9 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                       onChange={() => toggleSelected(a.id)}
                     />
                     <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">数据</span>
-                    <span className="min-w-0 flex-1 truncate" title={a.note || a.name}>{a.name}</span>
+                    <span className="min-w-0 flex-1 truncate" title={a.note || a.name}>
+                      {a.name}
+                    </span>
                     {a.finding_id ? (
                       <span className="shrink-0 text-muted-foreground text-xs">#{a.finding_id}</span>
                     ) : null}
@@ -2714,7 +2824,9 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                       checked={selected.includes(a.id)}
                       onChange={() => toggleSelected(a.id)}
                     />
-                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">{a.kind}</span>
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
+                      {a.kind}
+                    </span>
                     <span className="min-w-0 flex-1 truncate">{a.name}</span>
                     {a.finding_id ? (
                       <span className="shrink-0 text-muted-foreground text-xs">#{a.finding_id}</span>

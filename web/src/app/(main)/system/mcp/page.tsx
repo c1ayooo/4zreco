@@ -1,24 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
-import { PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+import { PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
+import { toast } from "sonner";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,10 +15,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
-import type { MCPServer, MCPTool, Agent } from "@/lib/types";
+import type { Agent, MCPServer, MCPTool } from "@/lib/types";
 
 type Transport = "stdio" | "http" | "sse";
 type FormState = {
@@ -148,7 +143,8 @@ const mcpPresets: MCPPreset[] = [
     transport: "stdio",
     command: "uv",
     args: "--directory mcp-servers/fofa run python fofa.py",
-    requires: "需 uv（--with-tools 已装）；编辑时可填端点 URL（中转站）与 Keys（每行一个，轮换），或环境变量 FOFA_EMAIL/FOFA_KEY",
+    requires:
+      "需 uv（--with-tools 已装）；编辑时可填端点 URL（中转站）与 Keys（每行一个，轮换），或环境变量 FOFA_EMAIL/FOFA_KEY",
   },
   // 以下三个为资产测绘/空间引擎的官方 MCP（issue #103）：
   // - Quake / Censys 是官方托管（Streamable HTTP），env 即认证请求头；
@@ -157,8 +153,7 @@ const mcpPresets: MCPPreset[] = [
   {
     name: "quake",
     title: "Quake 资产测绘",
-    description:
-      "360 Quake 官方 MCP：按 DSL 搜 IP/端口/域名/服务资产，聚合统计、企业与单位资产查询、扫描任务历史。",
+    description: "360 Quake 官方 MCP：按 DSL 搜 IP/端口/域名/服务资产，聚合统计、企业与单位资产查询、扫描任务历史。",
     transport: "http",
     url: "https://quake.360.net/mcp/",
     requires: "请求头填 X-QuakeToken=<个人中心 API Token>；按平台积分计费",
@@ -182,8 +177,7 @@ const mcpPresets: MCPPreset[] = [
   {
     name: "censys",
     title: "Censys 资产测绘",
-    description:
-      "Censys 官方托管 MCP：自然语言转 CenQL 搜互联网资产、主机暴露面分析、CVE 影响排查与查询语法辅助。",
+    description: "Censys 官方托管 MCP：自然语言转 CenQL 搜互联网资产、主机暴露面分析、CVE 影响排查与查询语法辅助。",
     transport: "http",
     url: "https://mcp.platform.censys.io/platform/mcp/",
     requires:
@@ -207,8 +201,7 @@ const mcpPresets: MCPPreset[] = [
   {
     name: "zoomeye",
     title: "ZoomEye 资产测绘",
-    description:
-      "知道创宇 ZoomEye 官方 MCP：按 dork 搜主机/Web 资产（IPv4/IPv6/网站），附漏洞库按编号或关键词查询。",
+    description: "知道创宇 ZoomEye 官方 MCP：按 dork 搜主机/Web 资产（IPv4/IPv6/网站），附漏洞库按编号或关键词查询。",
     transport: "stdio",
     command: "uvx",
     args: "mcp-server-zoomeye",
@@ -244,7 +237,7 @@ function McpHealthBadge({ server }: { server: MCPServer }) {
   if (server.last_ok) {
     return (
       <Badge variant="secondary" className="gap-1" title={server.last_check_at}>
-        <span className="size-1.5 rounded-full bg-emerald-500" />
+        <span className="size-1.5 rounded-full bg-success" />
         健康
         {server.last_latency_ms ? ` · ${server.last_latency_ms}ms` : ""}
       </Badge>
@@ -279,7 +272,10 @@ export default function MCPPage() {
   const [refreshing, setRefreshing] = React.useState(false);
 
   const load = React.useCallback(() => {
-    api.agents().then(setAgents).catch(() => {});
+    api
+      .agents()
+      .then(setAgents)
+      .catch(() => {});
     api
       .mcpServers()
       .then((ss) => {
@@ -359,7 +355,10 @@ export default function MCPPage() {
       });
       setFofaTestMsg(
         r.ok
-          ? { ok: true, text: `连接成功${r.count != null ? ` · 返回 ${r.count} 条样例` : ""}${r.endpoint ? ` · ${r.endpoint}` : ""}` }
+          ? {
+              ok: true,
+              text: `连接成功${r.count != null ? ` · 返回 ${r.count} 条样例` : ""}${r.endpoint ? ` · ${r.endpoint}` : ""}`,
+            }
           : { ok: false, text: r.error || "连接失败" },
       );
     } catch (e) {
@@ -597,10 +596,7 @@ export default function MCPPage() {
               onChange={(e) => setF({ url: e.target.value })}
             />
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={form.insecure}
-                onCheckedChange={(v) => setF({ insecure: v === true })}
-              />
+              <Checkbox checked={form.insecure} onCheckedChange={(v) => setF({ insecure: v === true })} />
               跳过 TLS 证书校验（自签证书）
             </label>
           </div>
@@ -626,14 +622,14 @@ export default function MCPPage() {
               <Label htmlFor="m-fofa-keys">Keys（每行一个，轮换使用；key-only 模式，可不配邮箱）</Label>
               <Textarea
                 id="m-fofa-keys"
-                className="font-mono min-h-20"
+                className="min-h-20 font-mono"
                 placeholder={"key-1111...\nkey-2222...\nkey-3333..."}
                 value={envValue(form.env, "FOFA_KEYS")}
                 onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_KEYS", e.target.value) })}
               />
               <span className="text-muted-foreground text-xs">
-                每行一个 FOFA Key，触发限流自动换下一个；与下方环境变量里的
-                FOFA_EMAIL/FOFA_KEY 成对配置并存（重复 key 只留一个）。
+                每行一个 FOFA Key，触发限流自动换下一个；与下方环境变量里的 FOFA_EMAIL/FOFA_KEY 成对配置并存（重复 key
+                只留一个）。
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -657,9 +653,7 @@ export default function MCPPage() {
           <Textarea
             id="m-env"
             className="font-mono"
-            placeholder={
-              form.transport !== "stdio" ? "Authorization=Bearer xxxx" : "API_KEY=xxxx\nFOO=bar"
-            }
+            placeholder={form.transport !== "stdio" ? "Authorization=Bearer xxxx" : "API_KEY=xxxx\nFOO=bar"}
             value={form.env}
             onChange={(e) => setF({ env: e.target.value })}
           />
@@ -686,7 +680,7 @@ export default function MCPPage() {
         <div className="flex items-center justify-between">
           <span className="text-muted-foreground text-sm">{tf("mcp.toolsN", "{n} 个工具", { n: tools.length })}</span>
           <Button size="sm" variant="outline" disabled={refreshing} onClick={refreshTools}>
-            <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> 刷新
+            <RefreshCwIcon className={refreshing ? "motion-safe:animate-spin" : ""} /> 刷新
           </Button>
         </div>
         {toolsLoading ? (
@@ -699,9 +693,7 @@ export default function MCPPage() {
               <div key={t.name} className="py-2.5">
                 <code className="font-mono text-sm">{t.name}</code>
                 {t.description && (
-                  <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                    {t.description}
-                  </p>
+                  <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">{t.description}</p>
                 )}
               </div>
             ))}
@@ -715,15 +707,12 @@ export default function MCPPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
         <h1 className="font-semibold text-xl tracking-tight">MCP</h1>
-        <p className="text-muted-foreground text-sm">{t("mcp.subtitle")}</p>
       </div>
 
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline gap-2">
           <h2 className="font-medium text-sm">{t("mcp.presets")}</h2>
-          <span className="text-muted-foreground text-xs">
-            点击即填充配置，确认后再保存（依赖见每个预设的说明）
-          </span>
+          <span className="text-muted-foreground text-xs">点击即填充配置，确认后再保存（依赖见每个预设的说明）</span>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {mcpPresets.map((p) => (
@@ -741,12 +730,12 @@ export default function MCPPage() {
                 {tf(`mcp.preset.${p.name}.desc`, p.description)}
               </span>
               {p.requires ? (
-                <span className="text-[11px] text-muted-foreground/80">{tf(`mcp.preset.${p.name}.requires`, p.requires)}</span>
+                <span className="text-[11px] text-muted-foreground/80">
+                  {tf(`mcp.preset.${p.name}.requires`, p.requires)}
+                </span>
               ) : null}
               {p.tools?.length ? (
-                <span className="text-[11px] text-muted-foreground/80">
-                  官方工具 {p.tools.length} 个
-                </span>
+                <span className="text-[11px] text-muted-foreground/80">官方工具 {p.tools.length} 个</span>
               ) : null}
             </button>
           ))}
@@ -780,27 +769,24 @@ export default function MCPPage() {
                 </Badge>
                 <McpHealthBadge server={s} />
                 <div className="ml-auto flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <Switch
-                    checked={s.enabled}
-                    onCheckedChange={() => toggleEnabled(s)}
-                    aria-label="启用"
-                  />
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    aria-label="删除"
-                    onClick={() => setPendingDelete(s)}
-                  >
+                  <Switch checked={s.enabled} onCheckedChange={() => toggleEnabled(s)} aria-label="启用" />
+                  <Button size="icon" variant="outline" aria-label="删除" onClick={() => setPendingDelete(s)}>
                     <Trash2Icon className="text-destructive" />
                   </Button>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="grid gap-3">
-              <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
-                {mcpToolCount(s) > 0 ? tf("mcp.toolsN", "{n} 个工具", { n: mcpToolCount(s) }) : tf("mcp.noTools", "尚未发现工具")}
+              <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
+                {mcpToolCount(s) > 0
+                  ? tf("mcp.toolsN", "{n} 个工具", { n: mcpToolCount(s) })
+                  : tf("mcp.noTools", "尚未发现工具")}
                 {s.tools_changed ? (
-                  <Badge variant="outline" className="border-amber-500/50 text-amber-600" title={s.tools_hash_at || "工具描述与上次发现不同"}>
+                  <Badge
+                    variant="outline"
+                    className="border-warning/50 text-warning"
+                    title={s.tools_hash_at || "工具描述与上次发现不同"}
+                  >
                     描述已变更
                   </Badge>
                 ) : null}
@@ -811,7 +797,7 @@ export default function MCPPage() {
                 ) : null}
               </p>
               {s.enabled && s.last_ok === false && s.last_error ? (
-                <p className="text-destructive line-clamp-2 text-xs break-all" title={s.last_error}>
+                <p className="line-clamp-2 break-all text-destructive text-xs" title={s.last_error}>
                   {s.last_error}
                 </p>
               ) : null}
@@ -835,15 +821,10 @@ export default function MCPPage() {
       </div>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent
-          side="right"
-          className="w-full data-[side=right]:sm:max-w-lg"
-        >
+        <SheetContent side="right" className="w-full data-[side=right]:sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{editing ? editing.name : t("mcp.addServer")}</SheetTitle>
-            <SheetDescription>
-              stdio（本地起进程）或 http（远程 Streamable HTTP）
-            </SheetDescription>
+            <SheetDescription>stdio（本地起进程）或 http（远程 Streamable HTTP）</SheetDescription>
           </SheetHeader>
 
           {editing ? (
@@ -854,9 +835,7 @@ export default function MCPPage() {
             >
               <TabsList>
                 <TabsTrigger value="config">配置</TabsTrigger>
-                <TabsTrigger value="tools">
-                  工具列表{tools.length ? `（${tools.length}）` : ""}
-                </TabsTrigger>
+                <TabsTrigger value="tools">工具列表{tools.length ? `（${tools.length}）` : ""}</TabsTrigger>
               </TabsList>
               <TabsContent value="config" className="min-h-0 flex-1 overflow-y-auto">
                 {renderForm()}
@@ -884,7 +863,12 @@ export default function MCPPage() {
       </Sheet>
 
       {/* ── 删除二次确认 ── */}
-      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => { if (!o) setPendingDelete(null); }}>
+      <AlertDialog
+        open={!!pendingDelete}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>删除 MCP 服务器「{pendingDelete?.name}」？</AlertDialogTitle>
@@ -896,7 +880,10 @@ export default function MCPPage() {
             <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
             <AlertDialogAction
               disabled={deleting}
-              onClick={(e) => { e.preventDefault(); if (pendingDelete) void removeServer(pendingDelete); }}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) void removeServer(pendingDelete);
+              }}
             >
               {deleting ? "删除中…" : "删除"}
             </AlertDialogAction>

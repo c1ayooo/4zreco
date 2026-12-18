@@ -143,7 +143,9 @@ export function PlanReviewSheet({
                   </span>
                 </div>
               ))}
-              {snap.intents.length === 0 && <span className="text-muted-foreground text-xs">当前没有待领/运行中的意图</span>}
+              {snap.intents.length === 0 && (
+                <span className="text-muted-foreground text-xs">当前没有待领/运行中的意图</span>
+              )}
             </div>
           </div>
         )}
@@ -166,7 +168,7 @@ export function PlanReviewSheet({
                       : "rounded-md bg-muted/60 px-3 py-2 text-sm"
                 }
               >
-                <div className="mb-0.5 flex items-center gap-2 text-muted-foreground text-[11px]">
+                <div className="mb-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                   <span>{it.worker || it.kind}</span>
                   {it.tool && <span className="font-mono">{it.tool}</span>}
                   {it.kind === "plan_change" && <Badge variant="outline">计划变更</Badge>}
@@ -176,7 +178,7 @@ export function PlanReviewSheet({
             ))}
             {running && (
               <div className="flex items-center gap-2 text-muted-foreground text-xs">
-                <Loader2Icon className="size-3 animate-spin" /> 规划助手正在研判…
+                <Loader2Icon className="size-3 motion-safe:animate-spin" /> 规划助手正在研判…
               </div>
             )}
           </div>

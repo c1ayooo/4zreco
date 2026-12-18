@@ -1,16 +1,25 @@
 "use client";
 
 import * as React from "react";
-import { taskStatusView, taskStatusLabel } from "@/lib/status";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BotIcon, BrainIcon, CheckIcon, CircleAlertIcon, FolderKanbanIcon, PauseIcon, PlayIcon, RotateCcwIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BotIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  FolderKanbanIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
-import { Badge } from "@/components/ui/badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -24,6 +33,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -39,10 +49,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
-import { useProjectStore } from "@/stores/project/project-provider";
+import { taskStatusView } from "@/lib/status";
 import type { LLMProfile, Task } from "@/lib/types";
+import { useProjectStore } from "@/stores/project/project-provider";
 
-import { PlanReviewSheet } from "./plan-review-sheet";
 import { AssetsTab } from "./_tabs/assets-tab";
 import { BroadcastTab } from "./_tabs/broadcast-tab";
 import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
@@ -53,6 +63,7 @@ import { OverviewTab } from "./_tabs/overview-tab";
 import { ReportTab } from "./_tabs/report-tab";
 import { RetestsTab } from "./_tabs/retests-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
+import { PlanReviewSheet } from "./plan-review-sheet";
 
 const TABS = [
   { value: "sessions", label: "会话" },
@@ -393,9 +404,7 @@ function TaskDetailInner() {
     setRestarting(true);
     try {
       const result = await api.restartTask(task.id);
-      toast.success(
-        `任务已重新启动${result.reset_intents > 0 ? `，${result.reset_intents} 条残留意图已重置` : ""}`,
-      );
+      toast.success(`任务已重新启动${result.reset_intents > 0 ? `，${result.reset_intents} 条残留意图已重置` : ""}`);
       setRestartOpen(false);
       load();
     } catch (e) {
@@ -487,46 +496,53 @@ function TaskDetailInner() {
             </code>
             <span className="inline-flex shrink-0 items-center gap-1">
               <StatusBadge domain="task" value={taskStatusView(task)} dot />
-              {!terminal && !paused && engineMode === "stalled" && (
-                <StatusBadge domain="engine" value="stalled" dot />
-              )}
+              {!terminal && !paused && engineMode === "stalled" && <StatusBadge domain="engine" value="stalled" dot />}
             </span>
           </div>
           <Separator orientation="vertical" className="mx-1 hidden h-4 sm:block" />
           <span className="hidden sm:inline-flex">
             <TaskLLMControl task={task} profiles={profiles} onUpdated={load} />
           </span>
-          <span className="hidden sm:inline-flex">{canArchive ? (
-            <AlertDialog>
-              <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>{tf("tasks.archiveTitle", "归档任务 #{id}？", { id: task.id })}</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {tf("tasks.archiveBody", "任务图谱、关联记录、独占资产与流量、工作文件和 LLM 历史将压缩到冷存储。归档完成后可在任务列表的“已归档”页还原。")}
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void archiveTask()}>{tf("tasks.archiveConfirm", "确认归档")}</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          ) : (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">{archiveTrigger}</span>
-              </TooltipTrigger>
-              <TooltipContent>{archiveDisabledReason}</TooltipContent>
-            </Tooltip>
-          )}
+          <span className="hidden sm:inline-flex">
+            {canArchive ? (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{tf("tasks.archiveTitle", "归档任务 #{id}？", { id: task.id })}</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {tf(
+                        "tasks.archiveBody",
+                        "任务图谱、关联记录、独占资产与流量、工作文件和 LLM 历史将压缩到冷存储。归档完成后可在任务列表的“已归档”页还原。",
+                      )}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void archiveTask()}>
+                      {tf("tasks.archiveConfirm", "确认归档")}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex">{archiveTrigger}</span>
+                </TooltipTrigger>
+                <TooltipContent>{archiveDisabledReason}</TooltipContent>
+              </Tooltip>
+            )}
           </span>
           <Button
             size="sm"
             variant={autopilot ? "default" : "outline"}
             onClick={toggleAutopilot}
             disabled={terminal || togglingAutopilot}
-            title={tf("tasks.autopilotTip", "自主推进：停滞自动重规划、目标未达成不收尾、deadline 自动延长（审批门照常生效）")}
+            title={tf(
+              "tasks.autopilotTip",
+              "自主推进：停滞自动重规划、目标未达成不收尾、deadline 自动延长（审批门照常生效）",
+            )}
           >
             <BotIcon className="size-4" />
             {autopilot ? tf("tasks.autopilotOn", "自主推进中") : tf("tasks.autopilot", "自主推进")}
@@ -536,7 +552,10 @@ function TaskDetailInner() {
             variant="outline"
             onClick={() => setPlanReviewOpen(true)}
             disabled={terminal}
-            title={tf("tasks.planReviewTip", "规划纠偏：调整优先级、暂停/恢复待领意图、纠偏或终止运行中意图，并把新方向作为提案交给规划者")}
+            title={tf(
+              "tasks.planReviewTip",
+              "规划纠偏：调整优先级、暂停/恢复待领意图、纠偏或终止运行中意图，并把新方向作为提案交给规划者",
+            )}
           >
             <BrainIcon className="size-4" />
             {tf("tasks.planReview", "规划纠偏")}
@@ -608,7 +627,7 @@ function TaskDetailInner() {
               <TabsTrigger key={t.value} value={t.value}>
                 {tf(`tasks.tab.${t.value}`, t.label)}
                 {t.value === "intercept" && interceptPendingCount > 0 && (
-                  <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 font-semibold text-[10px] text-white leading-none">
+                  <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-warning px-1 font-semibold text-[11px] text-warning-foreground leading-none">
                     {interceptPendingCount > 99 ? "99+" : interceptPendingCount}
                   </span>
                 )}

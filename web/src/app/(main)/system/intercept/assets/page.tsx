@@ -7,8 +7,8 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,11 +45,7 @@ function KindBadge({ kind }: { kind: AssetInterceptKind }) {
     <Badge
       variant="outline"
       className={
-        cidr
-          ? "border-sky-400 text-sky-600"
-          : fuzzy
-            ? "border-amber-400 text-amber-600"
-            : "border-emerald-400 text-emerald-600"
+        cidr ? "border-info/50 text-info" : fuzzy ? "border-warning/50 text-warning" : "border-success/50 text-success"
       }
     >
       {KIND_LABEL[kind]}
@@ -189,9 +185,6 @@ export default function AssetInterceptPage() {
         <BanIcon className="h-5 w-5 shrink-0" />
         <div>
           <h1 className="font-semibold text-lg leading-tight">资产拦截</h1>
-          <p className="mt-0.5 text-muted-foreground text-sm">
-            全局资产黑名单：命中的域名 / IP / URL / 网段将被拦截，不对其执行任何操作
-          </p>
         </div>
       </div>
 
@@ -244,7 +237,7 @@ export default function AssetInterceptPage() {
                     <TableCell className="text-muted-foreground text-sm">
                       <div className="flex items-center gap-1.5">
                         {rule.builtin && (
-                          <Badge variant="secondary" className="shrink-0 px-1 py-0 text-[10px]">
+                          <Badge variant="secondary" className="shrink-0 px-1 py-0 text-[11px]">
                             内置
                           </Badge>
                         )}
@@ -294,7 +287,7 @@ export default function AssetInterceptPage() {
                 <SelectContent>
                   {KIND_GROUPS.map((g) => (
                     <React.Fragment key={g}>
-                      <div className="px-2 py-1 font-semibold text-[10px] text-muted-foreground uppercase tracking-wider">
+                      <div className="px-2 py-1 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
                         {g}
                       </div>
                       {KIND_OPTIONS.filter((o) => o.group === g).map((o) => (

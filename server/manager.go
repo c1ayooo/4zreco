@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/url"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -71,7 +71,7 @@ type Task struct {
 	SourceTaskIDs      []int64 `json:"source_task_ids,omitempty"`
 	CompanyIDs         []int64 `json:"company_ids,omitempty"`
 	ProjectID          *int64  `json:"project_id,omitempty"` // 归属项目(创建时定,不可变;nil=未挂)
-	Status             string  `json:"status"` // persisted lifecycle status (done/failed/timeout 为终态；空/其它则由运行态推导)
+	Status             string  `json:"status"`               // persisted lifecycle status (done/failed/timeout 为终态；空/其它则由运行态推导)
 	// 任务级超时(见 docs/任务级超时与收尾设计.md)。DeadlineAt/FirstRunAt 为 unix 秒,0=未设/未运行。
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
 	PlanHeartbeatSeconds int                    `json:"plan_heartbeat_seconds"` // planner 心跳触发间隔(秒)
@@ -320,6 +320,7 @@ type Manager struct {
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
 	vulnintel   *vulnintel.Store       // public CVE/KEV intel store (agent search_vulns reads it)
 	nucleiDir   string                 // local nuclei-templates checkout (synced by vulnintel goroutine)
+	recon       *reconManager          // 4zrecon 模板仓同步与引擎（fingerprint_match/select_poc/hunt_brief）
 	// 漏洞情报同步的互斥与状态：定时循环与页面「立即同步」共用一把锁，保证同一时刻
 	// 只有一轮，避免并发写 vuln_sync_state、抢 NVD 限速。
 	vulnSyncMu        sync.Mutex
@@ -962,6 +963,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	m.nucleiDir = vulnintel.TemplatesDir(m.dir)
 	agent.SetVulnIntelStore(m.vulnintel)
 	agent.SetNucleiTemplatesDir(m.nucleiDir)
+	agent.SetVulnIntelPocEnabled(pg.GetBool(settingVulnIntelPocEnabled, false))
+	// 4zrecon 模板仓：同步自 c1ayooo/4zrecon-template（settings 可改），加载指纹/POC/知识。
+	m.initRecon()
 	if pg.GetBool(settingVulnIntelOn, true) && !vulnSyncDisabled {
 		go m.runVulnIntelSync()
 		// 近期高危快通道：独立 goroutine + 独立锁，不被主同步的 30 分钟一轮拖住。

@@ -17,8 +17,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { FindingRetestDialog } from "@/components/finding-retest-dialog";
 import { MetricStrip } from "@/components/console/metric-strip";
+import { FindingRetestDialog } from "@/components/finding-retest-dialog";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
@@ -41,7 +41,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
-import { withBase } from "@/lib/base-path";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { statusMeta } from "@/lib/status";
 import type {
@@ -53,7 +53,6 @@ import type {
   FindingStatus,
   Severity,
 } from "@/lib/types";
-import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 import { AssetTree, assetPathOf } from "./_components/asset-tree";
@@ -256,7 +255,9 @@ export default function FindingsPage() {
   // 导出弹窗状态:范围(当前筛选/全部/选中) × 格式(md 单文件/md 分文件 zip/csv/json)。
   const [exportOpen, setExportOpen] = React.useState(false);
   const [exportScope, setExportScope] = React.useState<"filtered" | "all" | "selected">("filtered");
-  const [exportFormat, setExportFormat] = React.useState<"md-single" | "md-zip" | "docx-zip" | "csv" | "json">("md-single");
+  const [exportFormat, setExportFormat] = React.useState<"md-single" | "md-zip" | "docx-zip" | "csv" | "json">(
+    "md-single",
+  );
   const [exporting, setExporting] = React.useState(false);
 
   const toggleSelected = React.useCallback((id: string, checked: boolean) => {
@@ -757,12 +758,42 @@ export default function FindingsPage() {
   }
 
   const statCards = [
-    { label: tf("findings.stat.total", "发现总数"), value: stats.total, tone: "neutral" as const, icon: <BugIcon className="size-3" /> },
-    { label: t("status.finding.pending"), value: stats.pending, tone: "warn" as const, icon: <ClockIcon className="size-3" /> },
-    { label: t("status.severity.critical"), value: stats.critical, tone: "danger" as const, icon: <ShieldAlertIcon className="size-3" /> },
-    { label: t("status.severity.high"), value: stats.high, tone: "danger" as const, icon: <TriangleAlertIcon className="size-3" /> },
-    { label: t("status.severity.medium"), value: stats.medium, tone: "warn" as const, icon: <TriangleAlertIcon className="size-3" /> },
-    { label: t("status.severity.low"), value: stats.low, tone: "neutral" as const, icon: <InfoIcon className="size-3" /> },
+    {
+      label: tf("findings.stat.total", "发现总数"),
+      value: stats.total,
+      tone: "neutral" as const,
+      icon: <BugIcon className="size-3" />,
+    },
+    {
+      label: t("status.finding.pending"),
+      value: stats.pending,
+      tone: "warn" as const,
+      icon: <ClockIcon className="size-3" />,
+    },
+    {
+      label: t("status.severity.critical"),
+      value: stats.critical,
+      tone: "danger" as const,
+      icon: <ShieldAlertIcon className="size-3" />,
+    },
+    {
+      label: t("status.severity.high"),
+      value: stats.high,
+      tone: "danger" as const,
+      icon: <TriangleAlertIcon className="size-3" />,
+    },
+    {
+      label: t("status.severity.medium"),
+      value: stats.medium,
+      tone: "warn" as const,
+      icon: <TriangleAlertIcon className="size-3" />,
+    },
+    {
+      label: t("status.severity.low"),
+      value: stats.low,
+      tone: "neutral" as const,
+      icon: <InfoIcon className="size-3" />,
+    },
   ];
 
   // 导出弹窗里「当前筛选」的条数:两个视图的筛选一致,只是统计口径来源不同。
@@ -801,7 +832,11 @@ export default function FindingsPage() {
           </div>
         ) : (
           <>
-            <FindingsTable items={flat.items} selectAllLabel={tf("findings.selectAllPage", "选择当前页全部")} {...rowProps} />
+            <FindingsTable
+              items={flat.items}
+              selectAllLabel={tf("findings.selectAllPage", "选择当前页全部")}
+              {...rowProps}
+            />
             <TablePagination
               page={flatPage}
               pageSize={flatPageSize}
@@ -824,7 +859,6 @@ export default function FindingsPage() {
       <PageHeader
         eyebrow={t("findings.eyebrow")}
         title={t("findings.title")}
-        description={t("findings.description")}
         tabs={
           <Tabs value={view} onValueChange={(v) => setView(v as FindingView)}>
             <TabsList variant="line">
@@ -1027,7 +1061,7 @@ export default function FindingsPage() {
                     <div className="flex min-w-0 flex-wrap items-center gap-3">
                       <button
                         type="button"
-                        className="flex min-w-0 basis-full items-center gap-3 text-left lg:basis-0 lg:flex-1"
+                        className="flex min-w-0 basis-full items-center gap-3 text-left lg:flex-1 lg:basis-0"
                         aria-expanded={groupOpen}
                         onClick={() => toggleGroup(key)}
                       >
@@ -1232,7 +1266,8 @@ export default function FindingsPage() {
                   <RadioGroupItem id="export-format-md-zip" value="md-zip" /> Markdown 分文件（一漏洞一 .md,打包 .zip）
                 </label>
                 <label htmlFor="export-format-docx-zip" className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem id="export-format-docx-zip" value="docx-zip" /> Word 批量导出（一漏洞一 .docx,打包 .zip）
+                  <RadioGroupItem id="export-format-docx-zip" value="docx-zip" /> Word 批量导出（一漏洞一 .docx,打包
+                  .zip）
                 </label>
                 <label htmlFor="export-format-csv" className="flex items-center gap-2 text-sm">
                   <RadioGroupItem id="export-format-csv" value="csv" /> CSV 表格（.csv）

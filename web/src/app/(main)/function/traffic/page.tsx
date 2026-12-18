@@ -44,9 +44,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { useStoredSortPreference } from "@/lib/sort-preference";
 import type { TrafficDetail, TrafficExchange, TrafficHost, TrafficResp } from "@/lib/types";
-import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 function fmtTime(ts: string) {
@@ -70,10 +70,10 @@ function fmtBytes(n: number) {
 }
 
 function statusTone(status: number) {
-  if (status >= 500) return "text-red-500";
-  if (status >= 400) return "text-amber-500";
-  if (status >= 300) return "text-blue-500";
-  if (status >= 200) return "text-emerald-500";
+  if (status >= 500) return "text-destructive";
+  if (status >= 400) return "text-warning";
+  if (status >= 300) return "text-info";
+  if (status >= 200) return "text-success";
   return "text-muted-foreground";
 }
 
@@ -347,7 +347,6 @@ export default function TrafficPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h1 className="font-semibold text-xl tracking-tight">{t("traffic.title")}</h1>
-          <p className="text-muted-foreground text-sm">{t("traffic.subtitle")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <Button variant="outline" size="sm" className="h-8" onClick={() => setRetentionOpen(true)}>
@@ -357,7 +356,7 @@ export default function TrafficPage() {
             className={cn(
               "inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-medium text-xs",
               traffic?.enabled
-                ? "border-emerald-500/20 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                ? "border-success/20 bg-success/15 text-success"
                 : "border-transparent bg-muted text-muted-foreground",
             )}
           >
@@ -366,7 +365,8 @@ export default function TrafficPage() {
           </span>
           {traffic?.proxy && <span className="font-mono text-muted-foreground text-xs">{traffic.proxy}</span>}
           <span className="text-muted-foreground text-xs">
-            {t("traffic.totalPrefix")} <span className="tabular-nums">{traffic?.count ?? 0}</span> {t("traffic.totalUnit")}
+            {t("traffic.totalPrefix")} <span className="tabular-nums">{traffic?.count ?? 0}</span>{" "}
+            {t("traffic.totalUnit")}
           </span>
         </div>
       </div>
@@ -701,22 +701,32 @@ export default function TrafficPage() {
                         }
                       />
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground text-xs tabular-nums md:table-cell">{fmtTime(e.ts)}</TableCell>
+                    <TableCell className="hidden text-muted-foreground text-xs tabular-nums md:table-cell">
+                      {fmtTime(e.ts)}
+                    </TableCell>
                     <TableCell className="hidden font-mono text-xs md:table-cell">{e.host}</TableCell>
                     <TableCell>
                       <MethodBadge method={e.method} />
                     </TableCell>
                     <TableCell className="max-w-0">
-                      <span className="line-clamp-2 break-all font-mono text-xs md:line-clamp-1 md:truncate">{e.url}</span>
-                      <span className="mt-0.5 block text-muted-foreground text-[10px] md:hidden">{e.content_type || "—"} · {fmtBytes(e.resp_len)}</span>
+                      <span className="line-clamp-2 break-all font-mono text-xs md:line-clamp-1 md:truncate">
+                        {e.url}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground md:hidden">
+                        {e.content_type || "—"} · {fmtBytes(e.resp_len)}
+                      </span>
                     </TableCell>
                     <TableCell>
                       <span className={cn("font-mono font-semibold text-xs tabular-nums", statusTone(e.status))}>
                         {e.status}
                       </span>
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground text-xs md:table-cell">{e.content_type}</TableCell>
-                    <TableCell className="hidden text-right text-xs tabular-nums md:table-cell">{fmtBytes(e.resp_len)}</TableCell>
+                    <TableCell className="hidden text-muted-foreground text-xs md:table-cell">
+                      {e.content_type}
+                    </TableCell>
+                    <TableCell className="hidden text-right text-xs tabular-nums md:table-cell">
+                      {fmtBytes(e.resp_len)}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {exchanges.length === 0 && (
@@ -762,7 +772,7 @@ export default function TrafficPage() {
                 <TabsContent value="request" className="min-h-0 overflow-auto">
                   {detailLoading ? (
                     <div className="flex items-center gap-2 p-5 text-muted-foreground text-xs">
-                      <Loader2Icon className="size-3.5 animate-spin" />
+                      <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                       加载报文…
                     </div>
                   ) : (
@@ -772,7 +782,7 @@ export default function TrafficPage() {
                 <TabsContent value="response" className="min-h-0 overflow-auto">
                   {detailLoading ? (
                     <div className="flex items-center gap-2 p-5 text-muted-foreground text-xs">
-                      <Loader2Icon className="size-3.5 animate-spin" />
+                      <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
                       加载报文…
                     </div>
                   ) : (

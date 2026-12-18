@@ -19,9 +19,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,7 +29,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -56,16 +56,16 @@ import { ProfileRetryFields, ZERO_OVERRIDE } from "./retry";
 import {
   CUSTOM_UA,
   EFFORT_LEVELS,
-  MAX_TOKENS_FIELDS,
+  fromStore,
+  humanizeTestError,
   MAX_TOKENS_FIELD_HINTS,
+  MAX_TOKENS_FIELDS,
   NONE,
   THINKING_TYPES,
+  toStore,
   UA_BROWSER_PRESETS,
   UA_PRESETS,
   UA_TOOL_PRESETS,
-  fromStore,
-  humanizeTestError,
-  toStore,
 } from "./shared";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -76,12 +76,13 @@ const CATEGORY_LABELS: Record<string, string> = {
   custom: "自定义",
 };
 
+// 分类圆点是身份编码（哪个类目），不是判定 → chart-1..5 分类色，不占用语义色
 const CATEGORY_DOTS: Record<string, string> = {
-  official: "bg-emerald-500",
-  aggregate: "bg-sky-500",
-  relay: "bg-amber-500",
-  local: "bg-violet-500",
-  custom: "bg-amber-500",
+  official: "bg-chart-1",
+  aggregate: "bg-chart-2",
+  relay: "bg-chart-3",
+  local: "bg-chart-5",
+  custom: "bg-chart-4",
 };
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -194,9 +195,30 @@ export function ProfileSheet({
 
   const coreSnapshot = () =>
     JSON.stringify({
-      name, format, model, baseUrl, proxy, apiKey, cw, rps, rpm, thinkingType, effort,
-      priority, poolExclude, streaming, maxTokens, maxTokensField, sessionHeaderKey, userAgent,
-      retry, presetId: presetIdStore, prompt, promptMode, promptApplyInherited, visionMode,
+      name,
+      format,
+      model,
+      baseUrl,
+      proxy,
+      apiKey,
+      cw,
+      rps,
+      rpm,
+      thinkingType,
+      effort,
+      priority,
+      poolExclude,
+      streaming,
+      maxTokens,
+      maxTokensField,
+      sessionHeaderKey,
+      userAgent,
+      retry,
+      presetId: presetIdStore,
+      prompt,
+      promptMode,
+      promptApplyInherited,
+      visionMode,
     });
   const dirty = open && coreSnapshot() !== initialRef.current;
   // 与后端同一口径：先 CRLF→LF、去尾部空白，再按码点计数。否则行尾多打一个空格
@@ -420,23 +442,29 @@ export function ProfileSheet({
     setTesting(true);
     try {
       const r = await api.llmProbe(
-        format, model, baseUrl, apiKey, proxy,
-        toStore(thinkingType), toStore(effort), profileId,
-        streaming, sessionHeaderKey.trim(), userAgent.trim(),
+        format,
+        model,
+        baseUrl,
+        apiKey,
+        proxy,
+        toStore(thinkingType),
+        toStore(effort),
+        profileId,
+        streaming,
+        sessionHeaderKey.trim(),
+        userAgent.trim(),
       );
       if (r.ok && r.best?.base_url) {
         const corrected =
-          baseUrl.trim().length > 0 &&
-          (r.best.base_url !== baseUrl.trim() || r.best.provider !== format);
+          baseUrl.trim().length > 0 && (r.best.base_url !== baseUrl.trim() || r.best.provider !== format);
         if (corrected) {
           setFormat(r.best.provider as typeof format);
           setBaseUrl(r.best.base_url);
           setUrlHint(null);
         }
-        toast.success(
-          `连接成功 · ${r.best.latency_ms || "?"}ms${corrected ? " · 已按探测结果补全地址" : ""}`,
-          { description: r.best.reply ? `回复：${r.best.reply}` : undefined },
-        );
+        toast.success(`连接成功 · ${r.best.latency_ms || "?"}ms${corrected ? " · 已按探测结果补全地址" : ""}`, {
+          description: r.best.reply ? `回复：${r.best.reply}` : undefined,
+        });
       } else {
         const first = r.attempts.find((a) => !a.ok);
         const detail = r.attempts
@@ -477,7 +505,7 @@ export function ProfileSheet({
         onSaved(String(profileId));
       } else {
         setProbeVerdict({ ok: false, reply: undefined });
-        toast.error(`视觉测试未通过：${r.error ?? "模型没有识别出图片"}` , {
+        toast.error(`视觉测试未通过：${r.error ?? "模型没有识别出图片"}`, {
           description: r.hint,
           duration: 12000,
         });
@@ -582,9 +610,17 @@ export function ProfileSheet({
       const pid = profile ? profileId : Number(id);
       try {
         const probe = await api.llmProbe(
-          format, model.trim(), effectiveBase, apiKey, proxy.trim(),
-          toStore(thinkingType), toStore(effort), pid,
-          streaming, sessionHeaderKey.trim(), userAgent.trim(),
+          format,
+          model.trim(),
+          effectiveBase,
+          apiKey,
+          proxy.trim(),
+          toStore(thinkingType),
+          toStore(effort),
+          pid,
+          streaming,
+          sessionHeaderKey.trim(),
+          userAgent.trim(),
         );
         if (!probe.ok) {
           const first = probe.attempts.find((a) => !a.ok);
@@ -647,7 +683,8 @@ export function ProfileSheet({
   const presetCategories = React.useMemo(() => {
     const seen: { key: string; label: string }[] = [];
     for (const p of presets) {
-      if (!seen.some((c) => c.key === p.category)) seen.push({ key: p.category, label: CATEGORY_LABELS[p.category] ?? p.category });
+      if (!seen.some((c) => c.key === p.category))
+        seen.push({ key: p.category, label: CATEGORY_LABELS[p.category] ?? p.category });
     }
     return seen;
   }, [presets]);
@@ -725,14 +762,14 @@ export function ProfileSheet({
               onClick={loadModels}
               title="在线拉取可用模型；失败时回退厂商预置清单"
             >
-              {loadingModels ? <Loader2Icon className="animate-spin" /> : <RefreshCwIcon />}
+              {loadingModels ? <Loader2Icon className="motion-safe:animate-spin" /> : <RefreshCwIcon />}
               {modelsSource === "preset" ? "预置" : "拉取模型"}
             </Button>
           </PopoverTrigger>
           {models.length > 0 && (
             <PopoverContent className="max-h-72 w-72 gap-0 overflow-y-auto overscroll-contain p-1" align="end">
               {modelsSource === "preset" && (
-                <p className="px-2 py-1 text-muted-foreground text-[11px]">在线拉取不可用，以下为厂商预置清单</p>
+                <p className="px-2 py-1 text-[11px] text-muted-foreground">在线拉取不可用，以下为厂商预置清单</p>
               )}
               {models.map((m) => (
                 <button
@@ -753,7 +790,9 @@ export function ProfileSheet({
 
   const baseUrlField = (
     <div className="grid gap-2">
-      <Label htmlFor="p-base-url">Base URL{isNew && presetId === "custom-relay" ? <span className="text-destructive"> *</span> : ""}</Label>
+      <Label htmlFor="p-base-url">
+        Base URL{isNew && presetId === "custom-relay" ? <span className="text-destructive"> *</span> : ""}
+      </Label>
       <Input
         id="p-base-url"
         className="font-mono"
@@ -773,7 +812,7 @@ export function ProfileSheet({
         </p>
       )}
       {urlHint?.suggested_format && urlHint.suggested_format !== format && (
-        <p className="flex flex-wrap items-center gap-1 text-amber-600 text-xs dark:text-amber-400">
+        <p className="flex flex-wrap items-center gap-1 text-warning text-xs">
           建议改用 {FORMAT_LABELS[urlHint.suggested_format] ?? urlHint.suggested_format}
           {urlHint.protocol_reason ? `（${urlHint.protocol_reason}）` : ""}
           <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={applyProtocolSuggestion}>
@@ -798,8 +837,7 @@ export function ProfileSheet({
         onChange={(e) => setProxy(e.target.value)}
       />
       <p className="text-muted-foreground text-xs">
-        仅 LLM 出站请求走此代理，支持 http/https/socks5，可带账号密码（密码含特殊字符需 URL
-        编码）；留空表示直连。
+        仅 LLM 出站请求走此代理，支持 http/https/socks5，可带账号密码（密码含特殊字符需 URL 编码）；留空表示直连。
       </p>
     </div>
   );
@@ -807,7 +845,12 @@ export function ProfileSheet({
   const keyField = (
     <div className="grid gap-2">
       <Label htmlFor="p-key">
-        API Key{isNew ? <span className="text-destructive"> *</span> : <span className="text-muted-foreground text-xs">（留空 = 保持不变）</span>}
+        API Key
+        {isNew ? (
+          <span className="text-destructive"> *</span>
+        ) : (
+          <span className="text-muted-foreground text-xs">（留空 = 保持不变）</span>
+        )}
       </Label>
       <div className="relative">
         <Input
@@ -922,11 +965,11 @@ export function ProfileSheet({
             onClick={() => void testVision()}
             title={!profileId ? "先保存配置再测试" : "发一张纯红小图，确认模型/网关真的能读图"}
           >
-            {probing ? <Loader2Icon className="animate-spin" /> : <ImageIcon />} 测试视觉
+            {probing ? <Loader2Icon className="motion-safe:animate-spin" /> : <ImageIcon />} 测试视觉
           </Button>
           {!profileId && <span className="text-muted-foreground text-xs">先保存配置再测试</span>}
           {probeVerdict && (
-            <span className={cn("text-xs", probeVerdict.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive")}>
+            <span className={cn("text-xs", probeVerdict.ok ? "text-success" : "text-destructive")}>
               本次测试：{probeVerdict.ok ? "支持图片" : "未识别出图片"}
             </span>
           )}
@@ -938,7 +981,7 @@ export function ProfileSheet({
   // 独立提示词：只在该配置被显式绑定（或开启继承时也生效）时进入 Agent 的 system prompt。
   const promptSection = (
     <Collapsible open={promptOpen} onOpenChange={setPromptOpen} className="rounded-lg border">
-      <CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2 text-sm font-medium">
+      <CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2 font-medium text-sm">
         独立提示词（装载到 Agent 时生效）
         <span className="ml-auto text-muted-foreground text-xs">
           {prompt.trim() ? `已设置 · ${promptChars} 字符` : "未设置"}
@@ -947,8 +990,8 @@ export function ProfileSheet({
       </CollapsibleTrigger>
       <CollapsibleContent className="grid gap-3 border-t px-3 py-3">
         <p className="text-muted-foreground text-xs leading-relaxed">
-          独立提示词分两层：这里编辑<b>配置默认</b>；单个 Agent 可在「全链路」页用 (Agent × 本配置){" "}
-          <b>覆盖或关闭</b>，覆盖永远优先、不受下方开关限制。默认层只在本配置被<b>显式绑定</b>时总生效；
+          独立提示词分两层：这里编辑<b>配置默认</b>；单个 Agent 可在「全链路」页用 (Agent × 本配置) <b>覆盖或关闭</b>
+          ，覆盖永远优先、不受下方开关限制。默认层只在本配置被<b>显式绑定</b>时总生效；
           任务链/全局选路要开启下方「继承时也生效」才会注入。留空 = 不追加。
         </p>
         <p className="rounded-md border bg-muted/20 px-2 py-1.5 text-muted-foreground text-xs leading-relaxed">
@@ -958,7 +1001,9 @@ export function ProfileSheet({
               {defaultAffected.length > 0 ? agentListText(defaultAffected, 10) : "（无）"}
             </>
           ) : (
-            <>本默认的作用面未知：Agent 列表未取到。<b>此时保存会被拒绝</b>，请稍后重试。</>
+            <>
+              本默认的作用面未知：Agent 列表未取到。<b>此时保存会被拒绝</b>，请稍后重试。
+            </>
           )}
           {overriddenAgents.size > 0 && (
             <>
@@ -971,7 +1016,9 @@ export function ProfileSheet({
             "本配置当前不是全局激活；未绑定 Agent 的静态选路不落到它（运行时任务链 / 会话 pin 仍可能选中本配置）。"}
         </p>
         <div className="grid gap-1.5">
-          <Label htmlFor="p-prompt-mode" className="text-xs">装配位置</Label>
+          <Label htmlFor="p-prompt-mode" className="text-xs">
+            装配位置
+          </Label>
           <Select value={promptMode} onValueChange={setPromptMode}>
             <SelectTrigger id="p-prompt-mode" className="h-8">
               <SelectValue />
@@ -982,7 +1029,7 @@ export function ProfileSheet({
               <SelectItem value="replace">替换正文（replace）</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-muted-foreground text-[11px]">
+          <p className="text-[11px] text-muted-foreground">
             append 位于正文 + 技能索引之后、代码硬尾巴之前；replace 只替换正文，技能索引与代码硬尾巴仍保留。
           </p>
         </div>
@@ -1002,28 +1049,26 @@ export function ProfileSheet({
           <span className="text-muted-foreground">纯文本：{"{{.Now}}"} 等变量原样发送，不会被替换</span>
         </div>
         <div className="flex items-start gap-2 border-t pt-2">
-          <Switch
-            id="p-prompt-inherited"
-            checked={promptApplyInherited}
-            onCheckedChange={setPromptApplyInherited}
-          />
+          <Switch id="p-prompt-inherited" checked={promptApplyInherited} onCheckedChange={setPromptApplyInherited} />
           <div className="grid gap-0.5">
-            <Label htmlFor="p-prompt-inherited" className="text-sm">继承时也生效</Label>
+            <Label htmlFor="p-prompt-inherited" className="text-sm">
+              继承时也生效
+            </Label>
             <span className="text-muted-foreground text-xs">
               开启后，本配置作为全局默认或任务链激活项被选中时也注入；会话 pin 与 Agent 显式绑定始终生效。
             </span>
           </div>
         </div>
         {promptMode === "replace" && (
-          <div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-2 py-1.5 text-xs">
-            替换会移除所有使用该配置的 Agent 的现有正文（技能索引、代码硬尾巴仍保留）；已用
-            (Agent × 本配置) 覆盖或关闭的 Agent 除外。
+          <div className="rounded-md border border-warning/40 bg-warning/5 px-2 py-1.5 text-xs">
+            替换会移除所有使用该配置的 Agent 的现有正文（技能索引、代码硬尾巴仍保留）；已用 (Agent × 本配置)
+            覆盖或关闭的 Agent 除外。
             {boundAgents.length > 0
               ? `当前被 ${boundAgents.length} 个 Agent 显式绑定：${agentListText(boundAgents, 8)}。`
               : "当前没有被 Agent 显式绑定。"}
           </div>
         )}
-        <p className="text-muted-foreground text-[11px]">
+        <p className="text-[11px] text-muted-foreground">
           当前被以下 Agent 显式绑定：{boundAgents.length > 0 ? agentListText(boundAgents, 12) : "（无）"}
           {profile?.is_default
             ? promptApplyInherited
@@ -1041,14 +1086,15 @@ export function ProfileSheet({
     <div className="rounded-lg border px-3 py-2">
       <p className="font-medium text-sm">被以下 Agent 覆盖思考强度</p>
       <p className="mt-0.5 text-muted-foreground text-xs">
-        这些都是 (Agent, 本配置) 的独立 effort 覆盖，优先于本配置自身的 reasoning_effort；只影响请求参数，不改变模型选择。
+        这些都是 (Agent, 本配置) 的独立 effort 覆盖，优先于本配置自身的
+        reasoning_effort；只影响请求参数，不改变模型选择。
       </p>
       <div className="mt-2 grid gap-1">
         {profile.effort_overrides!.map((r) => (
           <div key={r.agent_key} className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-mono">{r.agent_key}</span>
             <span className="text-muted-foreground">effort → {r.reasoning_effort}</span>
-            {r.updated_at && <span className="text-muted-foreground text-[10px]">{r.updated_at}</span>}
+            {r.updated_at && <span className="text-[11px] text-muted-foreground">{r.updated_at}</span>}
           </div>
         ))}
       </div>
@@ -1058,7 +1104,7 @@ export function ProfileSheet({
   // 高级设置折叠区（极客参数都收进来；两模式共用）
   const advancedSection = (
     <Collapsible open={advOpen} onOpenChange={setAdvOpen} className="rounded-lg border">
-      <CollapsibleTrigger className="group flex w-full items-center justify-between px-3 py-2 text-sm font-medium">
+      <CollapsibleTrigger className="group flex w-full items-center justify-between px-3 py-2 font-medium text-sm">
         高级设置（限速 / 思考参数 / 轮询顺位 / 重试覆盖…）
         <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
@@ -1110,7 +1156,12 @@ export function ProfileSheet({
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="p-max-tokens">单次回复输出上限（0=不发送）</Label>
-            <Input id="p-max-tokens" inputMode="numeric" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} />
+            <Input
+              id="p-max-tokens"
+              inputMode="numeric"
+              value={maxTokens}
+              onChange={(e) => setMaxTokens(e.target.value)}
+            />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="p-mtf">输出上限字段名（仅 OpenAI 协议）</Label>
@@ -1157,8 +1208,8 @@ export function ProfileSheet({
             onChange={(e) => setSessionHeaderKey(e.target.value)}
           />
           <p className="text-muted-foreground text-xs">
-            填写后每次请求带该 HTTP 头，头值自动填为当前会话的 session id。用于按 session-id
-            做提示缓存 / 粘性路由的网关；留空不发送。
+            填写后每次请求带该 HTTP 头，头值自动填为当前会话的 session id。用于按 session-id 做提示缓存 /
+            粘性路由的网关；留空不发送。
           </p>
         </div>
 
@@ -1227,12 +1278,15 @@ export function ProfileSheet({
 
   return (
     <Sheet open={open} onOpenChange={handleClose}>
-      <SheetContent side="right" className="flex w-full! max-w-none! flex-col gap-0 overflow-hidden p-0 sm:min-w-[420px]! sm:max-w-xl!">
+      <SheetContent
+        side="right"
+        className="flex w-full! max-w-none! flex-col gap-0 overflow-hidden p-0 sm:min-w-[420px]! sm:max-w-xl!"
+      >
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
             {isNew ? "新建模型配置" : `编辑：${profile?.name}`}
             {profile?.is_default && (
-              <Badge variant="outline" className="border-amber-400/50 text-amber-500">
+              <Badge variant="outline" className="border-warning/50 text-warning">
                 激活中
               </Badge>
             )}
@@ -1259,7 +1313,7 @@ export function ProfileSheet({
                       <div className="flex items-center gap-1.5">
                         <span
                           className={cn(
-                            "flex size-5 items-center justify-center rounded-full text-[10px] font-semibold transition-colors",
+                            "flex size-5 items-center justify-center rounded-full font-semibold text-[11px] transition-colors",
                             done && "bg-primary text-primary-foreground",
                             active && "border-2 border-primary text-primary",
                             !done && !active && "border border-border text-muted-foreground",
@@ -1267,7 +1321,9 @@ export function ProfileSheet({
                         >
                           {done ? <CheckIcon className="size-3" /> : n}
                         </span>
-                        <span className={cn("text-xs", active ? "font-medium text-foreground" : "text-muted-foreground")}>
+                        <span
+                          className={cn("text-xs", active ? "font-medium text-foreground" : "text-muted-foreground")}
+                        >
                           {label}
                         </span>
                       </div>
@@ -1315,33 +1371,31 @@ export function ProfileSheet({
                   <div className="grid gap-2 sm:grid-cols-2">
                     {filteredPresets.map((p) => {
                       const selected = presetId === p.id;
-                      const dot = CATEGORY_DOTS[p.category] ?? "bg-amber-500";
+                      const dot = CATEGORY_DOTS[p.category] ?? "bg-warning";
                       return (
                         <button
                           key={p.id}
                           type="button"
                           onClick={() => pickPreset(p)}
                           className={cn(
-                            "relative rounded-lg border p-3 text-left transition-all hover:border-primary/50 hover:shadow-sm",
+                            "relative rounded-lg border p-3 text-left transition-colors hover:border-primary/50",
                             selected && "border-primary bg-primary/5 ring-1 ring-primary",
                           )}
                         >
-                          {selected && (
-                            <CheckIcon className="absolute top-2 right-2 size-4 text-primary" />
-                          )}
+                          {selected && <CheckIcon className="absolute top-2 right-2 size-4 text-primary" />}
                           <div className="flex items-center gap-1.5">
                             <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
-                            <span className="truncate text-sm font-medium">{p.name}</span>
-                            <span className="ml-auto shrink-0 text-muted-foreground text-[10px]">
+                            <span className="truncate font-medium text-sm">{p.name}</span>
+                            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
                               {FORMAT_LABELS[p.format]}
                             </span>
                           </div>
                           {p.base_url && (
-                            <p className="mt-1 truncate font-mono text-muted-foreground text-[11px]">{p.base_url}</p>
+                            <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{p.base_url}</p>
                           )}
                           <p className="mt-1 line-clamp-2 text-muted-foreground text-xs">{p.note}</p>
                           {p.models.length > 0 && (
-                            <p className="mt-1.5 text-muted-foreground/80 text-[10px]">
+                            <p className="mt-1.5 text-[11px] text-muted-foreground/80">
                               {p.models.length} 个常用模型 · {p.models[0].context_k}K 窗口
                             </p>
                           )}
@@ -1349,7 +1403,7 @@ export function ProfileSheet({
                       );
                     })}
                     {filteredPresets.length === 0 && (
-                      <p className="text-muted-foreground col-span-full py-6 text-center text-sm">
+                      <p className="col-span-full py-6 text-center text-muted-foreground text-sm">
                         没有匹配的预设；可下拉到「自定义中转站」手动填写。
                       </p>
                     )}
@@ -1363,11 +1417,7 @@ export function ProfileSheet({
                     <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
                       <span className="font-medium">{activePreset.name}</span>
                       <span className="ml-2 text-muted-foreground text-xs">{FORMAT_LABELS[activePreset.format]}</span>
-                      <button
-                        type="button"
-                        className="ml-2 text-primary text-xs underline"
-                        onClick={() => setStep(1)}
-                      >
+                      <button type="button" className="ml-2 text-primary text-xs underline" onClick={() => setStep(1)}>
                         更换
                       </button>
                     </div>
@@ -1464,7 +1514,8 @@ export function ProfileSheet({
                         <SaveIcon /> 仅保存
                       </Button>
                       <Button size="sm" onClick={() => void save(saveAndActivate)} disabled={saving}>
-                        {saving ? <Loader2Icon className="animate-spin" /> : <ZapIcon />} 保存{saveAndActivate ? "并激活" : ""}
+                        {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <ZapIcon />} 保存
+                        {saveAndActivate ? "并激活" : ""}
                       </Button>
                     </>
                   )}
@@ -1473,10 +1524,10 @@ export function ProfileSheet({
             ) : (
               <>
                 <Button variant="outline" size="sm" onClick={() => void testConnection()} disabled={testing}>
-                  {testing ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />} 测试连接
+                  {testing ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugZapIcon />} 测试连接
                 </Button>
                 <Button className="ml-auto" size="sm" onClick={() => void save(false)} disabled={saving}>
-                  {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />} 保存
+                  {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <SaveIcon />} 保存
                 </Button>
               </>
             )}
@@ -1508,4 +1559,3 @@ export function ProfileSheet({
     </Sheet>
   );
 }
-

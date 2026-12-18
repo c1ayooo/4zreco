@@ -32,7 +32,7 @@ export function StatHero({ eyebrow, title, description, actions, stats, classNam
     <section className={cn("overflow-hidden rounded-lg border bg-card", className)}>
       <div className="flex flex-col gap-4 p-4 md:p-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
         <div className="min-w-0 max-w-3xl">
-          <div className="flex items-center gap-2 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+          <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground uppercase tracking-[0.14em]">
             <span className="size-1.5 rounded-full bg-primary" />
             {eyebrow}
           </div>
@@ -73,7 +73,7 @@ export function StatTile({
 }) {
   return (
     <div className="min-w-[96px] bg-card px-4 py-2.5" title={hint}>
-      <div className="flex items-center gap-1 text-[10px] text-muted-foreground tracking-wide">
+      <div className="flex items-center gap-1 text-[11px] text-muted-foreground tracking-wide">
         {icon}
         {label}
       </div>

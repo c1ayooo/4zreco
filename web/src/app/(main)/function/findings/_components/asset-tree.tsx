@@ -281,7 +281,7 @@ export function AssetTree({
             aria-label="刷新资产树"
             title="刷新资产树"
           >
-            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
+            <RefreshCwIcon className={cn("size-4", loading && "motion-safe:animate-spin")} />
           </Button>
         )}
       </div>

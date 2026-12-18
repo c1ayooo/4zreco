@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/c1ayooo/4zreco/agent"
 	pgdb "github.com/c1ayooo/4zreco/db"
 	"github.com/c1ayooo/4zreco/traffic"
 	"github.com/c1ayooo/4zreco/vulnintel"
@@ -23,13 +24,13 @@ import (
 
 // 情报配置（对外脱敏：key/token 只回 set 布尔与尾号）。
 type vulnintelConfigDTO struct {
-	Enabled        bool   `json:"enabled"`
-	NvdAPIKey      string `json:"nvd_api_key"` // 写入用；读取时为掩码
-	NvdKeySet      bool   `json:"nvd_key_set"`
-	GitHubToken    string `json:"github_token"` // 写入用；读取时为掩码
-	GitHubSet      bool   `json:"github_token_set"`
-	Proxy          string `json:"proxy"`
-	PocEnabled     bool   `json:"poc_enabled"`
+	Enabled     bool   `json:"enabled"`
+	NvdAPIKey   string `json:"nvd_api_key"` // 写入用；读取时为掩码
+	NvdKeySet   bool   `json:"nvd_key_set"`
+	GitHubToken string `json:"github_token"` // 写入用；读取时为掩码
+	GitHubSet   bool   `json:"github_token_set"`
+	Proxy       string `json:"proxy"`
+	PocEnabled  bool   `json:"poc_enabled"`
 	// EPSSEnabled 控制 FIRST EPSS 每日评分同步（默认关闭）。
 	EPSSEnabled    bool   `json:"epss_enabled"`
 	BackfillDays   int    `json:"backfill_days"`
@@ -45,7 +46,7 @@ func (s *Server) vulnintelConfigForWrite() vulnintelConfigDTO {
 		GitHubToken:    strings.TrimSpace(settingString(pg, settingVulnIntelGitHubToken)),
 		Proxy:          strings.TrimSpace(settingString(pg, settingVulnIntelProxy)),
 		PocEnabled:     pg.GetBool(settingVulnIntelPocEnabled, false),
-		EPSSEnabled:    pg.GetBool(settingVulnIntelEPSSEnabled, false),
+		EPSSEnabled:    pg.GetBool(settingVulnIntelEPSSEnabled, true),
 		BackfillDays:   intSetting(pg, settingVulnIntelBackfillDays, 0),
 		MaxRuntimeMin:  intSetting(pg, settingVulnIntelMaxRuntimeMin, defaultVulnIntelMaxRuntimeMin),
 		MaintenanceURL: s.m.maintenanceProxy(),
@@ -230,6 +231,7 @@ func (s *Server) vulnintelSaveConfig(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		agent.SetVulnIntelPocEnabled(*req.PocEnabled)
 	}
 	if req.EPSSEnabled != nil {
 		if err := pg.SetBool(settingVulnIntelEPSSEnabled, *req.EPSSEnabled); err != nil {

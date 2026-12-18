@@ -26,11 +26,10 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/c1ayooo/4zreco/agent"
 	c2native "github.com/c1ayooo/4zreco/c2/native"
-	"github.com/c1ayooo/4zreco/envcompat"
-	"github.com/c1ayooo/4zreco/spacemap"
 	"github.com/c1ayooo/4zreco/config"
 	"github.com/c1ayooo/4zreco/db"
 	"github.com/c1ayooo/4zreco/egress"
+	"github.com/c1ayooo/4zreco/envcompat"
 	"github.com/c1ayooo/4zreco/hostd"
 	"github.com/c1ayooo/4zreco/i18n"
 	"github.com/c1ayooo/4zreco/intercept"
@@ -40,6 +39,7 @@ import (
 	"github.com/c1ayooo/4zreco/llmrec"
 	"github.com/c1ayooo/4zreco/opsec"
 	"github.com/c1ayooo/4zreco/report"
+	"github.com/c1ayooo/4zreco/spacemap"
 	"github.com/c1ayooo/4zreco/telemetry"
 	"github.com/c1ayooo/4zreco/tlsmgr"
 	"github.com/c1ayooo/4zreco/traffic"
@@ -407,8 +407,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 		// scope_auto_approve 策略注入（默认 all；ZRECO_SCOPE_AUTO_APPROVE/设置页可覆盖）。
 		m.pg.SetScopeAutoApprove(func() string { return scopeAutoApproveFromPG(m.pg) })
-		wireAgentAugment(m.pg, s.skillDir, s.hostTools)        // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
-		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir)) // CWE→方法论 skill 联动（漏洞情报工具输出 related_skills）
+		wireAgentAugment(m.pg, s.skillDir, s.hostTools)                   // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
+		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir))            // CWE→方法论 skill 联动（漏洞情报工具输出 related_skills）
+		m.SetReconSkills(cweSkillAdapter(BuildCweSkillIndex(s.skillDir))) // 4zrecon 简报同样联动 CWE→skill
 		// 只放二进制、漏带 skills/ 是常见部署错误（内部版 v0.12.50 同款）：技能库会
 		// 静默为空，Agent 看不到内置方法论。明确提示一次便于运维发现（不阻断启动）。
 		if ents, rerr := os.ReadDir(s.skillDir); rerr == nil && len(ents) == 0 {
@@ -417,20 +418,20 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// 知识库：检索/采纳工具共享同一 store；内容包按 id+version 幂等播种。
 		// 单个包损坏只记日志、不阻断启动（skills 目录可由用户自行扩展）。
 		agent.SetKBStore(m.pg.KB())
-	// GitHub 情报后端：agent 的 github_search/github_file 经包级注入读取；
-	// 令牌每次调用从 PG 重读，轮换即刻生效。
-	agent.SetGhIntel(s.gh)
-	// 空间测绘：agent 的 space_search 经包级注入读取；引擎密钥每次调用从
-	// settings KV 重读，保存即刻生效。
-	agent.SetSpacemapSearcher(func(ctx context.Context, engine, query string, limit int) ([]spacemap.Host, error) {
-		for _, e := range s.spacemapEngines() {
-			if e.ID() != engine {
-				continue
+		// GitHub 情报后端：agent 的 github_search/github_file 经包级注入读取；
+		// 令牌每次调用从 PG 重读，轮换即刻生效。
+		agent.SetGhIntel(s.gh)
+		// 空间测绘：agent 的 space_search 经包级注入读取；引擎密钥每次调用从
+		// settings KV 重读，保存即刻生效。
+		agent.SetSpacemapSearcher(func(ctx context.Context, engine, query string, limit int) ([]spacemap.Host, error) {
+			for _, e := range s.spacemapEngines() {
+				if e.ID() != engine {
+					continue
+				}
+				return e.Search(ctx, query, limit)
 			}
-			return e.Search(ctx, query, limit)
-		}
-		return nil, fmt.Errorf("未知测绘引擎：%s", engine)
-	})
+			return nil, fmt.Errorf("未知测绘引擎：%s", engine)
+		})
 		if seeded, skipped, errs := m.pg.SeedKBPacks(s.skillDir); seeded > 0 || skipped > 0 || len(errs) > 0 {
 			log.Printf("[kb] 内容包播种：新增 %d、已存在跳过 %d、失败 %d", seeded, skipped, len(errs))
 			for _, err := range errs {
@@ -1280,6 +1281,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/vulnintel/sync", s.vulnintelSyncNow)
 	mux.HandleFunc("POST /api/vulnintel/sync/cancel", s.vulnintelSyncCancel)
 	mux.HandleFunc("POST /api/vulnintel/probe", s.vulnintelProbe)
+	// 4zrecon 模板仓（指纹/POC/知识）：状态/配置/同步/取消/回退/重载。
+	mux.HandleFunc("GET /api/recon/status", s.reconStatus)
+	mux.HandleFunc("PUT /api/recon/config", s.reconSaveConfig)
+	mux.HandleFunc("POST /api/recon/sync", s.reconSyncNow)
+	mux.HandleFunc("POST /api/recon/sync/cancel", s.reconSyncCancel)
+	mux.HandleFunc("POST /api/recon/rollback", s.reconRollback)
+	mux.HandleFunc("POST /api/recon/reload", s.reconReload)
 	// GitHub 情报（ghintel）：检索/规则/令牌/线索/巡检。
 	mux.HandleFunc("GET /api/github/meta", s.ghMeta)
 	mux.HandleFunc("PUT /api/github/settings", s.ghSettings)
@@ -4339,8 +4347,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"tavily_key_set":                strings.TrimSpace(tavilyKey) != "",
 		"web_search_base_url":           dsBaseURL, // DeepSeek 独立搜索 base_url；空=回退激活 LLM 配置
 		"web_search_api_key_set":        strings.TrimSpace(dsAPIKey) != "",
-		"web_search_model":              dsModel, // 兼容保留：原生搜索接口不使用模型，忽略
-		"web_search_proxy":              proxy,  // 独立出口代理(http/https/socks5)，空=直连
+		"web_search_model":              dsModel,                                                   // 兼容保留：原生搜索接口不使用模型，忽略
+		"web_search_proxy":              proxy,                                                     // 独立出口代理(http/https/socks5)，空=直连
 		"global_proxy":                  s.m.GlobalProxy(),                                         // 全局出口代理(http/https/socks5)，所有目标流量走它，空=直连
 		"artifact_max_count":            func() int { c, _ := s.m.pg.ArtifactQuota(); return c }(), // #45/#50 证据附件限额（生效值）
 		"artifact_max_bytes":            func() int64 { _, b := s.m.pg.ArtifactQuota(); return b }(),
@@ -4480,12 +4488,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		WebSearchAPIKey  *string `json:"web_search_api_key"`  // DeepSeek 独立搜索 Key；null=不改，""=清除
 		WebSearchModel   *string `json:"web_search_model"`    // 兼容保留：原生搜索接口不使用模型，忽略
 		WebSearchProxy   *string `json:"web_search_proxy"`    // 独立出口代理(http/https/socks5)；null=不改，""=清空
-		GlobalProxy      *string `json:"global_proxy"`       // 全局出口代理(http/https/socks5)；null=不改，""=清空(直连)
-		InstallProxy     *string `json:"install_proxy"`      // 装机代理：null=不改，""=清空设置。不触发 agent 重建
-		UpdateProxy      *string `json:"update_proxy"`       // 更新专用代理；null=不改，""=清除并继承环境变量/装机/全局代理
-		UpdateMirrors    *string `json:"update_mirrors"`     // 更新镜像前缀候选（逗号/换行分隔）；null=不改，""=清空只用内置探测表
-		PythonInterp     *string `json:"python_interpreter"` // 自定义脚本工具的 python 解释器路径
-		Workers          *int    `json:"workers"`            // 并发工作 agent 数(>0)；对之后启动的任务生效
+		GlobalProxy      *string `json:"global_proxy"`        // 全局出口代理(http/https/socks5)；null=不改，""=清空(直连)
+		InstallProxy     *string `json:"install_proxy"`       // 装机代理：null=不改，""=清空设置。不触发 agent 重建
+		UpdateProxy      *string `json:"update_proxy"`        // 更新专用代理；null=不改，""=清除并继承环境变量/装机/全局代理
+		UpdateMirrors    *string `json:"update_mirrors"`      // 更新镜像前缀候选（逗号/换行分隔）；null=不改，""=清空只用内置探测表
+		PythonInterp     *string `json:"python_interpreter"`  // 自定义脚本工具的 python 解释器路径
+		Workers          *int    `json:"workers"`             // 并发工作 agent 数(>0)；对之后启动的任务生效
 		// 冷节点压缩的输出预算与墙钟上限。null=不改，<=0=恢复默认。
 		// 见 agent.Compactor.outTokens:思考型模型的思考长度随 max_tokens 预算
 		// 线性膨胀,预算给小了模型会一直想、正文一个字都吐不出来。
@@ -4520,10 +4528,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		ArtifactMaxCount *int   `json:"artifact_max_count"`
 		ArtifactMaxBytes *int64 `json:"artifact_max_bytes"`
 		// 授权边界守卫与跨任务去重（v0.4.63）。
-		ScopeWriteGuard      *bool `json:"scope_write_guard"`
+		ScopeWriteGuard      *bool   `json:"scope_write_guard"`
 		ScopeAutoApprove     *string `json:"scope_auto_approve"` // off/covered/all：Agent 申请范围自动批准口径
-		ScopeInheritWrites   *bool `json:"scope_inherit_writes"`
-		NotifyCrossTaskDedup *bool `json:"notify_cross_task_dedup"`
+		ScopeInheritWrites   *bool   `json:"scope_inherit_writes"`
+		NotifyCrossTaskDedup *bool   `json:"notify_cross_task_dedup"`
 		// 纵深缺口提醒（v0.4.63）。
 		DepthNudgeEnabled *bool `json:"depth_nudge_enabled"`
 		// 自主推进（v0.4.68）：默认开关 / 停滞窗口 / deadline 延长上限 / 续杯波次。

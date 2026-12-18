@@ -147,9 +147,9 @@ export function TrafficRetentionDialog({
           </DialogHeader>
 
           <div className="flex flex-col gap-4 text-sm">
-            <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+            <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-xs">
               <div className="flex items-center gap-2 font-medium text-foreground">
-                <ShieldCheckIcon className="size-3.5 text-emerald-500" /> 保护集 fail-closed
+                <ShieldCheckIcon className="size-3.5 text-success" /> 保护集 fail-closed
               </div>
               <p className="mt-1.5">
                 清理前从 PostgreSQL 读取 evidence snapshot、finding regression、finding 时间线和探索图引用；
@@ -171,7 +171,7 @@ export function TrafficRetentionDialog({
                 />
               </label>
               <Button variant="outline" onClick={() => void saveDays()} disabled={loading || saving}>
-                {saving ? <Loader2Icon className="animate-spin" /> : null} 保存策略
+                {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存策略
               </Button>
             </div>
 
@@ -183,7 +183,7 @@ export function TrafficRetentionDialog({
                 ["可清理", deletable],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-md border p-2.5">
-                  <div className="text-muted-foreground text-[11px]">{label}</div>
+                  <div className="text-[11px] text-muted-foreground">{label}</div>
                   <div className="mt-0.5 font-semibold tabular-nums">{fmt(Number(value))}</div>
                 </div>
               ))}
@@ -197,8 +197,8 @@ export function TrafficRetentionDialog({
             </div>
 
             {enabled && deletable > 0 ? (
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-                <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
+              <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs">
+                <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
                 <span>
                   执行后会删除 SQLite 索引行、正文、FTS 与可回收 blob，并释放磁盘。该动作不可撤销；
                   建议先点「预览」核对候选数与保护数。
@@ -209,14 +209,14 @@ export function TrafficRetentionDialog({
 
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => void preview()} disabled={loading || previewing || saving}>
-              {previewing ? <Loader2Icon className="animate-spin" /> : null} 预览
+              {previewing ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 预览
             </Button>
             <Button
               variant="destructive"
               onClick={() => setConfirmOpen(true)}
               disabled={loading || running || saving || !enabled || deletable <= 0}
             >
-              {running ? <Loader2Icon className="animate-spin" /> : null} 执行清理
+              {running ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 执行清理
             </Button>
           </DialogFooter>
         </DialogContent>

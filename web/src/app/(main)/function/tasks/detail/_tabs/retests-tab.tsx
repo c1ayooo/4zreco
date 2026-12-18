@@ -157,12 +157,13 @@ export function RetestsTab({ taskId }: { taskId: string }) {
           <div className="text-sm">
             {batchRunning ? (
               <span className="flex items-center gap-2">
-                <Loader2Icon className="size-4 animate-spin" />
+                <Loader2Icon className="size-4 motion-safe:animate-spin" />
                 批量复测进行中：{batchDone}/{batchTotal}（critical/high，串行执行）
               </span>
             ) : (
               <span className="text-muted-foreground">
-                待复测（critical/high 且无进行中复测）：<span className="text-foreground font-medium">{candidates}</span> 条
+                待复测（critical/high 且无进行中复测）：
+                <span className="font-medium text-foreground">{candidates}</span> 条
               </span>
             )}
           </div>
@@ -207,7 +208,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                       const badge = retestBadge(states[Number(finding.finding_id || finding.id)]);
                       if (!badge) return null;
                       return (
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}>
+                        <span className={`rounded-full px-2 py-0.5 font-medium text-xs ${badge.className}`}>
                           {badge.text}
                         </span>
                       );

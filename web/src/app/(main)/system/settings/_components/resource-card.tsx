@@ -195,7 +195,7 @@ export function ResourceCard({ className }: { className?: string }) {
                 {capacity.cpu_from_cgroup ? " · CPU 取 cgroup 配额" : " · CPU 取宿主核数"}
               </p>
               {capacity.warnings?.length ? (
-                <p className="mt-2 text-amber-600 text-xs dark:text-amber-400">{capacity.warnings.join("；")}</p>
+                <p className="mt-2 text-warning text-xs">{capacity.warnings.join("；")}</p>
               ) : null}
             </div>
 
@@ -373,12 +373,12 @@ export function ResourceCard({ className }: { className?: string }) {
 
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={save} disabled={disabled}>
-                {busy === "save" ? <Loader2Icon className="size-4 animate-spin" /> : null}
+                {busy === "save" ? <Loader2Icon className="size-4 motion-safe:animate-spin" /> : null}
                 保存并应用
               </Button>
               <Button variant="outline" onClick={retune} disabled={disabled}>
                 {busy === "retune" ? (
-                  <Loader2Icon className="size-4 animate-spin" />
+                  <Loader2Icon className="size-4 motion-safe:animate-spin" />
                 ) : (
                   <RefreshCwIcon className="size-4" />
                 )}

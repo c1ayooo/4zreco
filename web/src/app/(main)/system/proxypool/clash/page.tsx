@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+
 import Link from "next/link";
+
 import {
   ArrowLeftIcon,
   DownloadIcon,
@@ -14,10 +16,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -96,7 +98,7 @@ function delayRank(delays: Record<string, DelayInfo>, name: string): number {
 }
 
 function delayBadge(info?: DelayInfo) {
-  if (!info) return <span className="text-xs text-muted-foreground">—</span>;
+  if (!info) return <span className="text-muted-foreground text-xs">—</span>;
   if (info.err || info.ms <= 0) {
     return (
       <Badge variant="destructive" title={info.err || "超时"}>
@@ -104,9 +106,8 @@ function delayBadge(info?: DelayInfo) {
       </Badge>
     );
   }
-  const cls =
-    info.ms < 150 ? "bg-success" : info.ms < 400 ? "bg-warning" : "bg-primary";
-  return <Badge className={cls + " tabular-nums"}>{info.ms} ms</Badge>;
+  const cls = info.ms < 150 ? "bg-success" : info.ms < 400 ? "bg-warning" : "bg-primary";
+  return <Badge className={`${cls}tabular-nums`}>{info.ms} ms</Badge>;
 }
 
 export default function ClashNodesPage() {
@@ -127,12 +128,7 @@ export default function ClashNodesPage() {
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [delays, setDelays] = React.useState<Record<string, DelayInfo>>({});
   const [search, setSearch] = React.useState("");
-  const [sortPref, setSortPref] = useStoredSortPreference<"name" | "delay">(
-    SORT_KEY,
-    SORT_FIELDS,
-    "name",
-    "asc",
-  );
+  const [sortPref, setSortPref] = useStoredSortPreference<"name" | "delay">(SORT_KEY, SORT_FIELDS, "name", "asc");
   const [testing, setTesting] = React.useState(false);
   const [testingOne, setTestingOne] = React.useState("");
   const [usePool, setUsePool] = React.useState(true);
@@ -143,9 +139,10 @@ export default function ClashNodesPage() {
   const groupNames = sub?.group_names ?? [];
 
   const load = React.useCallback(() => {
-    api.proxyPoolMihomoStatus()
+    api
+      .proxyPoolMihomoStatus()
       .then((r) => setStatus(r.status))
-      .catch((e) => toast.error("读取 mihomo 状态失败: " + String(e)));
+      .catch((e) => toast.error(`读取 mihomo 状态失败: ${String(e)}`));
     api
       .proxyPoolGet()
       .then((r) => {
@@ -208,9 +205,7 @@ export default function ClashNodesPage() {
     const kept = Array.isArray(saved) ? saved.filter((n) => names.includes(n)) : [];
     const keepSaved = Array.isArray(saved) && (saved.length === 0 || kept.length > 0);
     setSelected(new Set(keepSaved ? kept : names));
-    setGroupPick((prev) =>
-      prev && (r.group_names ?? []).includes(prev) ? prev : (r.group_names?.[0] ?? ""),
-    );
+    setGroupPick((prev) => (prev && (r.group_names ?? []).includes(prev) ? prev : (r.group_names?.[0] ?? "")));
     setNodePick((prev) => (prev && names.includes(prev) ? prev : (names[0] ?? "")));
     // 延迟结果只保留仍然存在的节点（写回 localStorage 由 delays 的持久化 effect 统一做）。
     setDelays((prev) => {
@@ -234,7 +229,7 @@ export default function ClashNodesPage() {
       if (!silent) toast.info("已加载上次启动的 mihomo 配置", { duration: 6000 });
       return true;
     } catch (e) {
-      if (!silent) toast.error("读取上次启动的配置失败: " + String(e), { duration: 8000 });
+      if (!silent) toast.error(`读取上次启动的配置失败: ${String(e)}`, { duration: 8000 });
       return false;
     }
   };
@@ -258,10 +253,9 @@ export default function ClashNodesPage() {
       applySubscription(r, u);
       setSubFallback(false);
       if (!silent) {
-        toast.success(
-          `订阅已解析：${r.nodes?.length ?? r.proxies ?? 0} 个节点、${r.group_names?.length ?? 0} 个分组`,
-          { duration: 6000 },
-        );
+        toast.success(`订阅已解析：${r.nodes?.length ?? r.proxies ?? 0} 个节点、${r.group_names?.length ?? 0} 个分组`, {
+          duration: 6000,
+        });
       }
     } catch (e) {
       const msg = String(e);
@@ -271,7 +265,7 @@ export default function ClashNodesPage() {
       if (ok) {
         if (!silent) toast.warning("订阅源不可用，已回退到当前运行中的配置", { duration: 8000 });
       } else if (!silent) {
-        toast.error("拉取订阅失败: " + msg);
+        toast.error(`拉取订阅失败: ${msg}`);
       }
     } finally {
       setSubLoading(false);
@@ -322,7 +316,7 @@ export default function ClashNodesPage() {
       const ok = (r.results ?? []).filter((x) => x.delay_ms > 0).length;
       toast.success(`测速完成：${ok}/${names.length} 个节点可用`);
     } catch (e) {
-      toast.error("测速失败: " + String(e), { duration: 10000 });
+      toast.error(`测速失败: ${String(e)}`, { duration: 10000 });
     } finally {
       setTesting(false);
     }
@@ -365,8 +359,7 @@ export default function ClashNodesPage() {
     }
     setBusy(true);
     try {
-      const nodesArr =
-        mode === "load-balance" || mode === "url-test" || mode === "fallback" ? [...selected] : [];
+      const nodesArr = mode === "load-balance" || mode === "url-test" || mode === "fallback" ? [...selected] : [];
       const outbound = mode === "group" ? groupPick : mode === "node" ? nodePick : "";
       const r = await api.proxyPoolMihomoStart({
         yaml,
@@ -395,7 +388,7 @@ export default function ClashNodesPage() {
       );
       load();
     } catch (e) {
-      toast.error("启动失败: " + String(e), { duration: 10000 });
+      toast.error(`启动失败: ${String(e)}`, { duration: 10000 });
     } finally {
       setBusy(false);
     }
@@ -408,7 +401,7 @@ export default function ClashNodesPage() {
       toast.success("mihomo 已停止，代理池里的 mihomo-local 条目已移除");
       load();
     } catch (e) {
-      toast.error("停止失败: " + String(e));
+      toast.error(`停止失败: ${String(e)}`);
     } finally {
       setBusy(false);
     }
@@ -421,7 +414,7 @@ export default function ClashNodesPage() {
       toast.success(`mihomo ${r.install?.version || "已安装"}`, { duration: 6000 });
       load();
     } catch (e) {
-      toast.error("安装失败: " + String(e), { duration: 10000 });
+      toast.error(`安装失败: ${String(e)}`, { duration: 10000 });
     } finally {
       setBusy(false);
     }
@@ -461,7 +454,7 @@ export default function ClashNodesPage() {
               返回代理池
             </Button>
           </Link>
-          <h1 className="text-lg font-semibold">Clash 节点管理</h1>
+          <h1 className="font-semibold text-lg">Clash 节点管理</h1>
           {status?.running ? (
             <Badge>
               运行中 · 端口 {status.port}
@@ -498,11 +491,11 @@ export default function ClashNodesPage() {
       </div>
 
       <Card>
-        <CardContent className="grid gap-2 pt-4 text-xs text-muted-foreground sm:grid-cols-2">
+        <CardContent className="grid gap-2 pt-4 text-muted-foreground text-xs sm:grid-cols-2">
           <div className="truncate">配置：{status?.config_path || "—"}</div>
           <div className="truncate">日志：{status?.log_path || "—"}</div>
           {livePlan && (
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-2 text-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-foreground sm:col-span-2">
               <span className="text-muted-foreground">当前生效：</span>
               <Badge variant="secondary">出口 {livePlan.outbound}</Badge>
               {livePlan.mode && <Badge variant="outline">策略 {livePlan.mode}</Badge>}
@@ -514,14 +507,14 @@ export default function ClashNodesPage() {
               )}
             </div>
           )}
-          {status?.last_error && <div className="sm:col-span-2 text-destructive">最近错误：{status.last_error}</div>}
+          {status?.last_error && <div className="text-destructive sm:col-span-2">最近错误：{status.last_error}</div>}
         </CardContent>
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <Card className="min-w-0">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">订阅与节点</CardTitle>
+            <CardTitle className="font-medium text-sm">订阅与节点</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2">
@@ -548,10 +541,10 @@ export default function ClashNodesPage() {
                       : "订阅地址已保存在本机浏览器，刷新会自动重拉"}
                   </span>
                 </div>
-                {sub.note && <p className="break-words text-xs text-muted-foreground">{sub.note}</p>}
+                {sub.note && <p className="break-words text-muted-foreground text-xs">{sub.note}</p>}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative min-w-0 flex-1">
-                    <SearchIcon className="pointer-events-none absolute left-2 top-2.5 size-4 text-muted-foreground" />
+                    <SearchIcon className="pointer-events-none absolute top-2.5 left-2 size-4 text-muted-foreground" />
                     <Input
                       className="pl-8"
                       value={search}
@@ -577,12 +570,8 @@ export default function ClashNodesPage() {
                     disabled={testing || busy || delayTargets.length === 0}
                     onClick={() => void runDelays(delayTargets.map((n) => n.name))}
                   >
-                    <GaugeIcon className={"mr-1 size-4" + (testing ? " animate-pulse" : "")} />
-                    {testing
-                      ? "测速中…"
-                      : search.trim()
-                        ? `测速当前 ${delayTargets.length} 个`
-                        : "全部测速"}
+                    <GaugeIcon className={`mr-1 size-4 ${testing ? "motion-safe:animate-pulse" : ""}`} />
+                    {testing ? "测速中…" : search.trim() ? `测速当前 ${delayTargets.length} 个` : "全部测速"}
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -610,24 +599,19 @@ export default function ClashNodesPage() {
                   >
                     反选
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2"
-                    onClick={() => setSelected(new Set())}
-                  >
+                  <Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => setSelected(new Set())}>
                     清空
                   </Button>
-                  <span className="text-xs tabular-nums text-muted-foreground">已选 {selected.size}</span>
+                  <span className="text-muted-foreground text-xs tabular-nums">已选 {selected.size}</span>
                   {!status?.running && (
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-muted-foreground text-xs">
                       （点「测速」会自动启动内核，但不会接入代理池）
                     </span>
                   )}
                 </div>
                 <div className="max-h-[460px] overflow-y-auto rounded-md border">
                   {visible.length === 0 ? (
-                    <p className="p-3 text-sm text-muted-foreground">没有匹配的节点</p>
+                    <p className="p-3 text-muted-foreground text-sm">没有匹配的节点</p>
                   ) : (
                     visible.map((n) => {
                       const d = delays[n.name];
@@ -668,7 +652,7 @@ export default function ClashNodesPage() {
                             }}
                           >
                             <ZapIcon
-                              className={"size-3.5" + (testingOne === n.name ? " animate-pulse" : "")}
+                              className={`size-3.5 ${testingOne === n.name ? "motion-safe:animate-pulse" : ""}`}
                             />
                           </Button>
                         </label>
@@ -676,13 +660,13 @@ export default function ClashNodesPage() {
                     })
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-muted-foreground text-xs">
                   延迟来自 mihomo 真实探测（每个节点单独请求 gstatic/204）；测速需要内核运行。
                   勾选顺序影响「故障转移」优先级；轮询/测速模式只使用勾选节点。
                 </p>
               </>
             ) : (
-              <p className="py-6 text-sm text-muted-foreground">
+              <p className="py-6 text-muted-foreground text-sm">
                 {subLoading
                   ? "正在按上次的订阅地址重新拉取…"
                   : "填入 Clash 订阅地址并拉取；地址会保存在本机浏览器，刷新后自动恢复节点列表。"}
@@ -693,14 +677,12 @@ export default function ClashNodesPage() {
 
         <Card className="min-w-0">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">出口策略</CardTitle>
+            <CardTitle className="font-medium text-sm">出口策略</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {!sub && (
               <Alert variant={subError ? "destructive" : "default"}>
-                <AlertTitle>
-                  {subLoading ? "正在加载订阅…" : subError ? "订阅尚未加载" : "还没有订阅"}
-                </AlertTitle>
+                <AlertTitle>{subLoading ? "正在加载订阅…" : subError ? "订阅尚未加载" : "还没有订阅"}</AlertTitle>
                 <AlertDescription>
                   {subError ? `拉取失败：${subError}。` : ""}
                   应用策略需要完整订阅 YAML；先在上方拉取订阅，或使用上次启动的配置。
@@ -758,7 +740,7 @@ export default function ClashNodesPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{MODES.find((m) => m.value === mode)?.hint}</p>
+              <p className="text-muted-foreground text-xs">{MODES.find((m) => m.value === mode)?.hint}</p>
             </div>
 
             {mode === "group" && (
@@ -777,7 +759,7 @@ export default function ClashNodesPage() {
                   </SelectContent>
                 </Select>
                 {selectedGroup?.members?.length ? (
-                  <p className="break-words text-xs text-muted-foreground">
+                  <p className="break-words text-muted-foreground text-xs">
                     组内 {selectedGroup.members.length} 个节点：{selectedGroup.members.slice(0, 8).join("、")}
                     {selectedGroup.members.length > 8 ? " …" : ""}
                   </p>
@@ -807,7 +789,7 @@ export default function ClashNodesPage() {
             )}
 
             {(mode === "load-balance" || mode === "url-test" || mode === "fallback") && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-muted-foreground text-xs">
                 使用左侧勾选的 <span className="font-medium text-foreground">{selected.size}</span> 个节点
                 {selected.size === 0 ? "（至少勾选一个）" : ""}
                 {selected.size > 0 ? `，其中已测速 ${[...selected].filter((n) => okDelay(delays[n])).length} 个` : ""}。
@@ -817,22 +799,18 @@ export default function ClashNodesPage() {
             <div className="flex items-center justify-between rounded-md border px-3 py-2">
               <div>
                 <p className="text-sm">启动后接入代理池</p>
-                <p className="text-xs text-muted-foreground">启用总开关并把 mihomo mixed-port 加入上游</p>
+                <p className="text-muted-foreground text-xs">启用总开关并把 mihomo mixed-port 加入上游</p>
               </div>
               <Switch checked={usePool} onCheckedChange={setUsePool} />
             </div>
 
-            <Button
-              className="w-full"
-              onClick={() => void applyAndStart()}
-              disabled={busy || !sub || testing}
-            >
+            <Button className="w-full" onClick={() => void applyAndStart()} disabled={busy || !sub || testing}>
               <PlayIcon className="mr-1 size-4" />
               {status?.running ? "重启并应用策略" : "启动并应用策略"}
             </Button>
 
             {!sub && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-muted-foreground text-xs">
                 {subLoading
                   ? "订阅加载中，完成后即可应用策略。"
                   : subError
@@ -844,16 +822,15 @@ export default function ClashNodesPage() {
             {applied && (
               <div className="rounded-md border bg-muted/30 p-2 text-xs">
                 <p className="text-muted-foreground">
-                  上次应用：{new Date(applied.at).toLocaleString()} · 策略 {applied.mode} · 出口 {applied.outbound || "—"}
+                  上次应用：{new Date(applied.at).toLocaleString()} · 策略 {applied.mode} · 出口{" "}
+                  {applied.outbound || "—"}
                 </p>
-                {applied.nodes.length > 0 && (
-                  <p className="mt-1 break-words">节点：{applied.nodes.join("、")}</p>
-                )}
+                {applied.nodes.length > 0 && <p className="mt-1 break-words">节点：{applied.nodes.join("、")}</p>}
               </div>
             )}
-            <p className="text-xs text-muted-foreground">
-              每次启动都会重写配置（规则收敛为 MATCH,&lt;出口&gt;，去掉 GEO/rule-providers），
-              避免受限网络下 MMDB 下载卡住启动。
+            <p className="text-muted-foreground text-xs">
+              每次启动都会重写配置（规则收敛为 MATCH,&lt;出口&gt;，去掉 GEO/rule-providers）， 避免受限网络下 MMDB
+              下载卡住启动。
             </p>
           </CardContent>
         </Card>

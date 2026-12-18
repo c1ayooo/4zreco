@@ -122,10 +122,12 @@ export function SearchDialog() {
     groupBy(items).map(({ group, items: groupItems }, index) => (
       <React.Fragment key={group}>
         {index > 0 && <CommandSeparator />}
-        <CommandGroup heading={(() => {
+        <CommandGroup
+          heading={(() => {
             const src = searchItems.find((i) => i.group === group);
             return src ? tf(src.groupKey, src.group) : group;
-          })()}>
+          })()}
+        >
           {groupItems.map((item) => {
             const l = localized(item);
             return (
@@ -157,7 +159,7 @@ export function SearchDialog() {
         <Search data-icon="inline-start" />
         {/* 窄屏（≤1280px）由 console.css 收成纯图标，可访问名走 aria-label */}
         <span className="c-search-label">{t("common.search")}</span>
-        <kbd className="inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-medium text-[10px]">
+        <kbd className="inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-medium text-[11px]">
           <span className="text-xs">⌘</span>J
         </kbd>
       </Button>

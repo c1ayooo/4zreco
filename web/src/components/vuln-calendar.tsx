@@ -6,16 +6,16 @@ import { BugIcon } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { Finding } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
-  CALENDAR_WINDOWS,
   buildVulnCalendar,
-  calendarColumns,
+  CALENDAR_WINDOWS,
   type CalendarDay,
   type CalendarUnit,
   type CalendarWindowId,
+  calendarColumns,
 } from "@/lib/vuln-calendar";
-import type { Finding } from "@/lib/types";
 
 /**
  * 漏洞日历热力图（4zrcin VulnCalendar 移植，Panel/Chip 换成 4zreco 的 Card/按钮）。
@@ -79,7 +79,9 @@ export function VulnCalendar({ vulns, loading }: { vulns: Finding[]; loading?: b
   const every = cal.unit === "hour" ? 4 : cal.window === "minute30" ? 5 : 10;
   // 日窗列等分卡片宽度；短窗每格固定 14px，不随卡片变宽把小时/分钟格撑大。
   const tickClass = dayGrid ? "min-w-[11px] flex-1 text-muted-foreground" : "w-3.5 shrink-0 text-muted-foreground";
-  const columnClass = dayGrid ? "flex min-w-[11px] flex-1 flex-col gap-[3px]" : "flex w-3.5 shrink-0 flex-col gap-[3px]";
+  const columnClass = dayGrid
+    ? "flex min-w-[11px] flex-1 flex-col gap-[3px]"
+    : "flex w-3.5 shrink-0 flex-col gap-[3px]";
 
   // 日窗 7 天一列；短窗按小时/分钟粒度每格一列，横向单行。
   const columns = calendarColumns(cal.days, cal.unit);
@@ -90,7 +92,7 @@ export function VulnCalendar({ vulns, loading }: { vulns: Finding[]; loading?: b
         <div className="flex items-center gap-1.5 font-semibold text-xs">
           <BugIcon className="size-3.5 text-muted-foreground" />
           漏洞日历
-          <span className="ml-1 font-normal text-[10px] text-muted-foreground tabular-nums">{cal.total} 条</span>
+          <span className="ml-1 font-normal text-[11px] text-muted-foreground tabular-nums">{cal.total} 条</span>
         </div>
         <div className="flex items-center gap-1.5" role="group" aria-label="漏洞日历时间范围">
           {CALENDAR_WINDOWS.map((w) => (
@@ -100,7 +102,7 @@ export function VulnCalendar({ vulns, loading }: { vulns: Finding[]; loading?: b
               onClick={() => setWindowId(w.id)}
               aria-pressed={windowId === w.id}
               className={cn(
-                "rounded border px-1.5 py-0.5 text-[10px] transition-colors",
+                "rounded border px-1.5 py-0.5 text-[11px] transition-colors",
                 windowId === w.id
                   ? "border-primary/40 bg-primary/10 text-primary"
                   : "text-muted-foreground hover:text-foreground",
@@ -128,7 +130,7 @@ export function VulnCalendar({ vulns, loading }: { vulns: Finding[]; loading?: b
                       return (
                         <span key={wi} className={tickClass}>
                           {label?.label ? (
-                            <span className="relative block w-[40px] text-[10px] leading-none">{label.label}</span>
+                            <span className="relative block w-[40px] text-[11px] leading-none">{label.label}</span>
                           ) : null}
                         </span>
                       );
@@ -136,7 +138,9 @@ export function VulnCalendar({ vulns, loading }: { vulns: Finding[]; loading?: b
                   : cal.days.map((day, index) => (
                       <span key={day.date} className={tickClass}>
                         {index % every === 0 ? (
-                          <span className="block whitespace-nowrap text-[10px] leading-none">{tickLabel(day, cal.unit)}</span>
+                          <span className="block whitespace-nowrap text-[11px] leading-none">
+                            {tickLabel(day, cal.unit)}
+                          </span>
                         ) : null}
                       </span>
                     ))}
@@ -145,7 +149,10 @@ export function VulnCalendar({ vulns, loading }: { vulns: Finding[]; loading?: b
                 {dayGrid && (
                   <div className="flex w-6 shrink-0 flex-col gap-[3px]">
                     {WEEKDAY_LABELS.map((d, i) => (
-                      <span key={i} className="flex h-[11px] items-center text-[10px] leading-none text-muted-foreground">
+                      <span
+                        key={i}
+                        className="flex h-[11px] items-center text-[11px] text-muted-foreground leading-none"
+                      >
                         {i % 2 === 0 ? d : ""}
                       </span>
                     ))}

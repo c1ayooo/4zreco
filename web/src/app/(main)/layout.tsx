@@ -3,12 +3,11 @@
 import type { ReactNode } from "react";
 import * as React from "react";
 
-import { withBase } from "@/lib/base-path";
-import { auth } from "@/lib/auth";
-
 import { ConsoleShell } from "@/components/console/console-shell";
 import { EgressBanner } from "@/components/egress-banner";
 import { StatusBar } from "@/components/status-bar";
+import { auth } from "@/lib/auth";
+import { withBase } from "@/lib/base-path";
 import { ProjectStoreProvider } from "@/stores/project/project-provider";
 
 import { MainContent } from "./_components/main-content";
@@ -36,7 +35,7 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
       <div className="flex min-h-svh items-center justify-center gap-2 text-muted-foreground">
         <div
           aria-hidden
-          className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+          className="size-4 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin"
         />
         <span className="text-sm">正在加载控制台…</span>
       </div>

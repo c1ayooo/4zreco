@@ -40,6 +40,11 @@ type GhsaSyncResult struct {
 	Merged int `json:"merged"`
 	// Errors 是本轮的错误（按源聚合，不含 token）。
 	Errors []string `json:"errors,omitempty"`
+	// LatestUpdated 是本轮拉到的 advisory 里最晚的 updated_at。
+	// 游标必须用它（而不是查库里 source='ghsa' 的 MAX(modified_at)——大多数
+	// advisory 走了 merged 分支只补版本区间、不改 vuln_cves.modified_at，
+	// 游标会永远停在旧值，每轮重复拉同一批）。
+	LatestUpdated time.Time `json:"latest_updated,omitempty"`
 }
 
 // UpsertGhsa 把一条 GHSA finding 写入库。
@@ -333,6 +338,9 @@ func (s *Store) SyncGhsa(ctx context.Context, c *GhsaClient, since time.Time, ma
 		}
 		for _, a := range advs {
 			f := ParseGhsa(a)
+			if f.Updated.After(res.LatestUpdated) {
+				res.LatestUpdated = f.Updated
+			}
 			outcome, err := s.UpsertGhsa(ctx, f)
 			if err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", f.ID, err))

@@ -194,10 +194,7 @@ function ChainPageInner() {
         <h1 className="whitespace-nowrap font-semibold text-xl tracking-tight">全链路</h1>
 
         <Select value={key} onValueChange={switchAgent}>
-          <SelectTrigger
-            className={cn("h-8 w-full max-w-60 text-xs", focusRing)}
-            aria-label="切换 Agent"
-          >
+          <SelectTrigger className={cn("h-8 w-full max-w-60 text-xs", focusRing)} aria-label="切换 Agent">
             <SelectValue placeholder="选择 Agent" />
           </SelectTrigger>
           <SelectContent>
@@ -222,9 +219,7 @@ function ChainPageInner() {
             aria-label="预览 LLM 配置（不改变绑定）"
             title="预览不改变 Agent 绑定；在预览中保存独立提示词会写入（本 Agent × 预览配置）的覆盖"
           >
-            <span className="shrink-0 text-muted-foreground">
-              {profileParam ? "预览中" : "预览配置"}
-            </span>
+            <span className="shrink-0 text-muted-foreground">{profileParam ? "预览中" : "预览配置"}</span>
             <SelectValue placeholder="不预览" />
           </SelectTrigger>
           <SelectContent>
@@ -249,7 +244,11 @@ function ChainPageInner() {
           </Button>
         )}
 
-        <div className="inline-flex shrink-0 items-center gap-0.5 rounded-md border p-0.5" role="tablist" aria-label="视图">
+        <div
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md border p-0.5"
+          role="tablist"
+          aria-label="视图"
+        >
           {(
             [
               ["list", "清单"],
@@ -282,7 +281,7 @@ function ChainPageInner() {
               className={cn(
                 "inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs",
                 focusRing,
-                attention > 0 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
+                attention > 0 ? "text-warning" : "text-muted-foreground",
               )}
               title="回到总览"
               onClick={() => {
@@ -316,7 +315,7 @@ function ChainPageInner() {
                 })();
               }}
             >
-              <RefreshCwIcon className={cn("size-4", pc.loading && "animate-spin")} />
+              <RefreshCwIcon className={cn("size-4", pc.loading && "motion-safe:animate-spin")} />
             </Button>
           </>
         )}
@@ -358,10 +357,10 @@ function ChainPageInner() {
 function ChainPageSkeleton() {
   return (
     <div className="flex flex-col gap-3" role="status" aria-busy="true" aria-label="加载中">
-      <div className="h-8 w-40 animate-pulse rounded-md bg-muted" />
-      <div className="h-20 animate-pulse rounded-lg bg-muted" />
-      <div className="h-20 animate-pulse rounded-lg bg-muted" />
-      <div className="h-20 animate-pulse rounded-lg bg-muted" />
+      <div className="h-8 w-40 rounded-md bg-muted motion-safe:animate-pulse" />
+      <div className="h-20 rounded-lg bg-muted motion-safe:animate-pulse" />
+      <div className="h-20 rounded-lg bg-muted motion-safe:animate-pulse" />
+      <div className="h-20 rounded-lg bg-muted motion-safe:animate-pulse" />
     </div>
   );
 }

@@ -82,15 +82,15 @@ export function HostAllowlistCard() {
           Host 白名单
         </CardTitle>
         <CardDescription>
-          只接受列出的域名 / IP / CIDR，拒绝 DNS rebinding 与直接使用 IP 访问。默认关闭。
-          可信反代可通过 <code className="text-xs">X-Forwarded-Host</code> 传递原始 Host
-          （仅当来源命中 <code className="text-xs">trusted_proxies</code>）。
+          只接受列出的域名 / IP / CIDR，拒绝 DNS rebinding 与直接使用 IP 访问。默认关闭。 可信反代可通过{" "}
+          <code className="text-xs">X-Forwarded-Host</code> 传递原始 Host （仅当来源命中{" "}
+          <code className="text-xs">trusted_proxies</code>）。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2Icon className="size-4 animate-spin" />
+            <Loader2Icon className="size-4 motion-safe:animate-spin" />
             正在读取配置…
           </div>
         ) : loadError ? (
@@ -104,17 +104,10 @@ export function HostAllowlistCard() {
           <>
             <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
               <div>
-                <div className="text-sm font-medium">启用 Host 白名单</div>
-                <div className="text-xs text-muted-foreground">
-                  关闭时接受任意 Host（与升级前一致）。
-                </div>
+                <div className="font-medium text-sm">启用 Host 白名单</div>
+                <div className="text-muted-foreground text-xs">关闭时接受任意 Host（与升级前一致）。</div>
               </div>
-              <Switch
-                aria-label="启用 Host 白名单"
-                checked={enabled}
-                onCheckedChange={setEnabled}
-                disabled={saving}
-              />
+              <Switch aria-label="启用 Host 白名单" checked={enabled} onCheckedChange={setEnabled} disabled={saving} />
             </div>
 
             <div className="space-y-1.5">
@@ -128,9 +121,9 @@ export function HostAllowlistCard() {
                 placeholder={"panel.example.com\n*.apps.example.com\n127.0.0.1\n10.0.0.0/8\n::1\nfd00::/8"}
                 className="font-mono text-xs"
               />
-              <p className="text-xs text-muted-foreground">
-                支持精确域名、<code>*.example.com</code>（仅子域，不含根域）、IP 与 CIDR；
-                不接受 <code>*</code>、端口或中文域名（请用 punycode）。
+              <p className="text-muted-foreground text-xs">
+                支持精确域名、<code>*.example.com</code>（仅子域，不含根域）、IP 与 CIDR； 不接受 <code>*</code>
+                、端口或中文域名（请用 punycode）。
               </p>
             </div>
 
@@ -167,7 +160,7 @@ export function HostAllowlistCard() {
               </div>
               <Button onClick={() => void save()} disabled={saving || !password.trim()}>
                 {saving ? (
-                  <Loader2Icon className="mr-1 size-4 animate-spin" />
+                  <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
                 ) : (
                   <SaveIcon className="mr-1 size-4" />
                 )}

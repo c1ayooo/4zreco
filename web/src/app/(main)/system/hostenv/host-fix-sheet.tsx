@@ -124,14 +124,13 @@ export function HostFixSheet({
             <WrenchIcon className="size-4" /> AI 环境修复
           </SheetTitle>
           <SheetDescription>
-            修复助手读取体检结果、分批安装缺失工具并确认结果；manual 类工具会给手工命令。安装走宿主助手（root），只装体检清单内的工具。
+            修复助手读取体检结果、分批安装缺失工具并确认结果；manual
+            类工具会给手工命令。安装走宿主助手（root），只装体检清单内的工具。
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-xs">
-          <Badge variant="outline">
-            缺失可自动安装 {missingCount} 项
-          </Badge>
+          <Badge variant="outline">缺失可自动安装 {missingCount} 项</Badge>
           {state?.busy && <Badge variant="secondary">正在处理上一条…</Badge>}
         </div>
 
@@ -151,7 +150,7 @@ export function HostFixSheet({
                     : "rounded-md bg-muted/60 px-3 py-2 text-sm"
                 }
               >
-                <div className="mb-0.5 flex items-center gap-2 text-muted-foreground text-[11px]">
+                <div className="mb-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                   <span>{it.worker || it.kind}</span>
                   {it.tool && <span className="font-mono">{it.tool}</span>}
                 </div>
@@ -160,7 +159,7 @@ export function HostFixSheet({
             ))}
             {running && (
               <div className="flex items-center gap-2 text-muted-foreground text-xs">
-                <Loader2Icon className="size-3 animate-spin" /> 修复助手正在处理…
+                <Loader2Icon className="size-3 motion-safe:animate-spin" /> 修复助手正在处理…
               </div>
             )}
           </div>

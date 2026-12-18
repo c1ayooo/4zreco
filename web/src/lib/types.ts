@@ -2586,6 +2586,71 @@ export interface VulnIntelStatus {
   };
 }
 
+/** 4zrecon 模板仓配置（读取时 token 已掩码，只回 token_set 布尔）。 */
+export interface ReconConfig {
+  repo: string;
+  ref: string;
+  token: string;
+  token_set: boolean;
+  proxy: string;
+  interval_minutes: number;
+  maintenance_proxy: string;
+}
+
+export interface ReconConfigPatch {
+  repo?: string;
+  ref?: string;
+  token?: string;
+  proxy?: string;
+  interval_minutes?: number;
+}
+
+export interface ReconSyncStatus {
+  running: boolean;
+  phase?: string;
+  started_at?: string;
+  state_error?: string;
+  repo?: string;
+  ref?: string;
+  commit?: string;
+  previous_commit?: string;
+  head?: string;
+  revision?: string;
+  synced_at?: string;
+  last_check_at?: string;
+  file_count: number;
+  consecutive_failures: number;
+  last_result?: {
+    at?: string;
+    status?: string;
+    commit?: string;
+    rollback?: string;
+    added?: number;
+    updated?: number;
+    deleted?: number;
+    files?: number;
+    error?: string;
+    note?: string;
+  };
+}
+
+export interface ReconEngineStatus {
+  loaded: boolean;
+  revision?: string;
+  fingers: number;
+  pocs: number;
+  entries: number;
+  error?: string;
+}
+
+export interface ReconStatus {
+  config: ReconConfig;
+  sync: ReconSyncStatus;
+  engine: ReconEngineStatus;
+  defaults: { repo: string; ref: string; interval_minutes: number };
+  next_tick_hint?: string;
+}
+
 /** 回连接收器：单条会话捕获（后端 listener.Session）。 */
 export interface ListenerSession {
   id: string;

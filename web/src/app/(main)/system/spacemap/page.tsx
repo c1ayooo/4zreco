@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Loader2Icon, RadarIcon, SaveIcon, SearchIcon } from "lucide-react";
+import { Loader2Icon, SaveIcon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -39,16 +39,13 @@ export default function SpacemapPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 pb-6">
       <div>
-        <p className="text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase">SYSTEM / SPACEMAP</p>
-        <h1 className="text-xl font-semibold tracking-tight">空间测绘</h1>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          公网测绘引擎的密钥配置与统一检索；结果只作侦察线索，不是任务范围内资产的事实。
-        </p>
+        <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.14em]">SYSTEM / SPACEMAP</p>
+        <h1 className="font-semibold text-xl tracking-tight">空间测绘</h1>
       </div>
 
       {loadError ? (
         <Card className="border-destructive/40">
-          <CardContent className="flex items-center justify-between gap-3 py-3 text-sm text-destructive">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-destructive text-sm">
             <span>读取失败：{loadError}</span>
             <Button variant="outline" size="sm" onClick={reload}>
               重试
@@ -144,12 +141,12 @@ function SearchConsole({ config }: { config: SpacemapConfig }) {
             aria-label="返回条数"
           />
           <Button onClick={() => void run()} disabled={running || !query.trim()}>
-            {running ? <Loader2Icon className="animate-spin" /> : <SearchIcon />} 检索
+            {running ? <Loader2Icon className="motion-safe:animate-spin" /> : <SearchIcon />} 检索
           </Button>
         </div>
 
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-destructive text-sm" role="alert">
             {error}
           </p>
         ) : null}
@@ -167,7 +164,7 @@ function SearchConsole({ config }: { config: SpacemapConfig }) {
 
 function HostTable({ hosts, footer }: { hosts: SpacemapHost[]; footer?: string }) {
   if (hosts.length === 0) {
-    return <p className="text-sm text-muted-foreground">没有返回结果。放宽条件或换引擎再试。</p>;
+    return <p className="text-muted-foreground text-sm">没有返回结果。放宽条件或换引擎再试。</p>;
   }
   return (
     <div className="space-y-2">
@@ -181,7 +178,7 @@ function HostTable({ hosts, footer }: { hosts: SpacemapHost[]; footer?: string }
               <TableHead className="w-24">协议/服务</TableHead>
               <TableHead className="hidden md:table-cell">标题</TableHead>
               <TableHead className="hidden lg:table-cell">组织</TableHead>
-              <TableHead className="hidden lg:table-cell w-32">地区</TableHead>
+              <TableHead className="hidden w-32 lg:table-cell">地区</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -207,7 +204,7 @@ function HostTable({ hosts, footer }: { hosts: SpacemapHost[]; footer?: string }
           </TableBody>
         </Table>
       </div>
-      {footer ? <p className="text-xs tabular-nums text-muted-foreground">{footer}</p> : null}
+      {footer ? <p className="text-muted-foreground text-xs tabular-nums">{footer}</p> : null}
     </div>
   );
 }
@@ -296,7 +293,7 @@ function EngineCard({
         {engine.key_set ? <Badge variant="success">已配置</Badge> : <Badge variant="muted">未配置</Badge>}
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-xs leading-relaxed text-muted-foreground">{engine.query_doc}</p>
+        <p className="text-muted-foreground text-xs leading-relaxed">{engine.query_doc}</p>
         {editing ? (
           <div className="space-y-2">
             <div className="grid gap-1.5">
@@ -350,7 +347,7 @@ function EngineCard({
               配置密钥
             </Button>
             <Button variant="ghost" size="sm" onClick={() => void test()} disabled={testing || !engine.key_set}>
-              {testing ? <Loader2Icon className="animate-spin" /> : null} 测试连通
+              {testing ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 测试连通
             </Button>
           </div>
         )}
@@ -384,7 +381,7 @@ function ProxyCard({ proxySet, reload }: { proxySet: boolean; reload: () => void
         {proxySet ? <Badge variant="success">已配置</Badge> : <Badge variant="muted">直连</Badge>}
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className="text-muted-foreground text-xs leading-relaxed">
           只作用于五个测绘引擎的检索与连通性测试；留空 = 直连。
         </p>
         <div className="grid gap-1.5">

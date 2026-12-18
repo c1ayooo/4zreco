@@ -18,7 +18,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { api } from "@/lib/api";
 import { withBase } from "@/lib/base-path";
 import { normalizeBuildId, readEmbeddedBuildId } from "@/lib/build-policy";
 import { useT } from "@/lib/i18n/i18n-provider";
@@ -54,8 +53,8 @@ function VersionChip() {
   return (
     <span
       className={cn(
-        "hidden font-medium text-[10px] tracking-wide tabular-nums sm:inline",
-        stale ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+        "hidden font-medium text-[11px] tabular-nums tracking-wide sm:inline",
+        stale ? "text-warning" : "text-muted-foreground",
       )}
       title={
         stale
@@ -74,33 +73,14 @@ export function ConsoleTopbar() {
   const { domain, item } = domainForPath(pathname);
   const { domainLabel, entryTitle } = useNavLabels();
   const { tf } = useT();
-  const [workers, setWorkers] = React.useState<number | null>(null);
   const activeRef = React.useRef<HTMLAnchorElement | null>(null);
-
-  React.useEffect(() => {
-    let alive = true;
-    const tick = () => {
-      void api
-        .sidebarStatus()
-        .then((r) => {
-          if (alive) setWorkers(r.tasks_running);
-        })
-        .catch(() => undefined);
-    };
-    tick();
-    const timer = window.setInterval(tick, 15000);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-    };
-  }, []);
 
   // 1024 下子导航会横向溢出：把当前项滚进可视区，而不是让用户猜右边还有内容。
   const navRef = React.useRef<HTMLElement | null>(null);
   const [navOverflow, setNavOverflow] = React.useState(false);
   React.useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [pathname]);
+  }, []);
 
   // 只有真正溢出时才淡出两端并接管纵向滚轮；否则最后一页会被无谓裁切。
   React.useEffect(() => {
@@ -123,7 +103,7 @@ export function ConsoleTopbar() {
       window.removeEventListener("resize", update);
       el.removeEventListener("wheel", onWheel);
     };
-  }, [domain.id, pathname]);
+  }, []);
 
   const dLabel = domainLabel(domain);
   return (
@@ -217,10 +197,6 @@ export function ConsoleTopbar() {
       <span className="c-spacer" />
 
       <VersionChip />
-      <span className="c-live" title={tf("shell.runningWorkers", "运行中 Worker")}>
-        <i />
-        {workers ?? "—"} WORKERS · LIVE
-      </span>
       <SearchDialog />
       <LanguageSwitcher />
       <Link prefetch={false} href="/system/notify" className="c-iconbtn" aria-label={tf("nav.notify", "通知推送")}>

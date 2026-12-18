@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -12,15 +12,15 @@ export function quotaTone(remaining: number): "ok" | "warn" | "danger" {
 }
 
 const TONE_BAR: Record<"ok" | "warn" | "danger", string> = {
-  ok: "bg-emerald-500",
-  warn: "bg-amber-500",
-  danger: "bg-rose-500",
+  ok: "bg-success",
+  warn: "bg-warning",
+  danger: "bg-destructive",
 };
 
 const TONE_TEXT: Record<"ok" | "warn" | "danger", string> = {
   ok: "text-foreground",
-  warn: "text-amber-600 dark:text-amber-400",
-  danger: "text-rose-600 dark:text-rose-400",
+  warn: "text-warning",
+  danger: "text-destructive",
 };
 
 export interface QuotaMeterProps {
@@ -51,8 +51,7 @@ export function QuotaMeter({ label, remaining, detail, suffix, compact, classNam
       <div className="flex items-baseline justify-between gap-2">
         <span className="truncate text-muted-foreground text-xs">{label}</span>
         <span className={cn("shrink-0 font-semibold text-sm tabular-nums", TONE_TEXT[tone])}>
-          {pct}%
-          {suffix ? <span className="ml-1 font-normal text-muted-foreground text-xs">{suffix}</span> : null}
+          {pct}%{suffix ? <span className="ml-1 font-normal text-muted-foreground text-xs">{suffix}</span> : null}
         </span>
       </div>
       <div

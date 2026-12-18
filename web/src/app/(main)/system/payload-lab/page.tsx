@@ -99,10 +99,9 @@ export default function PayloadLabPage() {
     <div className="space-y-4 p-4 md:p-6">
       <PageHeader
         title="载荷实验室"
-        description="参数化模板 + 单层编码 + SHA-256 + 本地静态自检。只生成文件，不执行、不自动投递；包含平台标识/私钥等 high 级发现的生成物会被自检闸门拒绝落盘。免杀结论由你在隔离环境验证并自行记录。"
         actions={
           <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading}>
-            <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
+            <RefreshCwIcon className={loading ? "size-4 motion-safe:animate-spin" : "size-4"} />
           </Button>
         }
       />
@@ -190,7 +189,10 @@ export default function PayloadLabPage() {
               <div className="space-y-1 rounded border bg-muted/20 p-2 text-xs">
                 {result.scan.findings.map((f, i) => (
                   <div key={i} className="flex gap-2">
-                    <Badge variant={f.level === "high" ? "destructive" : f.level === "warn" ? "secondary" : "outline"} className="h-5 shrink-0">
+                    <Badge
+                      variant={f.level === "high" ? "destructive" : f.level === "warn" ? "secondary" : "outline"}
+                      className="h-5 shrink-0"
+                    >
                       {f.level}
                     </Badge>
                     <span className="min-w-0 break-words">
@@ -220,7 +222,7 @@ export default function PayloadLabPage() {
           <CardTitle className="text-base">构建历史</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table className="table-fixed w-full">
+          <Table className="w-full table-fixed">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-12">ID</TableHead>
@@ -235,7 +237,7 @@ export default function PayloadLabPage() {
             <TableBody>
               {builds.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-muted-foreground py-8 text-center text-sm">
+                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground text-sm">
                     {loading ? "加载中…" : "还没有构建记录"}
                   </TableCell>
                 </TableRow>

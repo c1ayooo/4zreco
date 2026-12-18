@@ -7,8 +7,8 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -148,14 +148,14 @@ export default function EgressPage() {
             <CardTitle className="flex items-center gap-2">
               <CableIcon className="size-5" /> SSH 跳板
             </CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 text-muted-foreground text-sm">
               用已授权主机做 SOCKS5 出口：启动后把 <code>socks5://127.0.0.1:port</code> 加进代理池即可。
               私钥/密码加密存保险库，接口只返回 credential_id。
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
             <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading}>
-              <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
+              <RefreshCwIcon className={loading ? "size-4 motion-safe:animate-spin" : "size-4"} />
             </Button>
             <Button onClick={() => setAddOpen(true)}>
               <PlusIcon className="size-4" /> 登记跳板
@@ -178,7 +178,7 @@ export default function EgressPage() {
             <TableBody>
               {rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
+                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground text-sm">
                     {loading ? "加载中…" : "还没有跳板。点右上角「登记跳板」，填 host/port/user 和私钥或密码。"}
                   </TableCell>
                 </TableRow>
@@ -186,7 +186,9 @@ export default function EgressPage() {
               {rows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="hidden font-mono text-xs sm:table-cell">#{r.id}</TableCell>
-                  <TableCell className="truncate" title={r.name}>{r.name}</TableCell>
+                  <TableCell className="truncate" title={r.name}>
+                    {r.name}
+                  </TableCell>
                   <TableCell className="truncate font-mono text-xs" title={`${r.host}:${r.port}`}>
                     {r.host}:{r.port}
                   </TableCell>
@@ -199,19 +201,43 @@ export default function EgressPage() {
                     <div className="flex justify-end gap-1">
                       {r.status === "running" ? (
                         <>
-                          <Button variant="ghost" size="icon" title="停止" disabled={busyId === r.id} onClick={() => void stop(r)}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="停止"
+                            disabled={busyId === r.id}
+                            onClick={() => void stop(r)}
+                          >
                             <SquareIcon className="size-4" />
                           </Button>
-                          <Button variant="ghost" size="icon" title="加入代理池" disabled={busyId === r.id} onClick={() => void use(r)}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="加入代理池"
+                            disabled={busyId === r.id}
+                            onClick={() => void use(r)}
+                          >
                             <UploadCloudIcon className="size-4" />
                           </Button>
                         </>
                       ) : (
-                        <Button variant="ghost" size="icon" title="启动" disabled={busyId === r.id} onClick={() => void start(r)}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title="启动"
+                          disabled={busyId === r.id}
+                          onClick={() => void start(r)}
+                        >
                           <PlayIcon className="size-4" />
                         </Button>
                       )}
-                      <Button variant="ghost" size="icon" title="删除" disabled={busyId === r.id} onClick={() => void del(r)}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="删除"
+                        disabled={busyId === r.id}
+                        onClick={() => void del(r)}
+                      >
                         <Trash2Icon className="size-4 text-destructive" />
                       </Button>
                     </div>
@@ -233,7 +259,11 @@ export default function EgressPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>名称（可选）</Label>
-                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="香港跳板" />
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="香港跳板"
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>认证方式</Label>
@@ -251,7 +281,11 @@ export default function EgressPage() {
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2 space-y-1.5">
                 <Label>Host</Label>
-                <Input value={form.host} onChange={(e) => setForm({ ...form, host: e.target.value })} placeholder="1.2.3.4" />
+                <Input
+                  value={form.host}
+                  onChange={(e) => setForm({ ...form, host: e.target.value })}
+                  placeholder="1.2.3.4"
+                />
               </div>
               <div className="space-y-1.5">
                 <Label>端口</Label>

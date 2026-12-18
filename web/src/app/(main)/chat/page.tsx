@@ -23,10 +23,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ApprovalExecutionFocus, useApprovalFocus, useApprovalHistory } from "@/components/approval-execution-focus";
 import { MentionTextarea } from "@/components/mention-textarea";
 import { SideQuestionButton, SideQuestionWorkspace } from "@/components/side-question-workspace";
 import { TodoPopover } from "@/components/todo-popover";
-import { ApprovalExecutionFocus, useApprovalFocus, useApprovalHistory } from "@/components/approval-execution-focus";
 import { Transcript } from "@/components/transcript";
 import {
   AlertDialog,
@@ -56,8 +56,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { useSideQuestions } from "@/hooks/use-side-questions";
 import { mergeActivities } from "@/lib/activity-merge";
 import { api } from "@/lib/api";
-import { useT } from "@/lib/i18n/i18n-provider";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { isBtwCommand } from "@/lib/side-questions";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile, Task } from "@/lib/types";
@@ -138,8 +138,8 @@ function groupByAgent(conversations: Conversation[], agentByKey: Map<string, Age
 // console — shown while a turn is streaming.
 function LiveBadge() {
   return (
-    <span className="inline-flex items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 font-medium text-[10px] text-info">
-      <span className="size-1 animate-pulse rounded-full bg-info" />
+    <span className="inline-flex items-center gap-1 rounded bg-info/15 px-1.5 py-0.5 font-medium text-[11px] text-info">
+      <span className="size-1 rounded-full bg-info motion-safe:animate-pulse" />
       实时
     </span>
   );
@@ -239,7 +239,11 @@ function Composer({
               disabled={disabled || uploading}
               title="上传文件"
             >
-              {uploading ? <Loader2Icon className="size-4 animate-spin" /> : <PaperclipIcon className="size-4" />}
+              {uploading ? (
+                <Loader2Icon className="size-4 motion-safe:animate-spin" />
+              ) : (
+                <PaperclipIcon className="size-4" />
+              )}
             </Button>
           </>
         )}
@@ -367,7 +371,15 @@ function LLMProfileRow({
 // 口径：对话只绑任务，项目经任务传递——绑定后后端自动把会话项目对齐到任务所属
 // 项目，解绑时项目归属一并解除。候选任务列全量，行内带项目名。平台发起的任务
 // 会话（origin 非空）由平台维护绑定，不允许手动更改。
-function TaskRow({ taskId, locked, onChange }: { taskId: number | null; locked?: boolean; onChange: (taskId: number | null) => void }) {
+function TaskRow({
+  taskId,
+  locked,
+  onChange,
+}: {
+  taskId: number | null;
+  locked?: boolean;
+  onChange: (taskId: number | null) => void;
+}) {
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [open, setOpen] = React.useState(false);
   const projects = useProjectStore((s) => s.projects);
@@ -400,8 +412,8 @@ function TaskRow({ taskId, locked, onChange }: { taskId: number | null; locked?:
                 : "已创建";
 
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-1 px-1 pb-1 pt-0.5">
-      <ListTodoIcon className="text-muted-foreground/50 size-3 shrink-0" />
+    <div className="flex min-w-0 shrink-0 items-center gap-1 px-1 pt-0.5 pb-1">
+      <ListTodoIcon className="size-3 shrink-0 text-muted-foreground/50" />
       <span
         className={cn("truncate text-xs", current ? "text-foreground/80" : "text-muted-foreground/70")}
         title={current ? `关联任务：${current.description}` : "未关联任务"}
@@ -411,17 +423,17 @@ function TaskRow({ taskId, locked, onChange }: { taskId: number | null; locked?:
           : "未关联任务"}
       </span>
       {locked ? (
-        <span className="text-muted-foreground/60 shrink-0 text-xs">平台会话</span>
+        <span className="shrink-0 text-muted-foreground/60 text-xs">平台会话</span>
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
-            <button type="button" className="text-primary flex shrink-0 items-center gap-0.5 text-xs hover:underline">
+            <button type="button" className="flex shrink-0 items-center gap-0.5 text-primary text-xs hover:underline">
               {current ? "更换" : "选择"}
               <ChevronDownIcon className="size-3" />
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-72 p-1">
-            <p className="text-muted-foreground px-2 py-1 text-xs font-medium">
+            <p className="px-2 py-1 font-medium text-muted-foreground text-xs">
               关联任务（会话项目将自动对齐到任务所属项目）
             </p>
             <button
@@ -431,7 +443,7 @@ function TaskRow({ taskId, locked, onChange }: { taskId: number | null; locked?:
                 setOpen(false);
               }}
               className={cn(
-                "hover:bg-accent flex w-full flex-col rounded px-2 py-1.5 text-left",
+                "flex w-full flex-col rounded px-2 py-1.5 text-left hover:bg-accent",
                 current == null && "bg-accent",
               )}
             >
@@ -449,19 +461,19 @@ function TaskRow({ taskId, locked, onChange }: { taskId: number | null; locked?:
                       setOpen(false);
                     }}
                     className={cn(
-                      "hover:bg-accent flex w-full flex-col rounded px-2 py-1.5 text-left",
+                      "flex w-full flex-col rounded px-2 py-1.5 text-left hover:bg-accent",
                       taskId != null && Number(t.id) === taskId && "bg-accent",
                     )}
                   >
                     <span className="truncate text-sm">{t.name || t.description || `任务 #${t.id}`}</span>
-                    <span className="text-muted-foreground truncate text-xs">
+                    <span className="truncate text-muted-foreground text-xs">
                       #{t.id} · {statusLabel(t)}
                       {projName ? ` · ${projName}` : ""}
                     </span>
                   </button>
                 );
               })}
-              {tasks.length === 0 && <p className="text-muted-foreground px-2 py-1.5 text-xs">还没有任务</p>}
+              {tasks.length === 0 && <p className="px-2 py-1.5 text-muted-foreground text-xs">还没有任务</p>}
             </div>
           </PopoverContent>
         </Popover>
@@ -565,7 +577,7 @@ function DraftChat({
                 <Bot className="size-3.5" />
                 {a.name}
                 {!a.builtin && (
-                  <Badge variant="outline" className="px-1 py-0 text-[9px]">
+                  <Badge variant="outline" className="px-1 py-0 text-[11px]">
                     自定义
                   </Badge>
                 )}
@@ -584,7 +596,9 @@ function DraftChat({
         <div className="flex size-12 items-center justify-center rounded-full bg-primary/10">
           <Bot className="size-6 text-primary" />
         </div>
-        <div className="font-medium text-sm">{tf("chat.startWith", '开始和「{name}」对话', { name: agent?.name ?? "Agent" })}</div>
+        <div className="font-medium text-sm">
+          {tf("chat.startWith", "开始和「{name}」对话", { name: agent?.name ?? "Agent" })}
+        </div>
         {agent?.description && <p className="max-w-md text-muted-foreground text-xs">{agent.description}</p>}
       </div>
 
@@ -755,14 +769,23 @@ function ChatView({
     };
   }, [running, conv.id, onTitleMaybeChanged]);
 
-  const loadFocusPage = React.useCallback((before: number) => api.conversationHistory(conv.id, before, HISTORY_PAGE), [conv.id]);
+  const loadFocusPage = React.useCallback(
+    (before: number) => api.conversationHistory(conv.id, before, HISTORY_PAGE),
+    [conv.id],
+  );
   const mergeFocusPage = React.useCallback((page: { items: Activity[]; hasMore: boolean }) => {
     setMessages((prev) => mergeActivities(page.items, prev));
     earliestRef.current = page.items[0]?.seq ?? earliestRef.current;
     hasMoreRef.current = page.hasMore;
     setHasMore(page.hasMore);
   }, []);
-  const focusHistory = useApprovalHistory(approvalFocus.state?.source, historyLoaded, messages, loadFocusPage, mergeFocusPage);
+  const focusHistory = useApprovalHistory(
+    approvalFocus.state?.source,
+    historyLoaded,
+    messages,
+    loadFocusPage,
+    mergeFocusPage,
+  );
 
   // ---- transcript auto-scroll (open → bottom; stick to bottom unless scrolled up) ----
   const contentRef = React.useRef<HTMLDivElement | null>(null);
@@ -915,7 +938,7 @@ function ChatView({
         <span className="min-w-0 max-w-48 truncate font-medium text-sm">{agent?.name ?? conv.agent_key}</span>
         <span className="hidden shrink-0 font-mono text-muted-foreground text-xs sm:inline">{conv.agent_key}</span>
         {agent && !agent.builtin && (
-          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
+          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[11px]">
             自定义
           </Badge>
         )}
@@ -945,14 +968,20 @@ function ChatView({
         <div className="min-w-0 max-w-full px-4 py-3" ref={contentRef}>
           {messages.length === 0 && !running ? (
             <div className="py-10 text-center text-muted-foreground text-sm">
-              {tf("chat.startWith", '开始和「{name}」对话', { name: agent?.name ?? conv.agent_key })}
+              {tf("chat.startWith", "开始和「{name}」对话", { name: agent?.name ?? conv.agent_key })}
             </div>
           ) : (
             <>
               {hasMore && (
                 <div className="pb-2 text-center text-[11px] text-muted-foreground/70">向上滚动加载更早的消息…</div>
               )}
-              <Transcript activity={messages} live={running} chat fetchDetail={fetchDetail} focusedSeq={focusHistory.ready ? approvalFocus.state?.source?.seq : undefined} />
+              <Transcript
+                activity={messages}
+                live={running}
+                chat
+                fetchDetail={fetchDetail}
+                focusedSeq={focusHistory.ready ? approvalFocus.state?.source?.seq : undefined}
+              />
             </>
           )}
         </div>
@@ -974,11 +1003,7 @@ function ChatView({
         uploading={uploading}
       />
       <div className="flex flex-wrap items-center gap-x-3 border-b px-4 pb-1">
-        <TaskRow
-          taskId={conv.task_id ?? null}
-          locked={Boolean(conv.origin)}
-          onChange={changeTask}
-        />
+        <TaskRow taskId={conv.task_id ?? null} locked={Boolean(conv.origin)} onChange={changeTask} />
       </div>
       <LLMProfileRow
         profiles={profiles}
@@ -1206,15 +1231,18 @@ export default function ChatPage() {
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const [sourceRequested, setSourceRequested] = React.useState(false);
   const [convsLoaded, setConvsLoaded] = React.useState(false);
-  const selectConversation = React.useCallback((id: number | null) => {
-    if (id !== selectedId) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("approval");
-      setSourceRequested(false);
-      window.history.replaceState(null, "", url);
-    }
-    setSelectedId(id);
-  }, [selectedId]);
+  const selectConversation = React.useCallback(
+    (id: number | null) => {
+      if (id !== selectedId) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("approval");
+        setSourceRequested(false);
+        window.history.replaceState(null, "", url);
+      }
+      setSelectedId(id);
+    },
+    [selectedId],
+  );
 
   const [renamingId, setRenamingId] = React.useState<number | null>(null);
   const [renameText, setRenameText] = React.useState("");
@@ -1241,7 +1269,10 @@ export default function ChatPage() {
     const seq = ++conversationListSeq.current;
     try {
       const items = await api.conversations();
-      if (seq === conversationListSeq.current) { setConvs(items); setConvsLoaded(true); }
+      if (seq === conversationListSeq.current) {
+        setConvs(items);
+        setConvsLoaded(true);
+      }
     } catch {
       // Preserve the selected transcript and list on a transient poll failure.
     }
@@ -1359,10 +1390,7 @@ export default function ChatPage() {
   // 规划纠偏会话（从任务详情抽屉进入），hostfix 是宿主环境页的 AI 修复通道
   // （从「AI 诊断修复」进入），都不作为对话页可选项。
   const chatAgents = React.useMemo(
-    () =>
-      agents.filter(
-        (a) => a.key !== "planreview" && a.key !== "hostfix" && (!a.builtin || a.role === "assistant"),
-      ),
+    () => agents.filter((a) => a.key !== "planreview" && a.key !== "hostfix" && (!a.builtin || a.role === "assistant")),
     [agents],
   );
   const agentFilterOptions = React.useMemo(() => {
@@ -1723,7 +1751,7 @@ export default function ChatPage() {
                 void deleteSelectedConversations();
               }}
             >
-              {bulkDeleting && <Loader2Icon data-icon="inline-start" className="animate-spin" />}
+              {bulkDeleting && <Loader2Icon data-icon="inline-start" className="motion-safe:animate-spin" />}
               {bulkDeleting ? "删除中" : "确认删除"}
             </AlertDialogAction>
           </AlertDialogFooter>

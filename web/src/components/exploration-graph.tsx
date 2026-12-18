@@ -2,47 +2,35 @@
 "use no memo";
 
 import * as React from "react";
+
 import {
   Background,
   BackgroundVariant,
   Controls,
-  type Edge as RFEdge,
   Handle,
   MarkerType,
   MiniMap,
-  type Node as RFNode,
   type NodeProps,
   Panel,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  type Edge as RFEdge,
+  type Node as RFNode,
   useEdgesState,
   useNodesState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import {
-  Bug,
-  Compass,
-  Flag,
-  FlaskConical,
-  Layers,
-  Lightbulb,
-  type LucideIcon,
-  Target,
-} from "lucide-react";
 
-import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { Bug, Compass, Flag, FlaskConical, Layers, Lightbulb, type LucideIcon, Target } from "lucide-react";
+
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { toneClasses, type Tone } from "@/lib/status";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { type Tone, toneClasses } from "@/lib/status";
 import type { Edge, ExploreKind, TaskNode } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export const relLabel: Record<string, string> = {
   spawns: "派生",
@@ -66,15 +54,53 @@ type TypeMeta = {
   hex: string;
 };
 
+// 节点类型的身份编码：结构类（根任务/起点）走中性档，其余按语义/身份小面积
+// tint（4zrcin 规则：判定结果才用语义色实底，图标章用 /15 tint + 同色图标）。
 const typeMeta: Record<ExploreKind, TypeMeta> = {
-  task: { label: "根任务", icon: Flag, iconBg: "bg-slate-500", chip: "bg-slate-500/15 text-slate-600 dark:text-slate-300", hex: "#64748b" },
-  begin: { label: "起点", icon: Flag, iconBg: "bg-slate-500", chip: "bg-slate-500/15 text-slate-600 dark:text-slate-300", hex: "#64748b" },
-  goal: { label: "目标", icon: Target, iconBg: "bg-emerald-500", chip: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400", hex: "#10b981" },
-  hint: { label: "提示", icon: Lightbulb, iconBg: "bg-violet-500", chip: "bg-violet-500/15 text-violet-600 dark:text-violet-400", hex: "#8b5cf6" },
-  intent: { label: "意图", icon: Compass, iconBg: "bg-blue-500", chip: "bg-blue-500/15 text-blue-600 dark:text-blue-400", hex: "#3b82f6" },
-  fact: { label: "事实", icon: FlaskConical, iconBg: "bg-amber-500", chip: "bg-amber-500/15 text-amber-600 dark:text-amber-400", hex: "#f59e0b" },
-  finding: { label: "漏洞", icon: Bug, iconBg: "bg-rose-500", chip: "bg-rose-500/15 text-rose-600 dark:text-rose-400", hex: "#f43f5e" },
-  digest: { label: "压缩", icon: Layers, iconBg: "bg-teal-500", chip: "bg-teal-500/15 text-teal-600 dark:text-teal-400", hex: "#14b8a6" },
+  task: { label: "根任务", icon: Flag, iconBg: "bg-muted text-ink-2", chip: "bg-muted text-ink-2", hex: "#64748b" },
+  begin: { label: "起点", icon: Flag, iconBg: "bg-muted text-ink-2", chip: "bg-muted text-ink-2", hex: "#64748b" },
+  goal: {
+    label: "目标",
+    icon: Target,
+    iconBg: "bg-success/15 text-success",
+    chip: "bg-success/15 text-success",
+    hex: "#10b981",
+  },
+  hint: {
+    label: "提示",
+    icon: Lightbulb,
+    iconBg: "bg-review/15 text-review",
+    chip: "bg-review/15 text-review",
+    hex: "#8b5cf6",
+  },
+  intent: {
+    label: "意图",
+    icon: Compass,
+    iconBg: "bg-info/15 text-info",
+    chip: "bg-info/15 text-info",
+    hex: "#3b82f6",
+  },
+  fact: {
+    label: "事实",
+    icon: FlaskConical,
+    iconBg: "bg-warning/15 text-warning",
+    chip: "bg-warning/15 text-warning",
+    hex: "#f59e0b",
+  },
+  finding: {
+    label: "漏洞",
+    icon: Bug,
+    iconBg: "bg-destructive/15 text-destructive",
+    chip: "bg-destructive/15 text-destructive",
+    hex: "#f43f5e",
+  },
+  digest: {
+    label: "压缩",
+    icon: Layers,
+    iconBg: "bg-actor-5/15 text-actor-5",
+    chip: "bg-actor-5/15 text-actor-5",
+    hex: "#14b8a6",
+  },
 };
 
 // The task root is an origin fact (kind='fact', state='origin'); render it as "起点".
@@ -139,16 +165,12 @@ function digestMemberIds(n: TaskNode): string[] {
 // active digest passes through unchanged. The full node list is kept by the
 // caller so the detail drawer can still resolve a folded member by id.
 function collapseDigestGraph(nodes: TaskNode[], edges: Edge[]): { viewNodes: TaskNode[]; viewEdges: Edge[] } {
-  const activeDigests = new Set(
-    nodes.filter((n) => n.type === "digest" && n.state === "active").map((n) => n.id),
-  );
+  const activeDigests = new Set(nodes.filter((n) => n.type === "digest" && n.state === "active").map((n) => n.id));
   const memberToDigest = new Map<string, string>();
   for (const e of edges) {
     if (e.rel === "covers" && activeDigests.has(e.src)) memberToDigest.set(e.dst, e.src);
   }
-  const viewNodes = nodes.filter((n) =>
-    n.type === "digest" ? n.state === "active" : !memberToDigest.has(n.id),
-  );
+  const viewNodes = nodes.filter((n) => (n.type === "digest" ? n.state === "active" : !memberToDigest.has(n.id)));
   const remap = (id: string) => memberToDigest.get(id) ?? id;
   const seen = new Set<string>();
   const rewired: Edge[] = [];
@@ -171,9 +193,7 @@ function collapseDigestGraph(nodes: TaskNode[], edges: Edge[]): { viewNodes: Tas
   // onto the digest↔member pair, leaving a redundant reverse edge the layered
   // layout draws as an overlapping back-edge. Drop each derived_from whose
   // reverse yields exists, keeping the production direction (→member).
-  const viewEdges = rewired.filter(
-    (e) => !(e.rel === "derived_from" && produced.has(`${e.dst} ${e.src}`)),
-  );
+  const viewEdges = rewired.filter((e) => !(e.rel === "derived_from" && produced.has(`${e.dst} ${e.src}`)));
   return { viewNodes, viewEdges };
 }
 
@@ -191,10 +211,7 @@ function pushMap(m: Map<string, string[]>, k: string, v: string) {
 
 // computeLayout auto-layers nodes by longest path along edges (cycle-safe DFS
 // break + barycenter ordering), so origin → … → finding reads left-to-right.
-function computeLayout(
-  nodes: TaskNode[],
-  edges: Edge[],
-): Map<string, { x: number; y: number }> {
+function computeLayout(nodes: TaskNode[], edges: Edge[]): Map<string, { x: number; y: number }> {
   const order = nodes.map((n) => n.id);
   const idset = new Set(order);
   const valid = edges.filter((e) => idset.has(e.src) && idset.has(e.dst));
@@ -306,37 +323,38 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
     <div
       className={cn(
         "w-[240px] cursor-pointer rounded-2xl border-2 transition-colors",
-        selected ? "border-blue-500" : isLive ? "border-blue-400/70" : "border-transparent",
+        selected ? "border-info/50" : isLive ? "border-info/70" : "border-transparent",
       )}
     >
-      <div className="group relative rounded-[14px] border border-black/[0.06] bg-white shadow-sm transition-shadow hover:shadow-lg dark:border-white/10 dark:bg-neutral-900">
+      <div className="group relative rounded-[14px] border border-hairline bg-card shadow-sm transition-colors hover:border-ink-3/40">
         <Handle
           type="target"
           position={Position.Left}
-          className="!size-2 !border-2 !border-neutral-300 !bg-white dark:!border-neutral-600 dark:!bg-neutral-800 opacity-0 transition-opacity group-hover:opacity-100"
+          className="!size-2 !border-2 !border-input !bg-card opacity-0 transition-opacity group-hover:opacity-100"
         />
         <div className="flex items-center gap-2 px-3 pt-3 pb-1.5">
-          <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}>
-            <Icon className="size-3.5 text-white" />
+          <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-lg", meta.iconBg)}>
+            <Icon className="size-3.5" />
           </span>
-          <span className="grow truncate font-semibold text-[13px] text-neutral-700 dark:text-neutral-100">
-            {meta.label}
-          </span>
+          <span className="grow truncate font-semibold text-ink-1 text-sm">{meta.label}</span>
           {isLive && (
             <span className="relative flex size-2 shrink-0">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-blue-400 opacity-70" />
-              <span className="relative inline-flex size-2 rounded-full bg-blue-500" />
+              <span className="absolute inline-flex size-full rounded-full bg-signal-live opacity-70 motion-safe:animate-ping" />
+              <span className="relative inline-flex size-2 rounded-full bg-signal-live" />
             </span>
           )}
           {showPriority && (
-            <span className={cn("shrink-0 rounded-md px-1.5 py-0.5 font-semibold text-[10px] tabular-nums", toneClasses[prioTone(n.priority)])}>
+            <span
+              className={cn(
+                "shrink-0 rounded-md px-1.5 py-0.5 font-semibold text-[11px] tabular-nums",
+                toneClasses[prioTone(n.priority)],
+              )}
+            >
               P{n.priority}
             </span>
           )}
         </div>
-        <div className="line-clamp-3 px-3 pb-2 text-[13px] text-neutral-500 leading-snug dark:text-neutral-400">
-          {nodeSummary(n) || meta.label}
-        </div>
+        <div className="line-clamp-3 px-3 pb-2 text-ink-3 text-xs leading-snug">{nodeSummary(n) || meta.label}</div>
         <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
           {n.inherited && n.source_task_id ? (
             <Badge variant="outline" className="max-w-32 truncate" title={`继承自任务 #${n.source_task_id}，只读`}>
@@ -347,18 +365,18 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
               domain={n.type === "goal" ? "goal" : "intent"}
               value={n.state}
               dot
-              className="px-1.5 py-0 text-[10px]"
+              className="px-1.5 py-0 text-[11px]"
               title={n.blocked_reason}
             />
           ) : (
-            <span className="text-[10px] text-neutral-400 dark:text-neutral-500">{meta.label}</span>
+            <span className="text-[11px] text-ink-3">{meta.label}</span>
           )}
-          <span className="shrink-0 font-mono text-[10px] text-neutral-400 dark:text-neutral-500">#{n.id}</span>
+          <span className="shrink-0 font-mono text-[11px] text-ink-3">#{n.id}</span>
         </div>
         <Handle
           type="source"
           position={Position.Right}
-          className="!size-2 !border-2 !border-neutral-300 !bg-white dark:!border-neutral-600 dark:!bg-neutral-800 opacity-0 transition-opacity group-hover:opacity-100"
+          className="!size-2 !border-2 !border-input !bg-card opacity-0 transition-opacity group-hover:opacity-100"
         />
       </div>
     </div>
@@ -408,8 +426,8 @@ function NodeDetailSheet({
           <>
             <SheetHeader className="border-b p-4">
               <div className="flex items-center gap-2.5 pr-8">
-                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}>
-                  <Icon className="size-4 text-white" />
+                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", meta.iconBg)}>
+                  <Icon className="size-4" />
                 </span>
                 <div className="min-w-0">
                   <SheetTitle className="leading-tight">{meta.label}</SheetTitle>
@@ -430,7 +448,12 @@ function NodeDetailSheet({
                   <DetailRow label="类型">{meta.label}</DetailRow>
                   <DetailRow label="状态">
                     {node.type === "goal" || node.type === "intent" ? (
-                      <StatusBadge domain={node.type === "goal" ? "goal" : "intent"} value={node.state} dot className="px-1.5 py-0 text-[10px]" />
+                      <StatusBadge
+                        domain={node.type === "goal" ? "goal" : "intent"}
+                        value={node.state}
+                        dot
+                        className="px-1.5 py-0 text-[11px]"
+                      />
                     ) : (
                       <span className="font-mono text-xs">{node.state}</span>
                     )}
@@ -479,14 +502,19 @@ function NodeDetailSheet({
                               onClick={() => onSelect(m)}
                               className="flex items-start gap-2 rounded-md border p-2 text-left transition-colors hover:bg-accent"
                             >
-                              <span className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded", mMeta.iconBg)}>
-                                <MIcon className="size-3 text-white" />
+                              <span
+                                className={cn(
+                                  "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded",
+                                  mMeta.iconBg,
+                                )}
+                              >
+                                <MIcon className="size-3" />
                               </span>
                               <span className="min-w-0 flex-1">
                                 <span className="line-clamp-2 text-foreground text-xs leading-snug">
                                   {nodeSummary(m) || mMeta.label}
                                 </span>
-                                <span className="block font-mono text-[10px] text-muted-foreground">
+                                <span className="block font-mono text-[11px] text-muted-foreground">
                                   {mMeta.label} · #{m.id}
                                 </span>
                               </span>
@@ -494,7 +522,7 @@ function NodeDetailSheet({
                           );
                         })}
                         {members.length < memberIds.length && (
-                          <span className="text-[10px] text-muted-foreground">
+                          <span className="text-[11px] text-muted-foreground">
                             另有 {memberIds.length - members.length} 个成员节点未随当前图加载
                           </span>
                         )}
@@ -506,7 +534,11 @@ function NodeDetailSheet({
                 <section className="border-t pt-3">
                   <div className="mb-1.5 flex items-center justify-between">
                     <h4 className="font-medium text-muted-foreground text-xs">原始数据</h4>
-                    <button type="button" onClick={copy} className="text-muted-foreground text-xs transition-colors hover:text-foreground">
+                    <button
+                      type="button"
+                      onClick={copy}
+                      className="text-muted-foreground text-xs transition-colors hover:text-foreground"
+                    >
                       {copied ? "已复制" : "复制"}
                     </button>
                   </div>
@@ -596,10 +628,13 @@ function ExplorationGraphInner({
         proOptions={{ hideAttribution: true }}
         onlyRenderVisibleElements
         minZoom={0.1}
-        className="!bg-[#f0f2f7] dark:!bg-neutral-950"
+        className="!bg-surface-1 dark:!bg-background"
       >
-        <Background variant={BackgroundVariant.Dots} gap={16} size={1} className="text-neutral-400/50 dark:text-neutral-700/60" />
-        <Controls showInteractive={false} className="!rounded-lg !border !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button:hover]:!bg-accent [&_svg]:!fill-foreground" />
+        <Background variant={BackgroundVariant.Dots} gap={16} size={1} className="text-ink-3/40" />
+        <Controls
+          showInteractive={false}
+          className="!rounded-lg !border !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button:hover]:!bg-accent [&_svg]:!fill-foreground"
+        />
         <MiniMap
           pannable
           zoomable
@@ -623,7 +658,7 @@ function ExplorationGraphInner({
                 return (
                   <span key={k} className="inline-flex items-center gap-1.5 text-foreground">
                     <span className={cn("flex size-4 items-center justify-center rounded", m.iconBg)}>
-                      <Icon className="size-2.5 text-white" />
+                      <Icon className="size-2.5" />
                     </span>
                     {m.label}
                   </span>

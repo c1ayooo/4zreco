@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { PageHeader } from "@/components/page-header";
 
 import {
   BuildingIcon,
@@ -20,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { PageHeader } from "@/components/page-header";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -61,8 +61,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
-import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
 import { useT } from "@/lib/i18n/i18n-provider";
+import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useProjectStore } from "@/stores/project/project-provider";
 
@@ -81,7 +81,7 @@ function MethodBadge({ method }: { method: string }) {
   return (
     <span
       className={cn(
-        "inline-block rounded px-1.5 py-0.5 font-mono font-semibold text-[10px] leading-none",
+        "inline-block rounded px-1.5 py-0.5 font-mono font-semibold text-[11px] leading-none",
         METHOD_COLOR[m] ?? "bg-muted text-muted-foreground",
       )}
     >
@@ -338,7 +338,6 @@ export default function AssetsPage() {
       <PageHeader
         eyebrow={t("assets.eyebrow")}
         title={t("assets.title")}
-        description={t("assets.description")}
         actions={
           <>
             {currentProject && (
@@ -351,11 +350,12 @@ export default function AssetsPage() {
             </span>
             {selected.size > 0 && (
               <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
-                <Trash2Icon className="size-3.5" /> {tf("assets.deleteSelectedN", "删除已选 ({n})", { n: selected.size })}
+                <Trash2Icon className="size-3.5" />{" "}
+                {tf("assets.deleteSelectedN", "删除已选 ({n})", { n: selected.size })}
               </Button>
             )}
             <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-              <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> {t("common.refresh")}
+              <RefreshCwIcon className={cn("size-4", loading && "motion-safe:animate-spin")} /> {t("common.refresh")}
             </Button>
             <CompanyDialog onSaved={refresh} />
           </>
@@ -383,7 +383,9 @@ export default function AssetsPage() {
                 <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow>
                     <TableHead>{tf("assets.kind.company", "企业")}</TableHead>
-                    <TableHead className="hidden w-24 text-right md:table-cell">{tf("assets.col.assetCount", "资产数")}</TableHead>
+                    <TableHead className="hidden w-24 text-right md:table-cell">
+                      {tf("assets.col.assetCount", "资产数")}
+                    </TableHead>
                     <TableHead>{tf("assets.col.scope", "资产范围")}</TableHead>
                     <TableHead className="w-auto text-right md:w-36">{t("common.actions")}</TableHead>
                   </TableRow>
@@ -397,14 +399,22 @@ export default function AssetsPage() {
                           <span className="line-clamp-1 font-medium">{c.name}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="hidden text-right text-sm tabular-nums md:table-cell">{c.asset_count}</TableCell>
+                      <TableCell className="hidden text-right text-sm tabular-nums md:table-cell">
+                        {c.asset_count}
+                      </TableCell>
                       <TableCell>
                         {c.scope?.length ? (
                           <div className="flex flex-wrap gap-1">
                             {c.scope.map((s, i) => (
                               <span key={i} className="inline-flex items-center gap-1">
                                 <Badge
-                                  variant={s.state === "pending" ? "outline" : s.state === "rejected" ? "destructive" : "secondary"}
+                                  variant={
+                                    s.state === "pending"
+                                      ? "outline"
+                                      : s.state === "rejected"
+                                        ? "destructive"
+                                        : "secondary"
+                                  }
                                   className="font-mono text-[11px]"
                                 >
                                   {s.raw}
@@ -416,10 +426,20 @@ export default function AssetsPage() {
                                 </Badge>
                                 {s.state === "pending" && (
                                   <>
-                                    <Button size="sm" variant="outline" className="h-5 px-1 text-[10px]" onClick={() => void reviewCompanyScope(c, s.id, true)}>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-5 px-1 text-[11px]"
+                                      onClick={() => void reviewCompanyScope(c, s.id, true)}
+                                    >
                                       {t("assets.approve")}
                                     </Button>
-                                    <Button size="sm" variant="ghost" className="h-5 px-1 text-[10px] text-destructive" onClick={() => void reviewCompanyScope(c, s.id, false)}>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-5 px-1 text-[11px] text-destructive"
+                                      onClick={() => void reviewCompanyScope(c, s.id, false)}
+                                    >
                                       {t("assets.reject")}
                                     </Button>
                                   </>
@@ -454,7 +474,11 @@ export default function AssetsPage() {
                   {companies.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={4} className="py-10 text-center text-muted-foreground text-sm">
-                        还没有企业。{tf("assets.emptyCompany", "还没有企业。点击右上角「新增企业」并填写资产范围，系统会自动认领命中的资产。")}
+                        还没有企业。
+                        {tf(
+                          "assets.emptyCompany",
+                          "还没有企业。点击右上角「新增企业」并填写资产范围，系统会自动认领命中的资产。",
+                        )}
                       </TableCell>
                     </TableRow>
                   )}
@@ -655,12 +679,7 @@ export default function AssetsPage() {
               let domainCell: React.ReactNode = "—";
               if (isHttp && a.url) {
                 domainCell = (
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-info hover:underline"
-                  >
+                  <a href={a.url} target="_blank" rel="noreferrer" className="text-info hover:underline">
                     {a.domain || a.url}
                   </a>
                 );
@@ -673,7 +692,7 @@ export default function AssetsPage() {
                     <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
                   </TableCell>
                   <TableCell className="text-xs">
-                    <Badge variant={isHttp ? "default" : "secondary"} className="font-mono text-[10px]">
+                    <Badge variant={isHttp ? "default" : "secondary"} className="font-mono text-[11px]">
                       {svc || "—"}
                     </Badge>
                   </TableCell>
@@ -981,7 +1000,7 @@ function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
   return (
     <div className="flex flex-wrap gap-1">
       {clean.map((s, i) => (
-        <Badge key={i} variant="outline" className={cn("text-[10px]", mono && "font-mono")}>
+        <Badge key={i} variant="outline" className={cn("text-[11px]", mono && "font-mono")}>
           {s}
         </Badge>
       ))}

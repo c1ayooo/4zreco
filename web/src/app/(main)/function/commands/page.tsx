@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
+
+import { BarChart3Icon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, SearchIcon } from "lucide-react";
+
 import { PageHeader } from "@/components/page-header";
-
-import { BarChart3Icon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, SearchIcon, TerminalIcon } from "lucide-react";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -131,7 +131,6 @@ export default function CommandsPage() {
       <PageHeader
         eyebrow="ACTIONS / TERMINAL"
         title="工具执行"
-        description="查看 Agent 与人工触发的全部工具调用：输入、输出、耗时与所属任务。排查执行失败或复盘攻击链时从这里开始。"
         actions={
           <>
             <Badge variant="secondary">{total} 次调用</Badge>
@@ -227,7 +226,7 @@ export default function CommandsPage() {
                 {loading && commands.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="py-12 text-center">
-                      <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+                      <Loader2Icon className="mx-auto h-5 w-5 text-muted-foreground motion-safe:animate-spin" />
                     </TableCell>
                   </TableRow>
                 ) : commands.length === 0 ? (
@@ -246,7 +245,9 @@ export default function CommandsPage() {
                       <TableCell className="text-muted-foreground text-xs tabular-nums">
                         {fmtTime(cmd.created_at)}
                       </TableCell>
-                      <TableCell className="hidden font-mono text-muted-foreground text-xs md:table-cell">#{cmd.exploration_id}</TableCell>
+                      <TableCell className="hidden font-mono text-muted-foreground text-xs md:table-cell">
+                        #{cmd.exploration_id}
+                      </TableCell>
                       <TableCell className="hidden md:table-cell">
                         <Badge variant="outline" className="font-mono text-xs">
                           {cmd.worker || "-"}
@@ -261,7 +262,7 @@ export default function CommandsPage() {
                         <code className="block truncate font-mono text-xs">
                           {truncate(toolInput(cmd.command), CMD_MAX_LEN)}
                         </code>
-                        <span className="mt-0.5 block truncate text-muted-foreground text-[10px] md:hidden">
+                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground md:hidden">
                           {cmd.tool || "-"} · {cmd.worker || "-"}
                         </span>
                       </TableCell>
@@ -310,7 +311,7 @@ export default function CommandsPage() {
 
           {statsLoading && stats.length === 0 ? (
             <div className="py-10 text-center">
-              <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+              <Loader2Icon className="mx-auto h-5 w-5 text-muted-foreground motion-safe:animate-spin" />
             </div>
           ) : stats.length === 0 ? (
             <div className="py-10 text-center text-muted-foreground text-sm">暂无统计数据</div>

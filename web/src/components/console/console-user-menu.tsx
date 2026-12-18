@@ -40,7 +40,7 @@ export function ConsoleUserMenu() {
           <button type="button" className="c-avatar-btn" aria-label={t("shell.userMenu")}>
             <Avatar className="size-6">
               <AvatarImage src={user.avatar || undefined} alt={user.name} />
-              <AvatarFallback className="bg-transparent text-[10px]">{getInitials(user.name)}</AvatarFallback>
+              <AvatarFallback className="bg-transparent text-[11px]">{getInitials(user.name)}</AvatarFallback>
             </Avatar>
           </button>
         </DropdownMenuTrigger>

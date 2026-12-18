@@ -1,15 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
-import { PlayIcon, RadioTower, SquareIcon, RefreshCwIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { PlayIcon, RadioTower, RefreshCwIcon, SquareIcon } from "lucide-react";
+import { toast } from "sonner";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +15,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
 import type { C2Config, ListenerSession, ListenerView } from "@/lib/types";
@@ -40,7 +41,7 @@ function fmtBytes(n: number): string {
 
 function fmtTime(iso: string): string {
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
 export default function C2Page() {
@@ -237,8 +238,9 @@ export default function C2Page() {
               {savingCfg ? tf("common.saving", "保存中…") : t("c2.saveConfig")}
             </Button>
             {cfg && (
-              <span className="text-muted-foreground ml-3 text-sm">
-                {t("c2.current")}<b>{MODE_LABEL[cfg.mode] ?? cfg.mode}</b>
+              <span className="ml-3 text-muted-foreground text-sm">
+                {t("c2.current")}
+                <b>{MODE_LABEL[cfg.mode] ?? cfg.mode}</b>
                 {cfg.ssh ? ` · ${cfg.ssh}` : ""}
               </span>
             )}
@@ -254,7 +256,7 @@ export default function C2Page() {
               <RadioTower className="size-4" /> {tf("c2.receiversN", "回连接收器（{n}）", { n: listeners.length })}
             </span>
             <Button size="sm" variant="outline" onClick={() => void loadListeners()} disabled={refreshing}>
-              <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> {t("common.refresh")}
+              <RefreshCwIcon className={refreshing ? "motion-safe:animate-spin" : ""} /> {t("common.refresh")}
             </Button>
           </CardTitle>
         </CardHeader>
@@ -273,11 +275,7 @@ export default function C2Page() {
             </Button>
           </div>
 
-          {listeners.length === 0 && (
-            <p className="text-muted-foreground text-sm">
-              {t("c2.emptyListeners")}
-            </p>
-          )}
+          {listeners.length === 0 && <p className="text-muted-foreground text-sm">{t("c2.emptyListeners")}</p>}
 
           {listeners.map((l) => (
             <div key={l.name} className="rounded-lg border">
@@ -289,11 +287,7 @@ export default function C2Page() {
                   {tf("c2.sessionsN", "{n} 会话", { n: l.sessions.length })}
                 </Badge>
                 <div className="grow" />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setExpanded(expanded === l.name ? null : l.name)}
-                >
+                <Button size="sm" variant="ghost" onClick={() => setExpanded(expanded === l.name ? null : l.name)}>
                   {expanded === l.name ? t("c2.hideSessions") : t("c2.viewSessions")}
                 </Button>
                 <Button size="sm" variant="outline" className="text-destructive" onClick={() => setPendingStop(l)}>
@@ -303,7 +297,7 @@ export default function C2Page() {
               {expanded === l.name && (
                 <div className="border-t">
                   {l.sessions.length === 0 ? (
-                    <p className="text-muted-foreground p-3 text-sm">{t("c2.noSessions")}</p>
+                    <p className="p-3 text-muted-foreground text-sm">{t("c2.noSessions")}</p>
                   ) : (
                     l.sessions.map((s) => <SessionRow key={s.id} s={s} />)
                   )}
@@ -315,20 +309,28 @@ export default function C2Page() {
       </Card>
 
       {/* ── 停止确认 ── */}
-      <AlertDialog open={!!pendingStop} onOpenChange={(o) => { if (!o) setPendingStop(null); }}>
+      <AlertDialog
+        open={!!pendingStop}
+        onOpenChange={(o) => {
+          if (!o) setPendingStop(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>停止监听器「{pendingStop?.name}」？</AlertDialogTitle>
             <AlertDialogDescription>
-              端口立即关闭，{pendingStop?.sessions.length ?? 0} 条会话随停止留档（数据保留，可在停止响应中导出）。
-              SSH 中继模式下托管隧道将一并拆除。
+              端口立即关闭，{pendingStop?.sessions.length ?? 0} 条会话随停止留档（数据保留，可在停止响应中导出）。 SSH
+              中继模式下托管隧道将一并拆除。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={stopping}>取消</AlertDialogCancel>
             <AlertDialogAction
               disabled={stopping}
-              onClick={(e) => { e.preventDefault(); if (pendingStop) void stopListener(pendingStop); }}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingStop) void stopListener(pendingStop);
+              }}
             >
               {stopping ? "停止中…" : "停止"}
             </AlertDialogAction>
@@ -351,10 +353,10 @@ function SessionRow({ s }: { s: ListenerSession }) {
         <span className="font-mono">{s.remote}</span>
         <span className="text-muted-foreground">接入 {fmtTime(s.connected_at)}</span>
         <span className="text-muted-foreground">{fmtBytes(Number(s.bytes_in))}</span>
-        <span className="text-muted-foreground grow text-right text-xs">{openView ? "收起" : "查看捕获内容"}</span>
+        <span className="grow text-right text-muted-foreground text-xs">{openView ? "收起" : "查看捕获内容"}</span>
       </button>
       {openView && (
-        <pre className="bg-muted mt-2 max-h-64 overflow-auto rounded p-2 text-xs whitespace-pre-wrap">
+        <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
           {s.preview || "（无捕获内容）"}
         </pre>
       )}

@@ -124,8 +124,8 @@ type ToolSet struct {
 	// hostEnv 是「AI 环境修复」的宿主操作回调（issue #104：hostfix agent 专用）。
 	// nil = 当前进程未装配（工具给可操作错误）；构造期不解引用，seed 壳安全。
 	hostEnv *HostEnvCallbacks
-	worker           string
-	taskID           int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
+	worker  string
+	taskID  int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the
@@ -3384,6 +3384,8 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// search_vulns / get_vuln：识别出目标组件后查公开已知漏洞（NVD+KEV），
 		// 规划阶段把「有现成利用的方向」排进 todolist。
 		t.searchVulns(), t.getVuln(), t.getPoc(), t.scanWithNuclei(), t.netContext(),
+		// 4zrecon：被动指纹匹配 → 选 POC → 狩猎简报（指纹 + CVE + 模板 + 知识 + skills）。
+		t.fingerprintMatch(), t.selectPoc(), t.huntBrief(),
 		// search_experience（v0.4.103）：按需检索终态经验与跨任务 playbook。
 		t.searchExperience(),
 		// kb_search / kb_get / kb_mark_used：跨任务实战知识库（内置/人工采纳的条目）。

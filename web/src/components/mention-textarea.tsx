@@ -271,7 +271,7 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
             ))}
             {!categories.length && loading && (
               <div role="status" className="flex items-center gap-2 p-3 text-muted-foreground text-sm">
-                <Loader2Icon className="size-4 animate-spin" />
+                <Loader2Icon className="size-4 motion-safe:animate-spin" />
                 搜索中…
               </div>
             )}

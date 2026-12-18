@@ -34,6 +34,13 @@ var vulnintelStore *vulnintel.Store
 // SetVulnIntelStore wires the shared intel store; nil disables the tools.
 func SetVulnIntelStore(s *vulnintel.Store) { vulnintelStore = s }
 
+// vulnIntelPocEnabled 镜像 settings.vulnintel_poc_enabled（server 启动/保存时注入），
+// 让 get_poc 能把「开关没开」与「确实没有公开 PoC」区分开。
+var vulnIntelPocEnabled atomic.Bool
+
+// SetVulnIntelPocEnabled records whether GitHub PoC aggregation is enabled.
+func SetVulnIntelPocEnabled(on bool) { vulnIntelPocEnabled.Store(on) }
+
 // nucleiTemplatesDir is the local nuclei-templates checkout (empty = scan tool
 // unavailable). Set alongside the store at startup.
 var nucleiTemplatesDir string
@@ -292,10 +299,19 @@ func (t *ToolSet) getPoc() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf("查询 PoC 失败: " + err.Error()), nil
 			}
-			return jsonResult(map[string]any{
-				"count": len(hits),
-				"pocs":  hits,
-			})
+			out := map[string]any{
+				"count":   len(hits),
+				"pocs":    hits,
+				"enabled": vulnIntelPocEnabled.Load(),
+			}
+			if len(hits) == 0 {
+				if vulnIntelPocEnabled.Load() {
+					out["note"] = "情报库暂无该 CVE 的公开 PoC 聚合（不代表不可利用）；可用 search_vulns/get_vuln 的 references 找厂商公告或公开分析，或 scan_with_nuclei 验证"
+				} else {
+					out["note"] = "PoC 聚合未开启（系统→漏洞情报 打开「聚合 GitHub PoC 仓库」后下一轮同步生效），且当前无命中；请先用 references / scan_with_nuclei"
+				}
+			}
+			return jsonResult(out)
 		},
 	)
 }

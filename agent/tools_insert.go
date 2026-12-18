@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"regexp"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -1044,6 +1044,8 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// search_vulns / get_vuln：worker 识别出目标组件与版本后直接查已知漏洞与
 		// 影响区间——公开情报优先于模型现想 payload。
 		t.searchVulns(), t.getVuln(), t.getPoc(), t.scanWithNuclei(), t.netContext(),
+		// 4zrecon：被动指纹匹配 → 选 POC → 狩猎简报。
+		t.fingerprintMatch(), t.selectPoc(), t.huntBrief(),
 		// search_experience（v0.4.103）：按关键词/维度查本任务终态经验与跨任务成功 playbook。
 		t.searchExperience(),
 		// kb_search / kb_get / kb_mark_used：跨任务实战知识库（内置/人工采纳的条目）。
@@ -1135,6 +1137,8 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		t.triageFindingTool(),
 		// search_vulns / get_vuln：人在环路上也可直接查公开已知漏洞情报。
 		t.searchVulns(), t.getVuln(), t.getPoc(), t.scanWithNuclei(), t.netContext(),
+		// 4zrecon：被动指纹匹配 → 选 POC → 狩猎简报。
+		t.fingerprintMatch(), t.selectPoc(), t.huntBrief(),
 		// http_probe（v0.4.27）：批量探活领域工具（mainagent 与 worker 同款）。
 		t.httpProbe(),
 		// js_audit（v0.4.59）：SPA/webpack 源码泄露审计（mainagent 与 worker 同款）。

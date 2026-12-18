@@ -55,7 +55,6 @@ import type {
   GithubQueryKind,
   GithubRule,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const KIND_LABEL: Record<GithubQueryKind, string> = {
   code: "代码",
@@ -170,13 +169,10 @@ export default function GithubIntelPage() {
     <div className="flex flex-1 flex-col gap-4 pb-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+          <p className="font-medium text-[11px] text-muted-foreground uppercase tracking-[0.14em]">
             SYSTEM / GITHUB INTEL
           </p>
-          <h1 className="text-xl font-semibold tracking-tight">GitHub 情报</h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            实例级公开内容监控；命中的是线索，不进项目账本，由操作员逐条处置。
-          </p>
+          <h1 className="font-semibold text-xl tracking-tight">GitHub 情报</h1>
         </div>
         <div className="flex items-center gap-2">
           {meta?.running ? (
@@ -185,7 +181,7 @@ export default function GithubIntelPage() {
             </Button>
           ) : null}
           <Button size="sm" onClick={runNow} disabled={!meta || meta.running}>
-            {meta?.running ? <Loader2Icon className="animate-spin" /> : <PlayIcon />} 立即运行
+            {meta?.running ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlayIcon />} 立即运行
           </Button>
           <Button variant="ghost" size="icon" aria-label="刷新" onClick={reloadMeta}>
             <RefreshCwIcon />
@@ -195,7 +191,7 @@ export default function GithubIntelPage() {
 
       {metaError ? (
         <Card className="border-destructive/40">
-          <CardContent className="flex items-center justify-between gap-3 py-3 text-sm text-destructive">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-destructive text-sm">
             <span>读取失败：{metaError}</span>
             <Button variant="outline" size="sm" onClick={reloadMeta}>
               重试
@@ -383,13 +379,13 @@ function IntelTab({ meta }: { meta: GithubMeta | null }) {
               <RotateCcwIcon /> 清空筛选
             </Button>
           ) : null}
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          <span className="ml-auto text-muted-foreground text-xs tabular-nums">
             {loading ? "读取中…" : `${rows.length} / ${total} 条`}
           </span>
         </div>
 
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-destructive text-sm" role="alert">
             {error}
           </p>
         ) : loading && rows.length === 0 ? (
@@ -437,14 +433,14 @@ function IntelTab({ meta }: { meta: GithubMeta | null }) {
                     <TableCell className="text-xs">{CATEGORY_LABEL[f.category] ?? f.category}</TableCell>
                     <TableCell className="text-xs">
                       <div className="font-medium">{f.rule_name}</div>
-                      <div className="font-mono text-[10px] text-muted-foreground">{f.rule_id}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{f.rule_id}</div>
                     </TableCell>
                     <TableCell className="max-w-[16rem]">
                       <a
                         href={f.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="block truncate font-mono text-xs text-primary hover:underline"
+                        className="block truncate font-mono text-primary text-xs hover:underline"
                         title={`${f.repo} · ${f.path}`}
                       >
                         {f.repo} · {f.path}
@@ -453,7 +449,7 @@ function IntelTab({ meta }: { meta: GithubMeta | null }) {
                     <TableCell className="hidden max-w-[20rem] lg:table-cell">
                       <span className="line-clamp-2 font-mono text-[11px] text-muted-foreground">{f.context}</span>
                     </TableCell>
-                    <TableCell className="text-xs tabular-nums text-muted-foreground">
+                    <TableCell className="text-muted-foreground text-xs tabular-nums">
                       {fmtTime(f.first_seen)}
                     </TableCell>
                     <TableCell>{statusBadge(f.status)}</TableCell>
@@ -527,12 +523,12 @@ function IntelTab({ meta }: { meta: GithubMeta | null }) {
               </div>
               <p className="whitespace-pre-wrap text-muted-foreground">{auditResult.summary || "（无摘要）"}</p>
               {auditResult.report ? (
-                <p className="font-mono text-xs break-all text-muted-foreground">报告目录：{auditResult.report}</p>
+                <p className="break-all font-mono text-muted-foreground text-xs">报告目录：{auditResult.report}</p>
               ) : null}
             </div>
           ) : (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2Icon className="size-4 animate-spin" /> 正在拉取文件并运行审计（最长 180 秒）…
+            <div className="flex items-center gap-2 text-muted-foreground text-sm">
+              <Loader2Icon className="size-4 motion-safe:animate-spin" /> 正在拉取文件并运行审计（最长 180 秒）…
             </div>
           )}
           <DialogFooter>
@@ -663,7 +659,7 @@ function RulesTab({ onChanged }: { onChanged: () => void }) {
         ) : null}
 
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-destructive text-sm" role="alert">
             {error}
           </p>
         ) : loading ? (
@@ -706,7 +702,7 @@ function RulesTab({ onChanged }: { onChanged: () => void }) {
                       />
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1.5 text-xs font-medium">
+                      <div className="flex items-center gap-1.5 font-medium text-xs">
                         {r.name}
                         {r.builtin ? (
                           <Badge variant="outline" size="sm">
@@ -714,7 +710,7 @@ function RulesTab({ onChanged }: { onChanged: () => void }) {
                           </Badge>
                         ) : null}
                       </div>
-                      <div className="font-mono text-[10px] text-muted-foreground">{r.id}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{r.id}</div>
                     </TableCell>
                     <TableCell className="text-xs">{CATEGORY_LABEL[r.category] ?? r.category}</TableCell>
                     <TableCell>{severityBadge(r.severity)}</TableCell>
@@ -784,7 +780,7 @@ function RulesTab({ onChanged }: { onChanged: () => void }) {
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white"
+              className="bg-destructive text-destructive-foreground"
               onClick={() => deleteTarget && void removeRule(deleteTarget)}
             >
               删除
@@ -945,9 +941,9 @@ function RuleDialog({
 
           <div className="rounded-lg border border-dashed p-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">样本试跑（不保存）</span>
+              <span className="font-medium text-muted-foreground text-xs">样本试跑（不保存）</span>
               <Button variant="outline" size="xs" onClick={() => void test()} disabled={testing || !pattern || !sample}>
-                {testing ? <Loader2Icon className="animate-spin" /> : null} 试跑
+                {testing ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 试跑
               </Button>
             </div>
             <Textarea
@@ -963,7 +959,7 @@ function RuleDialog({
                   <p className="text-muted-foreground">没有命中。正则太严或样本不含目标格式。</p>
                 ) : (
                   hits.slice(0, 10).map((h, i) => (
-                    <p key={i} className="font-mono break-all">
+                    <p key={i} className="break-all font-mono">
                       <span className="text-muted-foreground">行 {h.line}：</span>
                       {h.match}
                     </p>
@@ -974,7 +970,7 @@ function RuleDialog({
           </div>
 
           {error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="text-destructive text-sm" role="alert">
               {error}
             </p>
           ) : null}
@@ -984,7 +980,7 @@ function RuleDialog({
             取消
           </Button>
           <Button onClick={() => void save()} disabled={saving || !name.trim() || !pattern.trim()}>
-            {saving ? <Loader2Icon className="animate-spin" /> : null} 保存
+            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1069,7 +1065,7 @@ function QueriesPanel({ queries, reloadMeta }: { queries: GithubQuery[]; reloadM
                 {queries.map((qr) => (
                   <TableRow key={qr.id}>
                     <TableCell>
-                      <div className="text-xs font-medium">{qr.name}</div>
+                      <div className="font-medium text-xs">{qr.name}</div>
                       <div
                         className="max-w-[22rem] truncate font-mono text-[11px] text-muted-foreground"
                         title={qr.syntax}
@@ -1133,7 +1129,7 @@ function QueriesPanel({ queries, reloadMeta }: { queries: GithubQuery[]; reloadM
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white"
+              className="bg-destructive text-destructive-foreground"
               onClick={() => deleteTarget && void removeQuery(deleteTarget)}
             >
               删除
@@ -1256,7 +1252,7 @@ function QueryDialog({
             <Label htmlFor="gh-q-notify">命中时发送通知</Label>
           </div>
           {error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p className="text-destructive text-sm" role="alert">
               {error}
             </p>
           ) : null}
@@ -1266,7 +1262,7 @@ function QueryDialog({
             取消
           </Button>
           <Button onClick={() => void save()} disabled={saving || !name.trim() || !syntax.trim()}>
-            {saving ? <Loader2Icon className="animate-spin" /> : null} 保存
+            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1347,11 +1343,11 @@ function TokensPanel({
             className="flex-1"
           />
           <Button onClick={() => void add()} disabled={adding || !label.trim() || !token.trim()}>
-            {adding ? <Loader2Icon className="animate-spin" /> : <PlusIcon />} 加入
+            {adding ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlusIcon />} 加入
           </Button>
         </div>
         {tokens.items.length === 0 ? (
-          <p className="text-xs text-muted-foreground">还没有令牌。没有令牌时检索会走匿名限额，很快耗尽。</p>
+          <p className="text-muted-foreground text-xs">还没有令牌。没有令牌时检索会走匿名限额，很快耗尽。</p>
         ) : (
           <div className="overflow-hidden rounded-lg border">
             <Table>
@@ -1367,11 +1363,11 @@ function TokensPanel({
                 {tokens.items.map((t) => (
                   <TableRow key={t.label}>
                     <TableCell>
-                      <div className="text-xs font-medium">{t.label}</div>
+                      <div className="font-medium text-xs">{t.label}</div>
                       <div className="font-mono text-[11px] text-muted-foreground">{t.masked}</div>
                     </TableCell>
                     <TableCell>{stateBadge(t.state)}</TableCell>
-                    <TableCell className="text-xs tabular-nums text-muted-foreground">{fmtTime(t.last_used)}</TableCell>
+                    <TableCell className="text-muted-foreground text-xs tabular-nums">{fmtTime(t.last_used)}</TableCell>
                     <TableCell>
                       <div className="flex justify-end">
                         <Button
@@ -1401,7 +1397,7 @@ function TokensPanel({
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white"
+              className="bg-destructive text-destructive-foreground"
               onClick={() => deleteTarget && void remove(deleteTarget)}
             >
               移除
@@ -1493,12 +1489,12 @@ function MonitorSettingsPanel({ meta, reloadMeta }: { meta: GithubMeta | null; r
             />
           </div>
           <Button onClick={() => void save()} disabled={saving || !dirty} size="sm">
-            {saving ? <Loader2Icon className="animate-spin" /> : null} 保存
+            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存
           </Button>
           <Button variant="outline" size="sm" onClick={() => setConfirmReset(true)}>
             重建基线
           </Button>
-          <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+          <span className="ml-auto text-muted-foreground text-xs tabular-nums">
             上轮运行：{fmtTime(meta?.last_run ?? null)}
           </span>
         </div>

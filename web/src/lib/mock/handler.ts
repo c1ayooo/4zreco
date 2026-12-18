@@ -135,8 +135,22 @@ const mockProjects: Project[] = [
     task_count: 0,
     conversation_count: 0,
     scope: [
-      { id: 1, project_id: 1, kind: "domain", domain: "acme.example", raw: "acme.example", created_at: new Date().toISOString() },
-      { id: 2, project_id: 1, kind: "cidr", net: "198.51.100.0/24", raw: "198.51.100.0/24", created_at: new Date().toISOString() },
+      {
+        id: 1,
+        project_id: 1,
+        kind: "domain",
+        domain: "acme.example",
+        raw: "acme.example",
+        created_at: new Date().toISOString(),
+      },
+      {
+        id: 2,
+        project_id: 1,
+        kind: "cidr",
+        net: "198.51.100.0/24",
+        raw: "198.51.100.0/24",
+        created_at: new Date().toISOString(),
+      },
     ],
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -1626,6 +1640,26 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   }
 
   // ── tasks ──
+  // 外壳常驻指示：rail 页脚的 Worker 计数与顶部状态条。跟随 mock 任务的实时状态，
+  // 暂停/恢复任务后两处与列表一致，不再一直显示「—」。
+  if (path === "/sidebar-status" && m === "GET") {
+    return {
+      tasks_running: mockTasks.filter((task) => task.status === "running").length,
+      c2_online: 0,
+      proxy_usable: 0,
+    };
+  }
+  if (path === "/system/statusbar" && m === "GET") {
+    return {
+      available: true,
+      cpu_percent: 9,
+      mem_used: 10.2 * 1024 ** 3,
+      mem_total: 15.5 * 1024 ** 3,
+      disk_used_percent: 19,
+      uptime_seconds: 3 * 86400 + 22 * 3600,
+      sampled_at: new Date().toISOString(),
+    };
+  }
   if (path === "/tasks" && m === "GET") {
     sortMockTasks();
     // project_id=N：按归属项目过滤（与真实后端 ?project_id= 同语义）。
@@ -1753,14 +1787,20 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     for (const line of scope.split("\n")) {
       const rule = mockParseProjectScopeLine(line);
       if (!rule) {
-        if (line.trim() && !line.trim().startsWith("#")) errors.push(`${line.trim()}: 无法识别（demo 只识别域名/IP/CIDR/关键词）`);
+        if (line.trim() && !line.trim().startsWith("#"))
+          errors.push(`${line.trim()}: 无法识别（demo 只识别域名/IP/CIDR/关键词）`);
         continue;
       }
       if (project.scope.some((existing) => existing.raw === rule.raw)) {
         skipped++;
         continue;
       }
-      project.scope.push({ ...rule, project_id: project.id, id: project.scope.length + 1 + mockProjectSeq * 1000, reason: reason || undefined });
+      project.scope.push({
+        ...rule,
+        project_id: project.id,
+        id: project.scope.length + 1 + mockProjectSeq * 1000,
+        reason: reason || undefined,
+      });
       added++;
     }
     mockProjectEnrich();

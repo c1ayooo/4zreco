@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import type * as React from "react";
 
 import { AlertTriangleIcon, InboxIcon, Loader2Icon, RefreshCwIcon } from "lucide-react";
 
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 export function LoadingState({ label = "加载中…", className }: { label?: string; className?: string }) {
   return (
     <div className={cn("flex items-center justify-center gap-2 py-10 text-muted-foreground text-sm", className)}>
-      <Loader2Icon className="size-4 animate-spin" />
+      <Loader2Icon className="size-4 motion-safe:animate-spin" />
       {label}
     </div>
   );
@@ -77,7 +77,7 @@ export function PartialState({ message, className }: { message: React.ReactNode;
 
 export function StaleBadge({ label = "数据可能已过期" }: { label?: string }) {
   return (
-    <span className="inline-flex items-center rounded border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">
+    <span className="inline-flex items-center rounded border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
       {label}
     </span>
   );
@@ -87,7 +87,7 @@ export function RunningDot({ label = "运行中" }: { label?: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-info">
       <span className="relative flex size-2">
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-info opacity-60" />
+        <span className="absolute inline-flex size-full rounded-full bg-info opacity-60 motion-safe:animate-ping" />
         <span className="relative inline-flex size-2 rounded-full bg-info" />
       </span>
       {label}

@@ -31,6 +31,7 @@ require (
 	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
+	github.com/c1ayooo/4zrecon v0.0.0
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -88,3 +89,5 @@ require (
 // 将解析重定向到维护者 fork（内容 = 上游 v0.4.4，fork 内 module 声明保持原路径），彻底解耦单点依赖。
 // 版本号里的旧名是上游已发布的 tag，不能跟着本项目改名（rename-compat）。
 replace github.com/Autumn-27/norma => github.com/chu0119/Norma v0.4.7-pojun.1 // rename-compat
+
+replace github.com/c1ayooo/4zrecon => ../4zrecon

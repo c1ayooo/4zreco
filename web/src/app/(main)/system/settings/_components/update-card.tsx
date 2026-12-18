@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import Link from "next/link";
+
 import {
   CheckCircle2Icon,
   DownloadIcon,
@@ -12,13 +14,12 @@ import {
   RotateCcwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
@@ -162,7 +163,9 @@ export function UpdateCard() {
     }
     setRestarting(false);
     setBusy(false);
-    toast.error("等待服务重启超时。若本次升级启用了 HTTPS，请改用 https:// 地址访问确认版本；否则检查后端日志，或确认 4zreco 是通过 start.sh / start.bat 启动的。");
+    toast.error(
+      "等待服务重启超时。若本次升级启用了 HTTPS，请改用 https:// 地址访问确认版本；否则检查后端日志，或确认 4zreco 是通过 start.sh / start.bat 启动的。",
+    );
   }, []);
 
   // 订阅更新进度。SSE 不走 Next 的 /api 重写（那层会缓冲，事件推不出来）。
@@ -317,8 +320,7 @@ export function UpdateCard() {
     if (!info) return;
     const ok = await confirm({
       title: "回滚到上一版本？",
-      description:
-        "程序会重启，正在运行的任务会被中断。\n数据库结构不会回退，旧版本可能无法识别新版写入的数据。",
+      description: "程序会重启，正在运行的任务会被中断。\n数据库结构不会回退，旧版本可能无法识别新版写入的数据。",
       confirmText: "回滚并重启",
       destructive: true,
     });
@@ -413,9 +415,7 @@ export function UpdateCard() {
                   {proxyCheck.ok ? `可用${proxyCheck.latency_ms ? ` · ${proxyCheck.latency_ms}ms` : ""}` : "不可用"}
                 </Badge>
               )}
-              <span className="text-muted-foreground text-xs">
-                留空 = 环境变量 → 装机代理 → 全局代理 → 直连
-              </span>
+              <span className="text-muted-foreground text-xs">留空 = 环境变量 → 装机代理 → 全局代理 → 直连</span>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -438,7 +438,7 @@ export function UpdateCard() {
               onClick={testUpdateProxy}
               disabled={!info || testingProxy || savingProxy}
             >
-              {testingProxy ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
+              {testingProxy ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugZapIcon />}
               测试
             </Button>
             <Button
@@ -468,8 +468,8 @@ export function UpdateCard() {
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            只作用于版本检查、整包下载与 hostd 跟随升级；不改变任务的目标流量出口。
-            也可用 <code>ZRECO_UPDATE_PROXY</code> 环境变量提供。
+            只作用于版本检查、整包下载与 hostd 跟随升级；不改变任务的目标流量出口。 也可用{" "}
+            <code>ZRECO_UPDATE_PROXY</code> 环境变量提供。
           </p>
         </div>
 
@@ -510,8 +510,8 @@ export function UpdateCard() {
             </p>
           )}
           <p className="text-muted-foreground text-xs">
-            公益镜像站存活期短，无法保证可用性；无论走哪个源，SHA256 校验不过都不会安装。
-            Docker 形态不走此链路（镜像升级由 compose 拉取）。
+            公益镜像站存活期短，无法保证可用性；无论走哪个源，SHA256 校验不过都不会安装。 Docker
+            形态不走此链路（镜像升级由 compose 拉取）。
           </p>
         </div>
 
@@ -574,7 +574,7 @@ export function UpdateCard() {
             {info?.last_update?.status === "failed" ? (
               <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
             ) : (
-              <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+              <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success" />
             )}
             {lastLine}
           </p>
@@ -624,7 +624,7 @@ export function UpdateCard() {
 
         {showProgress && (
           <div className="space-y-1.5">
-            <Progress value={pct} className={downloading ? undefined : "animate-pulse"} />
+            <Progress value={pct} className={downloading ? undefined : "motion-safe:animate-pulse"} />
             <p className="text-muted-foreground text-xs">
               {restarting ? "正在重启并应用新版本，请稍候（页面会自动刷新）…" : progress?.message}
             </p>
@@ -641,7 +641,7 @@ export function UpdateCard() {
 
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => check(false)} disabled={checking || busy || restarting}>
-            <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
+            <RefreshCwIcon className={checking ? "size-4 motion-safe:animate-spin" : "size-4"} />
             检查更新
           </Button>
           <Button

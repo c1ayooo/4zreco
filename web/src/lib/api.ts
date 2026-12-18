@@ -185,6 +185,8 @@ import type {
   UpdateCheck,
   UpdateProxyTestResult,
   UsageStats,
+  ReconConfigPatch,
+  ReconStatus,
   VulnIntelConfigPatch,
   VulnIntelStatus,
   WebShellRow,
@@ -1438,6 +1440,13 @@ export const api = {
   vulnintelSyncNow: () => post<{ accepted: boolean }>(`/vulnintel/sync`, {}),
   // 中断当前同步轮（协作式取消：NVD/GHSA 请求与 nuclei git 子进程随 ctx 终止）。
   vulnintelSyncCancel: () => post<{ cancelling: boolean }>(`/vulnintel/sync/cancel`, {}),
+  // 4zrecon 模板仓（指纹/POC/知识）：状态 / 配置 / 同步 / 取消 / 回退 / 重载。
+  reconStatus: () => get<ReconStatus>(`/recon/status`),
+  reconSaveConfig: (payload: ReconConfigPatch) => put<{ ok: boolean }>(`/recon/config`, payload),
+  reconSyncNow: () => post<{ accepted: boolean }>(`/recon/sync`, {}),
+  reconSyncCancel: () => post<{ cancelling: boolean }>(`/recon/sync/cancel`, {}),
+  reconRollback: () => post<{ accepted: boolean; commit?: string }>(`/recon/rollback`, {}),
+  reconReload: () => post<{ loaded: boolean; fingers: number; pocs: number; entries: number; error?: string }>(`/recon/reload`, {}),
   vulnintelProbe: (payload?: { proxy?: string }) =>
     post<{
       proxy: string;
