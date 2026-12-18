@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -99,7 +97,7 @@ func (s *Server) vulnintelStatus(w http.ResponseWriter, r *http.Request) {
 	st["sync_started_at"] = startedAt
 	st["sync_phase"] = m.SyncPhase()
 	st["next_tick_hint"] = "定时同步每 6 小时一轮（启动后约 90 秒跑第一轮）"
-	st["nuclei"] = nucleiTemplatesStatus(m.nucleiDir)
+	st["nuclei"] = s.nucleiTemplatesStatus()
 	writeJSON(w, 200, st)
 }
 
@@ -113,56 +111,6 @@ func maskSecret(v string) string {
 		return "****"
 	}
 	return "••••••••" + v[len(v)-4:]
-}
-
-// nucleiTemplateStats reports the local template tree at a glance: 是否已克隆、
-// yaml 模板数、最近一次 git 更新时间。用户判断"模板不可用"到底是没拉下来还是
-// 拉下来了但过期。
-type nucleiTemplatesDTO struct {
-	Dir       string `json:"dir"`
-	Exists    bool   `json:"exists"`
-	IsGit     bool   `json:"is_git"`
-	Templates int    `json:"templates"`
-	UpdatedAt string `json:"updated_at,omitempty"`
-	Hint      string `json:"hint"`
-}
-
-func nucleiTemplatesStatus(dir string) nucleiTemplatesDTO {
-	out := nucleiTemplatesDTO{Dir: dir}
-	if dir == "" {
-		out.Hint = "模板目录未配置"
-		return out
-	}
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		out.Hint = "模板树尚未克隆：点上方「立即同步」拉取（失败时看同步日志里的代理问题）"
-		return out
-	}
-	out.Exists = true
-	_, err = os.Stat(filepath.Join(dir, ".git"))
-	out.IsGit = err == nil
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !d.IsDir() && strings.HasSuffix(strings.ToLower(d.Name()), ".yaml") {
-			out.Templates++
-		}
-		return nil
-	})
-	if out.IsGit {
-		if fi, err := os.Stat(filepath.Join(dir, ".git", "FETCH_HEAD")); err == nil {
-			out.UpdatedAt = fi.ModTime().Format(time.RFC3339)
-		} else if fi, err := os.Stat(filepath.Join(dir, ".git", "index")); err == nil {
-			out.UpdatedAt = fi.ModTime().Format(time.RFC3339)
-		}
-	}
-	if out.Templates == 0 {
-		out.Hint = "目录存在但没有 yaml 模板——克隆未完成或被中断，删除该目录后点「立即同步」重来"
-	} else {
-		out.Hint = fmt.Sprintf("已就绪：%d 个模板", out.Templates)
-	}
-	return out
 }
 
 // vulnintelSaveConfig 保存配置。key/token 传空串表示"保持不变"，传 "-" 清除。

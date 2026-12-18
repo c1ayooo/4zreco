@@ -4160,12 +4160,11 @@ export const vulnintelStatus: VulnIntelStatus = {
     },
   ],
   nuclei: {
-    dir: "/opt/4zreco/data/nuclei-templates",
+    dir: "/opt/4zreco/data/recon/tree/nuclei",
     exists: true,
-    is_git: true,
     templates: 12408,
-    updated_at: T("2026-07-26T03:30:00Z"),
-    hint: "模板库随情报同步自动更新，扫描时按标签选择。",
+    synced_from_template: true,
+    hint: "已就绪：12408 个模板（随模板仓 nuclei/ 同步）",
   },
 };
 

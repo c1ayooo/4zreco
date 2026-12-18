@@ -319,8 +319,12 @@ type Manager struct {
 	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
 	vulnintel   *vulnintel.Store       // public CVE/KEV intel store (agent search_vulns reads it)
-	nucleiDir   string                 // local nuclei-templates checkout (synced by vulnintel goroutine)
+	nucleiDir   string                 // active nuclei-templates tree（模板仓 nuclei/ 同步，旧 git 目录回退）
 	recon       *reconManager          // 4zrecon 模板仓同步与引擎（fingerprint_match/select_poc/hunt_brief）
+	// 概览聚合缓存（60s）：450k 行 group by 不缓存的话每次刷页都会卡。
+	vulnOverviewMu   sync.Mutex
+	vulnOverviewAt   time.Time
+	vulnOverviewData *vulnintel.Overview
 	// 漏洞情报同步的互斥与状态：定时循环与页面「立即同步」共用一把锁，保证同一时刻
 	// 只有一轮，避免并发写 vuln_sync_state、抢 NVD 限速。
 	vulnSyncMu        sync.Mutex
@@ -960,9 +964,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// 同步走独立 goroutine：延迟 90s 起跑避开启动风暴，默认每 6h 一轮；关闭开关只
 	// 停同步，已入库数据仍可查。
 	m.vulnintel = vulnintel.New(m.pg)
-	m.nucleiDir = vulnintel.TemplatesDir(m.dir)
 	agent.SetVulnIntelStore(m.vulnintel)
-	agent.SetNucleiTemplatesDir(m.nucleiDir)
 	agent.SetVulnIntelPocEnabled(pg.GetBool(settingVulnIntelPocEnabled, false))
 	// 4zrecon 模板仓：同步自 c1ayooo/4zrecon-template（settings 可改），加载指纹/POC/知识。
 	m.initRecon()
@@ -1611,13 +1613,7 @@ func (m *Manager) runVulnIntelSync() {
 	time.Sleep(90 * time.Second) // 避开启动风暴（LLM 链接、traffic proxy 起动期）
 	for {
 		if !m.pg.GetBool(settingVulnIntelOn, true) {
-			log.Printf("[vulnintel] 同步已关闭，进入待机（仍刷新 nuclei 模板树）")
-			// 模板树与情报同步解耦：scan_with_nuclei 是独立功能，开关关掉也不该让它烂在原地。
-			// 仍拿同一把锁，避免与页面「立即同步」并发跑 git。
-			if m.vulnSyncMu.TryLock() {
-				m.refreshNucleiTemplates(m.vulnIntelProxy())
-				m.vulnSyncMu.Unlock()
-			}
+			log.Printf("[vulnintel] 同步已关闭，进入待机")
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 			// TryLock 保证与页面「立即同步」不并发：同一时刻只允许一轮。

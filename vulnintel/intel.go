@@ -163,8 +163,10 @@ type VulnHit struct {
 	// EPSSDate 是该评分对应的打分日（YYYY-MM-DD）；空=无评分。
 	EPSSDate string `json:"epss_date,omitempty"`
 	KEV      bool   `json:"kev"`
-	Published string   `json:"published,omitempty"`
-	Title     string   `json:"title"`
+	// KEVDate 是 KEV 收录日期（YYYY-MM-DD；仅 recent_kev 概览查询填充）。
+	KEVDate   string `json:"kev_date_added,omitempty"`
+	Published string `json:"published,omitempty"`
+	Title     string `json:"title"`
 	// 命中的 (vendor, product) 对，LLM 用它确认检索词与目标组件对得上。
 	Matched []string `json:"matched,omitempty"`
 	// version 非空且出现在某条 criteria 的版本字段里时置位——粗筛信号，
@@ -279,10 +281,10 @@ func (s *Store) criteriaContains(ctx context.Context, cveID, version string) boo
 
 // VulnDetail 是 get_vuln 的返回：完整描述、评分与原始 criteria/refs。
 type VulnDetail struct {
-	CVEID       string   `json:"cve_id"`
-	Severity    string   `json:"severity"`
-	Score       *float64 `json:"cvss_score,omitempty"`
-	Vector      string   `json:"cvss_vector,omitempty"`
+	CVEID    string   `json:"cve_id"`
+	Severity string   `json:"severity"`
+	Score    *float64 `json:"cvss_score,omitempty"`
+	Vector   string   `json:"cvss_vector,omitempty"`
 	// EPSS / EPSSPercentile / EPSSDate 是 FIRST 每日利用概率评分（0–1）、百分位
 	// 与打分日；nil/空 = 尚未被 EPSS 覆盖（与「评分 0」不同）。
 	EPSS           *float64 `json:"epss,omitempty"`

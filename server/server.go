@@ -1281,6 +1281,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/vulnintel/sync", s.vulnintelSyncNow)
 	mux.HandleFunc("POST /api/vulnintel/sync/cancel", s.vulnintelSyncCancel)
 	mux.HandleFunc("POST /api/vulnintel/probe", s.vulnintelProbe)
+	mux.HandleFunc("GET /api/vulnintel/overview", s.vulnintelOverview)
+	mux.HandleFunc("GET /api/vulnintel/vulns", s.vulnintelVulns)
+	mux.HandleFunc("GET /api/vulnintel/vulns/{cve_id}", s.vulnintelVulnDetail)
 	// 4zrecon 模板仓（指纹/POC/知识）：状态/配置/同步/取消/回退/重载。
 	mux.HandleFunc("GET /api/recon/status", s.reconStatus)
 	mux.HandleFunc("PUT /api/recon/config", s.reconSaveConfig)

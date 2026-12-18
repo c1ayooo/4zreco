@@ -2579,11 +2579,96 @@ export interface VulnIntelStatus {
   nuclei?: {
     dir: string;
     exists: boolean;
-    is_git: boolean;
     templates: number;
-    updated_at?: string;
+    synced_from_template?: boolean;
     hint: string;
   };
+}
+
+/** 漏洞情报概览聚合（/api/vulnintel/overview）。 */
+export interface VulnIntelOverview {
+  total: number;
+  kev: number;
+  recent7: number;
+  recent30: number;
+  critical: number;
+  ghsa: number;
+  pocs: number;
+  cves_with_poc: number;
+  with_range: number;
+  severity: { severity: string; count: number }[];
+  trend: { date: string; severity: string; count: number }[];
+  top_products: { vendor: string; product: string; count: number }[];
+  top_cwe: { cwe: string; count: number }[];
+  epss_buckets: { bucket: string; count: number }[];
+  sources: { source: string; count: number }[];
+  scatter: { cve_id: string; cvss?: number; epss?: number; kev: boolean }[];
+  recent_kev: VulnIntelHit[];
+}
+
+export interface VulnIntelHit {
+  cve_id: string;
+  severity: string;
+  cvss_score?: number;
+  epss?: number;
+  epss_percentile?: number;
+  kev: boolean;
+  kev_date_added?: string;
+  published?: string;
+  title: string;
+  source?: string;
+}
+
+export interface VulnIntelVulnPage {
+  items: VulnIntelHit[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface VulnIntelVersionRange {
+  vendor: string;
+  product: string;
+  start_including?: string;
+  start_excluding?: string;
+  end_including?: string;
+  end_excluding?: string;
+  source?: string;
+  raw?: string;
+}
+
+export interface VulnIntelDetail {
+  cve_id: string;
+  severity: string;
+  cvss_score?: number;
+  cvss_vector?: string;
+  epss?: number;
+  epss_percentile?: number;
+  epss_date?: string;
+  kev: boolean;
+  published?: string;
+  modified?: string;
+  title: string;
+  description: string;
+  cpe_criteria?: string[];
+  references?: string[];
+  source?: string;
+  cwes?: string[];
+  version_ranges?: VulnIntelVersionRange[];
+}
+
+export interface VulnIntelPocHit {
+  source: string;
+  url: string;
+  title: string;
+  kind: string;
+  stars: number;
+}
+
+export interface VulnIntelDetailResp {
+  vuln: VulnIntelDetail;
+  pocs: VulnIntelPocHit[];
+  products?: string[];
 }
 
 /** 4zrecon 模板仓配置（读取时 token 已掩码，只回 token_set 布尔）。 */

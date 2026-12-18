@@ -117,6 +117,8 @@ func (rm *reconManager) sourceConfig() source.Config {
 
 // reload 从当前 tree 重建引擎；加载失败保留旧引擎可用并记录 loadErr。
 func (rm *reconManager) reload() {
+	// nuclei 模板树与指纹/POC/知识同仓：先解析 nuclei 目录（新树 nuclei/ 或旧回退）。
+	rm.updateNucleiDir()
 	tree := rm.src.TreeDir()
 	if info, err := os.Stat(tree); err != nil || !info.IsDir() {
 		rm.mu.Lock()

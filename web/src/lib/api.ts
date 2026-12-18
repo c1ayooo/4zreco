@@ -187,6 +187,9 @@ import type {
   UsageStats,
   ReconConfigPatch,
   ReconStatus,
+  VulnIntelDetailResp,
+  VulnIntelOverview,
+  VulnIntelVulnPage,
   VulnIntelConfigPatch,
   VulnIntelStatus,
   WebShellRow,
@@ -1379,6 +1382,29 @@ export const api = {
     triggerBlobDownload(blob, `4zreco-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.zip`);
   },
   vulnintelStatus: () => get<VulnIntelStatus>(`/vulnintel/status`),
+  vulnintelOverview: () => get<VulnIntelOverview>(`/vulnintel/overview`),
+  vulnintelVulns: (params: {
+    q?: string;
+    severity?: string;
+    kev?: string;
+    days?: number;
+    source?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.severity) qs.set("severity", params.severity);
+    if (params.kev) qs.set("kev", params.kev);
+    if (params.days) qs.set("days", String(params.days));
+    if (params.source) qs.set("source", params.source);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
+    const q = qs.toString();
+    return get<VulnIntelVulnPage>(`/vulnintel/vulns${q ? `?${q}` : ""}`);
+  },
+  vulnintelVulnDetail: (cveID: string) =>
+    get<VulnIntelDetailResp>(`/vulnintel/vulns/${encodeURIComponent(cveID)}`),
 
   // ---- GitHub 情报 ----
   githubMeta: () => get<GithubMeta>("/github/meta"),

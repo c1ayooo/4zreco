@@ -443,24 +443,8 @@ func (m *Manager) vulnIntelPassLocked(ctx context.Context) error {
 	// 同步没完整完成也照跑——KEV stub 与已 upsert 的记录都已可查。
 	m.SetVulnSyncPhase("资产指纹联动")
 	m.linkVulnIntelAssets()
-	m.SetVulnSyncPhase("nuclei 模板树更新")
-	m.refreshNucleiTemplates(cfg.ProxyURL)
 	m.SetVulnSyncPhase("")
 	return nil
-}
-
-// refreshNucleiTemplates keeps the local template tree moving. It is deliberately
-// called outside the "enabled" gate: scan_with_nuclei is an independent feature
-// and the tree must not rot when intel sync is switched off. Caller owns
-// vulnSyncMu.
-func (m *Manager) refreshNucleiTemplates(proxyURL string) {
-	// 15 分钟：nuclei-templates depth-1 约 100-200MB，经慢代理 5 分钟必然超时——
-	// 超时杀掉的 clone 留下半成品目录，正是 Kali「0 个模板」事故的根因（v0.3.96）。
-	tplCtx, tplCancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer tplCancel()
-	if err := vulnintel.EnsureTemplates(tplCtx, m.nucleiDir, proxyURL); err != nil {
-		log.Printf("[vulnintel] nuclei 模板树更新失败: %v", err)
-	}
 }
 
 // intSetting reads an integer setting with a default.
