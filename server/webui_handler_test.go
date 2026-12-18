@@ -14,7 +14,7 @@ func testWebuiFS() fstest.MapFS {
 		return &fstest.MapFile{Data: []byte(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>` + title + `</title></head><body>` + body + `</body></html>`)}
 	}
 	return fstest.MapFS{
-		"index.html":                     doc("4zreco", "root"),
+		"index.html":                     doc("root", "root"),
 		"404.html":                       doc("404", "not-found-page"),
 		"login/index.html":               doc("login", "login"),
 		"system/agents/chain/index.html": doc("chain", "chain"),
@@ -64,7 +64,7 @@ func TestClassifyWebuiPath(t *testing.T) {
 
 func TestWebuiDocuments(t *testing.T) {
 	h := newWebuiHandler(testWebuiFS())
-	buildRe := regexp.MustCompile(`<meta name="4zreco-build" content="([0-9a-f]{16})">`)
+	buildRe := regexp.MustCompile(`<meta name="app-build" content="([0-9a-f]{16})">`)
 
 	for _, target := range []string{"/", "/login/", "/login", "/system/agents/chain", "/system/agents/chain/", "/login/index.html"} {
 		w := serveReq(h, http.MethodGet, target, nil)
@@ -79,12 +79,12 @@ func TestWebuiDocuments(t *testing.T) {
 		}
 		m := buildRe.FindStringSubmatch(w.Body.String())
 		if m == nil {
-			t.Fatalf("GET %s body missing 4zreco-build meta: %q", target, w.Body.String())
+			t.Fatalf("GET %s body missing app-build meta: %q", target, w.Body.String())
 		}
 		if m[1] != h.build {
 			t.Errorf("GET %s meta build %q != handler build %q", target, m[1], h.build)
 		}
-		if n := strings.Count(w.Body.String(), `name="4zreco-build"`); n != 1 {
+		if n := strings.Count(w.Body.String(), `name="app-build"`); n != 1 {
 			t.Errorf("GET %s injected %d times, want 1", target, n)
 		}
 		if !strings.Contains(w.Body.String(), "<meta charset") {
@@ -194,7 +194,7 @@ func TestWebuiUnknownDocumentServes404Page(t *testing.T) {
 		if !strings.Contains(w.Body.String(), "not-found-page") {
 			t.Errorf("GET %s did not serve 404.html: %q", target, w.Body.String())
 		}
-		if !strings.Contains(w.Body.String(), `name="4zreco-build"`) {
+		if !strings.Contains(w.Body.String(), `name="app-build"`) {
 			t.Errorf("GET %s 404 page missing build meta", target)
 		}
 	}
@@ -284,6 +284,26 @@ func TestWebuiBuildIDFile(t *testing.T) {
 	// 旧路径必须给出同一个代次：改名前打开的标签页靠它发现自己已过期。
 	if w := serveReq(h, http.MethodGet, "/_pojun_build.txt", nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != body { // rename-compat
 		t.Errorf("legacy build file = %d %q, want 200 %q", w.Code, w.Body.String(), body)
+	}
+}
+
+// 未鉴权可达的文档不得出现产品名，新旧名都算指纹（README「认证面无产品名」）。
+// 服务端往页面里注入的东西都在这条断言范围内：代次 meta、语言 cookie 的下发。
+func TestWebuiDocsCarryNoProductName(t *testing.T) {
+	h := newWebuiHandler(testWebuiFS())
+	h.localeFn = func() string { return "en" }
+	names := []string{"4zreco", "pojun"} // rename-compat: 改名前的名字同样是指纹
+	for _, target := range []string{"/", "/login", "/no-such-route/"} {
+		w := serveReq(h, http.MethodGet, target, nil)
+		body := strings.ToLower(w.Body.String())
+		for _, name := range names {
+			if strings.Contains(body, name) {
+				t.Errorf("GET %s 在未鉴权页面里带出产品名 %q", target, name)
+			}
+		}
+		if sc := strings.ToLower(w.Header().Get("Set-Cookie")); strings.Contains(sc, names[0]) || strings.Contains(sc, names[1]) {
+			t.Errorf("GET %s Set-Cookie 带产品名: %q", target, sc)
+		}
 	}
 }
 

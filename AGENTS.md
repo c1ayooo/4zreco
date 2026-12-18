@@ -79,8 +79,9 @@ ZRECO_SKIP_FRONTEND=1 ZRECO_SKIP_NPM_CI=1 ZRECO_COMPRESS=0 ZRECO_PACKAGE=0 \
     （登录用户名、JWT subject、mihomo 分组名、iptables 链）。
   - **不能以数字开头的标识符用 `zreco`**：Go 标识符（`ZrecoXxx`）、环境变量前缀 `ZRECO_`、
     Linux 用户与数据库角色。cookie/localStorage 键可以数字开头（`4zreco_token`）；
-    界面语言 cookie 刻意叫中性的 `ui_locale`——读它的 boot 脚本内联在未登录页的
-    HTML 里，「导出产物不含产品名」门禁不许那里出现新旧名。
+    界面语言 cookie（`ui_locale`）与构建代次 meta（`app-build`）刻意用中性名：
+    前者的 boot 脚本内联在每个导出页、后者由服务端注入每个文档响应，都落在
+    未登录可达的 HTML 里，「认证面无产品名」门禁不许那里出现新旧名。
   - 旧名只许出现在**同一行带 `rename-compat` 标记**的地方（CI「Legacy name gate」），
     且必须有存在理由：兼容层（`envcompat`、`web/src/lib/legacy-storage.ts`、install.sh
     的旧布局迁移、旧 cookie/标记/链名回读）、不归本仓库管的上游地址（`chu0119/pojun-skill` 等，rename-compat）、

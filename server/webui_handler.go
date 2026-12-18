@@ -18,7 +18,7 @@ import (
 // BuildWeb is the content digest of the embedded frontend (16 hex chars). It is
 // computed from the served dist, not from git: two builds of the same source
 // with different toolchains still get different identities, and the value the
-// page reads from <meta name="4zreco-build"> always describes the JS it is
+// page reads from <meta name="app-build"> always describes the JS it is
 // actually running. Empty in builds without an embedded frontend.
 var BuildWeb string
 
@@ -143,7 +143,9 @@ func buildWebuiIndex(root fs.FS) (string, map[string][]byte) {
 // injectBuildMeta puts the build identity into <head> before any script runs,
 // so the client can compare itself with the server without a separate request.
 func injectBuildMeta(html []byte, id string) []byte {
-	meta := []byte(`<meta name="4zreco-build" content="` + id + `">`)
+	// 名字刻意中性：这段注入出现在每个文档响应里，含未登录的 /login、/setup，
+	// 而「认证面无产品名」是 README 写明的基线（界面语言 cookie 同理）。
+	meta := []byte(`<meta name="app-build" content="` + id + `">`)
 	insert := func(pos int) []byte {
 		out := make([]byte, 0, len(html)+len(meta))
 		out = append(out, html[:pos]...)

@@ -46,7 +46,7 @@ Content-Type 由扩展名表显式给出（`text/javascript`、`text/css`、`fon
   sha256，取前 16 位十六进制。**同一份产物恒等，改一个字节即变**。
 - 暴露面：
   - 每个导出的 HTML 在 `<head>` 之后注入
-    `<meta name="4zreco-build" content="<16 hex>">`；
+    `<meta name="app-build" content="<16 hex>">`（名字中性：它出现在未登录页里）；
   - `GET /_4zreco_build.txt` → 纯文本 16 位（无产品名，未鉴权可读，用于验收与
     存活页面自检）；
   - `GET /api/version`（鉴权）→ `{"service","version","web_build"}`。
@@ -82,7 +82,7 @@ Content-Type 由扩展名表显式给出（`text/javascript`、`text/css`、`fon
 B=localhost:8787
 curl -sI  $B/_next/static/chunks/nonexistent.js   # 404, text/plain, no-store, 无 immutable
 curl -sI  $B/_next/static/chunks/<当前存在的>.js    # 200, text/javascript, immutable
-curl -sI  $B/                                     # 200, text/html, no-cache, 含 meta 4zreco-build
+curl -sI  $B/                                     # 200, text/html, no-cache, 含 meta app-build
 curl -sI  $B/no-such-route/                       # 404, text/html(404 页), no-store
 curl -sI  $B/api                                  # 401（不再是 301/200 HTML）
 curl -s   $B/_4zreco_build.txt                     # 16 位 hex；带 If-None-Match → 304

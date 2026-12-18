@@ -5,7 +5,7 @@ const currentYear = new Date().getFullYear();
 //
 // 注意：这里不再有 version。手写的 2.2.0 与二进制版本、前端构建代次都无关，
 // 却在页面上被当成"版本"，会误导排障。服务器版本走 /api/version，前端代次走
-// <meta name="4zreco-build">。
+// <meta name="app-build">。
 export const APP_CONFIG = {
   name: "4zreco",
   copyright: `© ${currentYear}, 4zreco.`,

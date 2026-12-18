@@ -18,9 +18,10 @@
   用户名 `4ZRECO` 并继续认旧用户名；cookie 与 localStorage 迁到新键；旧 socket、
   状态目录、iptables 链、mihomo 分组、平台管控标记继续识别；前端代次文件保留旧
   路径别名，改名前打开的标签页换装后仍能发现自己过期。
-- 界面语言 cookie 改为中性的 `ui_locale`：读它的内联脚本出现在每个导出页（含
-  未登录的 /login、/setup）的 HTML 里，CI 门禁要求那里不带产品名；门禁同时
-  改为大小写不分，新旧名都查。
+- 界面语言 cookie 与构建代次 meta 改为中性名（`ui_locale`、`app-build`）：读
+  cookie 的内联脚本与注入的 meta 出现在每个页面（含未登录的 /login、/setup）的
+  HTML 里，而「认证面无产品名」是既定基线；CI 的导出 HTML 门禁同时改为大小写
+  不分，新旧名都查，并新增 handler 级回归。
 - 不变（绑定既有数据）：vault AAD、Docker 数据卷与网络名、既有部署的数据库名。
 - 身份词表升到 `idscan-2`：新名、词干与旧名都列为平台标识，按旧基线比对扫描
   结果的话需要重建基线。

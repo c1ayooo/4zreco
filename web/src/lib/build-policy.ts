@@ -5,7 +5,7 @@
  * `node --experimental-strip-types --test` 直接测；组件只负责把浏览器事件喂进来。
  */
 
-/** 服务端注入的 `<meta name="4zreco-build">` 与 `/_4zreco_build.txt` 都是这个形状。 */
+/** 服务端注入的 `<meta name="app-build">` 与 `/_4zreco_build.txt` 都是这个形状。 */
 export const BUILD_ID_RE = /^[0-9a-f]{16}$/;
 /** 存活页面自检的间隔（仅在页面可见时计时）。 */
 export const BUILD_POLL_INTERVAL_MS = 60_000;
@@ -58,7 +58,7 @@ export function isChainPath(pathname: string | null | undefined): boolean {
  */
 export function readEmbeddedBuildId(): string | null {
   if (typeof document === "undefined") return null;
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="4zreco-build"]');
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="app-build"]');
   return normalizeBuildId(meta?.content);
 }
 

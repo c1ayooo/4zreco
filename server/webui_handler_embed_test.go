@@ -36,7 +36,7 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 		t.Fatal("内嵌产物里没有 _next/static/*.js，dist 可能没拷进去")
 	}
 
-	buildRe := regexp.MustCompile(`<meta name="4zreco-build" content="([0-9a-f]{16})">`)
+	buildRe := regexp.MustCompile(`<meta name="app-build" content="([0-9a-f]{16})">`)
 
 	for _, target := range []string{"/", "/login/", "/system/agents/chain/"} {
 		w := serveReq(h, http.MethodGet, target, nil)
@@ -45,7 +45,7 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 		}
 		m := buildRe.FindStringSubmatch(w.Body.String())
 		if m == nil {
-			t.Fatalf("GET %s 缺少 4zreco-build meta", target)
+			t.Fatalf("GET %s 缺少 app-build meta", target)
 		}
 		if m[1] != h.build || BuildWeb != h.build {
 			t.Fatalf("GET %s 身份不一致：meta=%s handler=%s BuildWeb=%s", target, m[1], h.build, BuildWeb)
@@ -86,12 +86,33 @@ func TestWebuiEmbeddedDistSmoke(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Errorf("未知文档 = %d, 应为 404", w.Code)
 	}
-	if !strings.Contains(w.Body.String(), `name="4zreco-build"`) {
-		t.Error("404 页缺少 4zreco-build meta")
+	if !strings.Contains(w.Body.String(), `name="app-build"`) {
+		t.Error("404 页缺少 app-build meta")
 	}
 
 	w = serveReq(h, http.MethodGet, "/_4zreco_build.txt", nil)
 	if got := strings.TrimSpace(w.Body.String()); got != h.build {
 		t.Errorf("_4zreco_build.txt = %q, want %q", got, h.build)
+	}
+}
+
+// 真实产物过了 handler（含服务端注入）之后，未鉴权可达的页面仍不得带产品名。
+// CI 只静态扫导出目录；这里把注入的内容（代次 meta、语言 cookie）也一起验。
+func TestWebuiEmbeddedDocsCarryNoProductName(t *testing.T) {
+	root, err := fs.Sub(webuiDist, "webui/dist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newWebuiHandler(root)
+	h.localeFn = func() string { return "en" }
+	names := []string{"4zreco", "pojun"} // rename-compat: 改名前的名字同样是指纹
+	for _, target := range []string{"/", "/login", "/setup", "/no-such-route/"} {
+		w := serveReq(h, http.MethodGet, target, nil)
+		body := strings.ToLower(w.Body.String())
+		for _, name := range names {
+			if strings.Contains(body, name) {
+				t.Errorf("GET %s 在未鉴权页面里带出产品名 %q", target, name)
+			}
+		}
 	}
 }
