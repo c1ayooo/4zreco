@@ -2,6 +2,7 @@
 
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { sameOriginImageSrc } from "@/lib/markdown-image";
 
 // Tailwind-styled element overrides (no typography plugin in this project, so we
 // style each element). `node` is stripped — it's not a valid DOM attribute.
@@ -17,6 +18,18 @@ const components: Components = {
   a: ({ node, ...p }) => (
     <a className="text-primary underline underline-offset-2" target="_blank" rel="noreferrer" {...p} />
   ),
+  // 图片只放行同源受控路径（ARTEX 对照下放计划 P5）：目标内容里的远程图片
+  // 会在渲染时由运营者浏览器外联，构成被动外传通道；拒载的显示占位文字。
+  img: ({ node, alt, src, ...p }) => {
+    const resolved = sameOriginImageSrc(
+      typeof src === "string" ? src : undefined,
+      typeof window !== "undefined" ? window.location.origin : undefined,
+    );
+    if (!resolved) {
+      return <span className="text-muted-foreground text-xs">[图片已拦截：{alt || "外部图片"}]</span>;
+    }
+    return <img src={resolved} alt={alt ?? ""} loading="lazy" {...p} />;
+  },
   hr: () => <hr className="my-2 border-border" />,
   blockquote: ({ node, ...p }) => (
     <blockquote className="my-1 border-border border-l-2 pl-2.5 text-muted-foreground" {...p} />

@@ -197,10 +197,23 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
 } from "@/lib/types";
+import { shouldLogoutOn401 } from "@/lib/auth-error-paths";
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem("4zreco_token");
+}
+
+// ApiError 携带网关状态码（ARTEX 对照下放计划 P4）：调用方据此区分
+// 「凭据错误(401/403)」「资源不存在(404)」「服务端故障(5xx)」并各自反应。
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
 }
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
@@ -221,12 +234,14 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (r.status === 401) {
-    if (typeof window !== "undefined") {
+    // 登录与登录阶段 TOTP 的 401 是「凭据错误」，不清会话不跳转（P4）；
+    // 其余 401 才是会话失效，清令牌回登录页。
+    if (typeof window !== "undefined" && shouldLogoutOn401(path)) {
       localStorage.removeItem("4zreco_token");
       document.cookie = "4zreco_token=; path=/; max-age=0";
       window.location.href = withBase("/login");
     }
-    throw new Error("未授权");
+    throw new ApiError("未授权", 401);
   }
   if (!r.ok) {
     const fallback = `${init?.method ?? "GET"} ${path}: ${r.status}`;
@@ -242,7 +257,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     // 带上网关状态码：调用方要能区分「资源不存在(404)」与「服务端临时故障(5xx)」——
     // 前者的正确反应是**停止**对它的轮询，后者的正确反应是继续重试。原来只有
     // 一句 message，两者无法区分，页面只能对 404 也一直轮询下去。
-    throw Object.assign(new Error(message), { status: r.status });
+    throw new ApiError(message, r.status);
   }
   if (r.status === 204) return undefined as T;
   return r.json();
@@ -301,7 +316,20 @@ export function sseUrl(path: string): string {
   const sep = path.includes("?") ? "&" : "?";
   // 路径前缀（issue #34）：SSE 路径同样要落在前缀内。
   const target = withBase(path);
-  return token ? `${base}${target}${sep}token=${encodeURIComponent(token)}` : `${base}${target}`;
+  // 令牌只在与面板不同主机时进查询串（ARTEX 对照下放计划 P5）：同源 EventSource
+  // 自动带 cookie，服务端也接受 cookie；把 JWT 放进 URL 会泄漏进反代访问日志
+  // 与 Referer。dev 下页面在 localhost、后端在 127.0.0.1，主机名不同，令牌保留。
+  let crossHost = false;
+  if (typeof window !== "undefined") {
+    try {
+      crossHost =
+        new URL(`${base || window.location.origin}${target}`, window.location.origin).hostname !==
+        window.location.hostname;
+    } catch {
+      crossHost = false;
+    }
+  }
+  return token && crossHost ? `${base}${target}${sep}token=${encodeURIComponent(token)}` : `${base}${target}`;
 }
 
 const get = <T>(p: string) => http<T>(p);
