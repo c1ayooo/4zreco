@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"log"
 	"math/big"
-	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,25 +124,10 @@ func (s *Server) rotateJWTKey() error {
 	return nil
 }
 
-// clientIP 提取客户端 IP：反代部署下取 X-Forwarded-For 首段（部署手册要求
-// 反代覆写该头），直连时取 RemoteAddr。XFF 可伪造，所以限流器另有全局限
-// 作为兜底——伪造无限个 IP 也撞不穿全局阈值。
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.Index(xff, ","); i > 0 {
-			return strings.TrimSpace(xff[:i])
-		}
-		return strings.TrimSpace(xff)
-	}
-	if xr := r.Header.Get("X-Real-IP"); xr != "" {
-		return strings.TrimSpace(xr)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
+// clientIP 已由 (*Server).limitClientIP 取代（ARTEX 对照下放计划 P5）：
+// 默认不信 X-Forwarded-For，取 TCP 对端；仅在配置了可信代理网段
+// （ZRECO_LOGIN_TRUSTED_PROXIES / settings login_trusted_proxies）时才从右
+// 往左解析 XFF。见 server/login_limit_ip.go。
 
 // loginLimiter 是登录/初始化接口的进程级防爆破闸门：
 //   - 每 IP：10 分钟窗口内失败 5 次 → 锁 15 分钟；
@@ -257,8 +242,9 @@ func (l *loginLimiter) globallyLocked() (bool, time.Duration) {
 
 // loginGuard 统一包住 login/init 的防爆破语义：超限直接 429，失败记一笔并
 // 人为拖慢响应。返回 false 表示已写响应、调用方直接 return。
-func loginGuard(w http.ResponseWriter, r *http.Request, action string) bool {
-	ip := clientIP(r)
+// trusted 由调用方从 (*Server).loginTrustedProxies() 取；本函数刻意无接收者。
+func loginGuard(w http.ResponseWriter, r *http.Request, action string, trusted []netip.Prefix) bool {
+	ip := limitClientIPAddr(r, trusted)
 	if ok, wait := loginLimit.allow(ip); !ok {
 		log.Printf("[auth] %s 限流触发 ip=%s 剩余=%s", action, ip, wait.Truncate(time.Second))
 		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请稍后再试")
@@ -367,6 +353,12 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 		}
 		// 审计 B1：签名/过期之外再查会话吊销（哨兵 iat / jti 集合，内存缓存）。
 		iat, jti, _ := parseTokenClaims(tok, key)
+		// 回读持久化吊销状态（ARTEX 对照下放计划二期）：此前缓存只由写端点填充、
+		// 重启即空，吊销记录在重启后失效。refreshIfStale 30s TTL 读 settings，
+		// 读失败沿用旧值（fail-open 语义不变）。
+		if s.m != nil && s.m.pg != nil {
+			s.revocations().refreshIfStale(s.m.pg)
+		}
 		if s.revocations().revoked(jti, iat) {
 			writeErr(w, 401, "会话已被吊销，请重新登录")
 			return
@@ -423,7 +415,7 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/auth/init — sets the password for the first time; rejected if already set.
 func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
-	if !loginGuard(w, r, "init") {
+	if !loginGuard(w, r, "init", s.loginTrustedProxies()) {
 		return
 	}
 	pg := s.pg(w)
@@ -527,7 +519,9 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.OldPassword)); err != nil {
-		writeErr(w, 401, "当前密码错误")
+		// 403 而非 401（ARTEX 对照下放计划 P4）：前端把一切 401 当会话失效
+		// 清令牌跳登录页。「会话有效但旧密码错了」是失败再确认，不是过期。
+		writeErr(w, 403, "当前密码错误")
 		return
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
@@ -554,7 +548,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	// 校验——正确密码证明身份并清全局锁放行，错误密码才 429。否则撞库流量可以在
 	// 全局锁窗口内把管理员永久挡在门外（DoS 管理员）。
 	globalLocked, globalWait := loginLimit.globallyLocked()
-	if ipLocked, ipWait := loginLimit.perIPLocked(clientIP(r)); ipLocked {
+	if ipLocked, ipWait := loginLimit.perIPLocked(s.limitClientIP(r)); ipLocked {
 		writeErr(w, 429, fmt.Sprintf("尝试过于频繁（IP 锁定 %s），请稍后再试", ipWait.Truncate(time.Second)))
 		return
 	}
@@ -571,6 +565,9 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !loginUsers[req.Username] {
+		// 未知用户名不读库也不做 bcrypt（登录名固定三选一），耗时远短于密码
+		// 比对；补同等延迟抹平时序差（ARTEX 对照下放计划 P5）。
+		time.Sleep(loginFailureMinDelay)
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
@@ -587,18 +584,18 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		if globalLocked {
 			// 全局锁存活：错误密码只记 per-IP 失败并 429（不延长全局锁，防攻击者
 			// 用垃圾请求永久续锁）；正确的密码已在上方路径被放行。
-			loginLimit.recordFail(clientIP(r))
+			loginLimit.recordFail(s.limitClientIP(r))
 			time.Sleep(loginFailureMinDelay)
 			writeErr(w, 429, fmt.Sprintf("尝试过于频繁（全局锁定 %s）——正确的密码会在下一次尝试时放行", globalWait.Truncate(time.Second)))
 			return
 		}
-		loginGuard(w, r, "login-fail")
+		loginGuard(w, r, "login-fail", s.loginTrustedProxies())
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
 	// 第二因子：密码正确不等于登录成功。TOTP 开启时不签发 JWT、不清登录
 	// 失败计数，只发一张 5 分钟的不透明挑战票据（4zreco_mfa Cookie）。
-	ip := clientIP(r)
+	ip := s.limitClientIP(r)
 	state, stateErr := s.totp.snapshot()
 	if stateErr != nil {
 		log.Printf("[auth] 读取 TOTP 状态失败: %v", stateErr)

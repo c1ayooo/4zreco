@@ -165,8 +165,10 @@ func TestAdminHardeningPutAndGuard(t *testing.T) {
 		return w
 	}
 
-	if w := call(`{"current_password":"wrong","host_allow_enabled":true,"host_allowlist":"panel.example.com"}`); w.Code != http.StatusUnauthorized {
-		t.Fatalf("错误密码应 401，得到 %d: %s", w.Code, w.Body.String())
+	// 403 而非 401（ARTEX 对照下放计划 P4）：会话有效前提下的再认证失败，
+	// 不能让前端当成登录过期清会话跳转。
+	if w := call(`{"current_password":"wrong","host_allow_enabled":true,"host_allowlist":"panel.example.com"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("错误密码应 403，得到 %d: %s", w.Code, w.Body.String())
 	}
 	time.Sleep(10 * time.Millisecond)
 

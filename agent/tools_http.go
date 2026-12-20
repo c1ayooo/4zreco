@@ -31,7 +31,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -69,6 +71,112 @@ func (t *ToolSet) targetScopeError(rawURL string) string {
 	}
 	t.noteScopeViolation(db.ScopeViolationHTTP, u.Hostname(), 0, "不在本任务已批准范围，请求未发出")
 	return fmt.Sprintf("[scope_blocked] 目标 %s 不在本任务 scope 内：请求未发出。若确属目标，请先由运营者把该主机加入本任务范围，再重试。", u.Hostname())
+}
+
+// neverEgressIP 硬禁达地址（ARTEX 对照下放计划二期，参照 ARTEX sandbox/never.go）：
+// 未指定/链路本地（含云元数据 169.254.169.254）/组播一律拒绝，任何 scope 都打不开
+// ——它们只可能是本机或宿主基础设施，不会是授权测试目标。回环不进硬名单：
+// 内网测试里「127.0.0.1 上的目标应用」是合法目标，走普通范围判定。
+func neverEgressIP(a netip.Addr) bool {
+	if !a.IsValid() {
+		return true
+	}
+	a = a.Unmap()
+	if a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsMulticast() {
+		return true
+	}
+	for _, p := range neverEgressCIDRs {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// neverEgressCIDRs 是链路本地段之外的云元数据别名地址。
+var neverEgressCIDRs = []netip.Prefix{
+	netip.MustParsePrefix("168.63.129.16/32"),   // Azure IMDS
+	netip.MustParsePrefix("100.100.100.200/32"), // Alibaba Cloud IMDS
+	netip.MustParsePrefix("fd00:ec2::254/128"),  // AWS IMDS v6
+	netip.MustParsePrefix("fd20:ce::254/128"),   // Alibaba Cloud IMDS v6
+}
+
+// scopeBlockedIPMsg 对解析出的单个 IP 做范围判定，返回拒绝原因（空=放行）。
+// 无范围基线（hasScope=false）保持兼容放行；查询失败 fail-closed。
+func (t *ToolSet) scopeBlockedIPMsg(ip netip.Addr) string {
+	if t.as == nil || t.taskID == 0 {
+		return ""
+	}
+	allowed, hasScope, err := t.as.ScopeAllowsHost(t.taskID, ip.String())
+	if err != nil {
+		t.noteScopeViolation(db.ScopeViolationHTTP, ip.String(), 0, "scope 读取失败，请求未发出")
+		return fmt.Sprintf("[scope_blocked] 无法校验解析地址 %s 是否在授权范围内（%v）：请求未发出。", ip, err)
+	}
+	if !hasScope || allowed {
+		return ""
+	}
+	t.noteScopeViolation(db.ScopeViolationHTTP, ip.String(), 0, "解析地址不在本任务已批准范围，请求未发出")
+	return fmt.Sprintf("[scope_blocked] 目标域名解析到 %s，不在本任务 scope 内：请求未发出。若确属目标，请先把该地址/网段加入范围再重试。", ip)
+}
+
+// scopedDialContext 是直连时的拨号闸（ARTEX 对照下放计划二期）：先解析、逐 IP 过
+// 禁达名单与范围判定，只拨「判定时比对过的地址」——校验的主机名与实际连接 IP
+// 之间的缝隙（DNS rebinding）就此关上。IP 不在范围时若「当前校验中的主机名」
+// 本身在范围内（dialHostAllowed），按覆盖语义放行该 IP（授权覆盖名字，连接钉在
+// 比对过的地址）。走任何代理（显式出口代理或环境变量代理）时不安装：那时
+// DialContext 收到的是代理地址而非目标，目标侧判定由代理链承担。
+func (t *ToolSet) scopedDialContext(ctx context.Context, network, addr string, dialHostAllowed func() bool) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if ip, perr := netip.ParseAddr(host); perr == nil {
+		// IP 字面量：无需解析，直接判定。
+		if neverEgressIP(ip) {
+			return nil, fmt.Errorf("[egress_blocked] 目标地址 %s 是本机/基础设施保留地址（元数据、链路本地等），不允许作为出站目标", ip)
+		}
+		if msg := t.scopeBlockedIPMsg(ip); msg != "" && !dialHostAllowed() {
+			return nil, fmt.Errorf("%s", msg)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	ips, rerr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if rerr != nil {
+		return nil, fmt.Errorf("DNS 解析失败 %s: %w", host, rerr)
+	}
+	var allowed []netip.Addr
+	for _, ip := range ips {
+		if neverEgressIP(ip) {
+			return nil, fmt.Errorf("[egress_blocked] %s 解析到保留地址 %s（元数据、链路本地等），不允许作为出站目标", host, ip)
+		}
+		if msg := t.scopeBlockedIPMsg(ip); msg != "" && !dialHostAllowed() {
+			return nil, fmt.Errorf("%s", msg)
+		}
+		allowed = append(allowed, ip)
+	}
+	if len(allowed) == 0 {
+		return nil, fmt.Errorf("DNS 解析 %s 没有可用地址", host)
+	}
+	var lastErr error
+	for _, ip := range allowed {
+		conn, derr := (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if derr == nil {
+			return conn, nil
+		}
+		lastErr = derr
+	}
+	return nil, lastErr
+}
+
+// envProxyConfigured 报告环境里是否配置了 HTTP(S)_PROXY（标准变量，非项目前缀）。
+// NO_PROXY 的逐主机语义无法静态判定，所以只要配置了任一代理变量就不装拨号闸。
+func envProxyConfigured() bool {
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		if strings.TrimSpace(os.Getenv(k)) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // SetEgressProxy 注入出站代理（与 Bash 子进程的 HTTP_PROXY 同源）。
@@ -340,7 +448,10 @@ type httpOutcome struct {
 	Err         error
 }
 
-func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, timeout time.Duration) (*http.Client, error) {
+// buildHTTPClient 返回 (client, setDialTarget, err)。setDialTarget 由调用方在
+// 发首个请求前、CheckRedirect 在每一跳更新为「当前校验中的目标 URL」——拨号闸
+// 据此实现覆盖语义：授权覆盖主机名，连接钉在判定时解析出的地址上。
+func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, timeout time.Duration) (*http.Client, func(string), error) {
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		MaxIdleConns:          32,
@@ -356,7 +467,7 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		}
 		u, err := url.Parse(pu)
 		if err != nil {
-			return nil, fmt.Errorf("出口代理解析失败: %w", err)
+			return nil, nil, fmt.Errorf("出口代理解析失败: %w", err)
 		}
 		tr.Proxy = http.ProxyURL(u)
 	}
@@ -373,6 +484,31 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		}
 	}
 	tr.TLSClientConfig = tlsCfg
+	// 直连拨号闸（ARTEX 对照下放计划二期）：逐 IP 过禁达名单与任务范围，只拨
+	// 「判定时比对过的地址」（防 DNS rebinding）。显式出口代理或环境代理存在时
+	// 不装——那时 DialContext 收到的是代理地址而非目标，目标侧判定由代理链承担。
+	var dialMu sync.Mutex
+	var dialHost string
+	setDialTarget := func(rawURL string) {
+		h := ""
+		if u, perr := url.Parse(strings.TrimSpace(rawURL)); perr == nil {
+			h = u.Hostname()
+		}
+		dialMu.Lock()
+		dialHost = h
+		dialMu.Unlock()
+	}
+	dialHostAllowed := func() bool {
+		dialMu.Lock()
+		host := dialHost
+		dialMu.Unlock()
+		return host != "" && t.targetScopeError("http://"+host) == ""
+	}
+	if t.egressProxy == "" && !envProxyConfigured() {
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return t.scopedDialContext(ctx, network, addr, dialHostAllowed)
+		}
+	}
 	// OPSEC 兜底：缺省头补齐平台浏览器身份（User-Agent/Accept-Language/Sec-CH-UA 等）——
 	// 显式传了 UA/头的调用方不受影响（transport 只填空缺）；validate_finding/payment
 	// 探针不再以 Go-http-client 指纹出站（内部版 v0.10.12 BrowserHeaders 移植）。
@@ -385,12 +521,19 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		if !follow {
 			return http.ErrUseLastResponse
 		}
+		// 每一跳重定向都要过任务范围（ARTEX 对照下放计划二期）：此前只有首个
+		// URL 判范围，一个 302 就能把请求带出授权边界。
+		if msg := t.targetScopeError(req.URL.String()); msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+		// 拨号闸跟随新目标：授权覆盖新主机名，连接钉在其解析地址上。
+		setDialTarget(req.URL.String())
 		// 重定向目标也必须过 host allow/deny 与时间窗；否则一个 302 就能绕过
 		// 初始 URL 的硬边界。
 		return checkProgramEgress(req.URL.Hostname(), time.Now(), t.programAllowedHosts, t.programDeniedHosts,
 			t.programWindowStart, t.programWindowEnd, t.programLoc)
 	}
-	return c, nil
+	return c, setDialTarget, nil
 }
 
 func parseHeaderLines(s string) [][2]string {
@@ -503,11 +646,14 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	if a.Insecure != nil {
 		insecure = *a.Insecure
 	}
-	client, err := t.buildHTTPClient(jar, follow, insecure, time.Duration(timeout)*time.Second)
+	client, setDialTarget, err := t.buildHTTPClient(jar, follow, insecure, time.Duration(timeout)*time.Second)
 	if err != nil {
 		out.Err = err
 		return out
 	}
+	// 拨号闸锚定首跳目标（ARTEX 对照下放计划二期）：授权覆盖主机名，连接钉在
+	// 其判定时解析出的地址。
+	setDialTarget(u.String())
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), rdr)
 	if err != nil {
 		out.Err = err

@@ -92,7 +92,7 @@ func (s *Server) verifyMFACredential(w http.ResponseWriter, r *http.Request, cod
 		return false
 	}
 	if !ok {
-		ip := clientIP(r)
+		ip := s.limitClientIP(r)
 		loginLimit.recordFail(ip)
 		globalLocked, _ := loginLimit.globallyLocked()
 		logMFAAudit("verify_failed", ip, "")
@@ -147,8 +147,8 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "生成二维码失败")
 		return
 	}
-	loginLimit.recordSuccess(clientIP(r))
-	logMFAAudit("setup", clientIP(r), "")
+	loginLimit.recordSuccess(s.limitClientIP(r))
+	logMFAAudit("setup", s.limitClientIP(r), "")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"secret":          secret,
@@ -175,11 +175,13 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, errTOTPNoPending), errors.Is(err, errTOTPPendingExpired):
 			writeErr(w, http.StatusConflict, err.Error())
 		case errors.Is(err, errTOTPCode):
-			ip := clientIP(r)
+			ip := s.limitClientIP(r)
 			loginLimit.recordFail(ip)
 			logMFAAudit("enable_failed", ip, "")
 			time.Sleep(loginFailureMinDelay)
-			writeErr(w, http.StatusUnauthorized, "验证码错误")
+			// 403 而非 401（ARTEX 对照下放计划 P4）：会话有效的管理操作验证码
+			// 错误，不该被前端当成会话失效登出。
+			writeErr(w, http.StatusForbidden, "验证码错误")
 		default:
 			log.Printf("[mfa] 启用失败: %v", err)
 			writeErr(w, http.StatusServiceUnavailable, "保存第二因子状态失败")
@@ -194,8 +196,8 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "token 生成失败")
 		return
 	}
-	loginLimit.recordSuccess(clientIP(r))
-	logMFAAudit("enabled", clientIP(r), "")
+	loginLimit.recordSuccess(s.limitClientIP(r))
+	logMFAAudit("enabled", s.limitClientIP(r), "")
 	s.clearMFACookie(w)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -243,8 +245,8 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "token 生成失败")
 		return
 	}
-	loginLimit.recordSuccess(clientIP(r))
-	logMFAAudit("disabled", clientIP(r), "")
+	loginLimit.recordSuccess(s.limitClientIP(r))
+	logMFAAudit("disabled", s.limitClientIP(r), "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token": tok})
 }
 
@@ -279,8 +281,8 @@ func (s *Server) mfaRegenerateRecovery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "重新生成恢复码失败")
 		return
 	}
-	loginLimit.recordSuccess(clientIP(r))
-	logMFAAudit("recovery_regenerated", clientIP(r), "")
+	loginLimit.recordSuccess(s.limitClientIP(r))
+	logMFAAudit("recovery_regenerated", s.limitClientIP(r), "")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "recovery_codes": codes})
 }
@@ -288,7 +290,7 @@ func (s *Server) mfaRegenerateRecovery(w http.ResponseWriter, r *http.Request) {
 // authMFAVerify 是登录第二阶段。只认 4zreco_mfa 挑战 Cookie，不接受
 // Authorization/4zreco_token；成功后才签发正式 JWT。
 func (s *Server) authMFAVerify(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
+	ip := s.limitClientIP(r)
 	if ok, wait := loginLimit.allow(ip); !ok {
 		log.Printf("[auth] MFA 验证限流 ip=%s 剩余=%s", ip, wait.Truncate(time.Second))
 		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请稍后再试")

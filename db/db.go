@@ -348,6 +348,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultInterceptRulesV7(); err != nil {
 		return fmt.Errorf("seed intercept rules v7: %w", err)
 	}
+	if err := d.seedInterceptEnabledToolsV8(); err != nil {
+		return fmt.Errorf("seed intercept enabled tools v8: %w", err)
+	}
 	if err := d.migrateListenerRuleTimeout(); err != nil {
 		return fmt.Errorf("migrate listener rule timeout: %w", err)
 	}
@@ -495,10 +498,13 @@ func (d *DB) seedBuiltinInterceptRulesBatch(batch, flag string) error {
 		if r.seedBatch != batch {
 			continue
 		}
+		// 按名防重（ARTEX 对照下放计划二期）：schema.sql 已为 intercept_rules.name
+		// 上唯一索引；这里再以 WHERE NOT EXISTS 保证「插入循环成功、置 flag 失败」
+		// 的重跑不会产生重复行，让 flag 退化为纯加速。
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
-VALUES ($1, true, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-ON CONFLICT DO NOTHING`,
+SELECT $1, true, $2, $3, $4, $5, $6, $7, $8, $9, $10
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 			r.name, r.priority, r.target, r.typ, r.pattern, r.action, r.message,
 			r.timeoutEnabled, r.timeoutSeconds, r.timeoutAction,
 		); err != nil {
@@ -586,6 +592,31 @@ ON CONFLICT DO NOTHING`,
 		}
 	}
 	return nil
+}
+
+// seedInterceptEnabledToolsV8 把执行面工具并入已持久化的拦截启用集
+// （ARTEX 对照下放计划 P2，docs/ARTEX对照下放计划-2026-12-20.md）。
+// 本批只并入工具、不加规则，因此无需按名补种；从未持久化过启用集的实例
+// 直接走代码默认值（defaultEnabledTools 已含这些工具）。已置 flag 的实例跳过，
+// 用户后来的删改不会被复活。
+func (d *DB) seedInterceptEnabledToolsV8() error {
+	if v, _, _ := d.GetSetting("intercept_enabled_tools_v8_exec_surface"); v == "done" {
+		return nil
+	}
+	raw, ok, err := d.GetSetting("intercept_enabled_tools")
+	if err != nil {
+		return err
+	}
+	if ok {
+		merged, changed := mergeEnabledInterceptTools(raw,
+			"job_start", "save_script", "run_script", "ExecuteExtraTool", "Monitor")
+		if changed {
+			if err := d.SetSetting("intercept_enabled_tools", merged); err != nil {
+				return err
+			}
+		}
+	}
+	return d.SetSetting("intercept_enabled_tools_v8_exec_surface", "done")
 }
 
 // mergeEnabledInterceptTools appends newly introduced tools to a persisted

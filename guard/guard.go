@@ -40,6 +40,10 @@ type Guard struct {
 	attribSamps map[string][]AttribSample
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
+	// targetOnly 标记「精简 guard」（ARTEX 对照下放计划 P1）：planner 与主 Agent
+	// 只跑内置 deny 规则（MatchBuiltin），用户规则、judge、ask 审批与蜜罐防线
+	// 都留在 worker 的完整 guard 上。
+	targetOnly bool
 	// honeypot 是蜜罐反制防线策略（issue #118）。零值 = 未配置 → 用默认策略
 	// （开启；危险命令 audit；隔离目录执行 block）。
 	honeypot honeyguard.Policy
@@ -66,6 +70,17 @@ func New() *Guard { return newGuard(nil) }
 
 // NewWithInterceptor creates a Guard with user-configured intercept rules.
 func NewWithInterceptor(ic *intercept.Interceptor) *Guard { return newGuard(ic) }
+
+// NewTargetOnly creates the guard for the planner and the main agent. Their tool
+// calls pass the built-in deny rules only: user rules, the fallback judge, ask
+// approvals and the honeypot line stay with the worker's full guard.
+func NewTargetOnly(ic *intercept.Interceptor) *Guard {
+	g := &Guard{attrib: map[string]int{}, attribSamps: map[string][]AttribSample{}, interceptor: ic, targetOnly: true}
+	g.reg = hook.NewRegistry().
+		On(hook.PreToolUse, g.preToolUse).
+		On(hook.PostToolUse, g.postToolUse)
+	return g
+}
 
 func newGuard(ic *intercept.Interceptor) *Guard {
 	g := &Guard{
@@ -162,9 +177,12 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	if res.Decision == "block" {
 		return res
 	}
-	// 蜜罐反制防线（独立于 DB 拦截规则的第二道记录与拦截）。
-	if hres := g.applyHoneypot(ctx, ev, cmd); hres.Decision == "block" {
-		return hres
+	// 蜜罐反制防线（独立于 DB 拦截规则的第二道记录与拦截）。target-only guard
+	// 不跑蜜罐（计划 P1）：planner/主 Agent 不做执行面反制判定。
+	if !g.targetOnly {
+		if hres := g.applyHoneypot(ctx, ev, cmd); hres.Decision == "block" {
+			return hres
+		}
 	}
 	if rewritten != nil {
 		res.UpdatedInput = rewritten
@@ -285,6 +303,15 @@ func cmdHeadForLog(cmd string) string {
 // Both rules and the fallback judge receive the complete tool input.
 func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	if g.interceptor == nil {
+		return hook.Result{}
+	}
+	// target-only guard（计划 P1）：只跑内置 deny 边界，不进启用集判断，
+	// 不跑用户规则 / judge / ask。
+	if g.targetOnly {
+		if dec, ok := g.interceptor.MatchBuiltin(ev.ToolName, ev.Input); ok {
+			g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
+			return g.block(ev.ToolName, systemBlockMessage(dec.Message), "")
+		}
 		return hook.Result{}
 	}
 	if !g.interceptor.IsToolEnabled(ev.ToolName) {

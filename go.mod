@@ -31,7 +31,7 @@ require (
 	github.com/andybalholm/brotli v1.2.1 // indirect
 	github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
-	github.com/c1ayooo/4zrecon v0.0.0
+	github.com/c1ayooo/4zrecon v0.1.0
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -90,4 +90,6 @@ require (
 // 版本号里的旧名是上游已发布的 tag，不能跟着本项目改名（rename-compat）。
 replace github.com/Autumn-27/norma => github.com/chu0119/Norma v0.4.7-pojun.1 // rename-compat
 
-replace github.com/c1ayooo/4zrecon => ../4zrecon
+// 4zrecon 自 v0.1.0 起发布为可拉取模块（此前 replace 指向本地兄弟目录 ../4zrecon，
+// CI/发版机器上不存在该目录，go build 必失败）。
+replace github.com/c1ayooo/4zrecon => github.com/c1ayooo/4zrecon v0.1.0

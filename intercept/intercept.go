@@ -176,7 +176,19 @@ var defaultEnabledTools = []string{
 	"c2_payload", "c2_session_approve",
 	"c2_task", "c2_task_approve", "c2_task_cancel",
 	"payload_generate",
+	// 执行面工具（ARTEX 对照下放计划 P2，docs/ARTEX对照下放计划-2026-12-20.md）：
+	// 后台作业/脚本落盘/脚本执行/MCP 派发/SDK 后台命令同样是本地执行面，不进集
+	// 就会在 guard 门口整体放行，内置硬禁规则对它们全部失效。http_request 与
+	// session_login 刻意不入集：入集会让 DELETE 类请求撞上内置研判规则强制走
+	// LLM judge（规则动作 judge 无视全局开关），任务速度不可接受；它们已有
+	// targetScopeError 前置检查。
+	"job_start", "save_script", "run_script",
+	"ExecuteExtraTool", "Monitor",
 }
+
+// builtinRuleNamePrefix 是内置规则的名字前缀。MatchBuiltin 只匹配该前缀下的
+// deny 规则——它是 planner/主 Agent 的 target-only guard 唯一执行的规则子集。
+const builtinRuleNamePrefix = "[内置]"
 
 // New creates an Interceptor backed by d. The rule cache is lazy-loaded on
 // first use.
@@ -257,9 +269,17 @@ func (i *Interceptor) loadLocked() error {
 		}
 		cr := compiledRule{InterceptRule: r}
 		if r.MatchType == "regex" {
-			re, err := regexp.Compile(r.Pattern)
-			if err != nil {
-				continue // skip rules with bad regex rather than crashing
+			re, reErr := regexp.Compile(r.Pattern)
+			if reErr != nil {
+				if r.Action != "deny" && r.Action != "ask" {
+					continue // allow 规则评估不了 = 什么都不放行，跳过即可
+				}
+				// deny/ask 规则评估不了不能 fail-open（ARTEX 对照下放计划 P2）：
+				// 修好或停用之前，一律按 deny 处理。
+				cr.Action = "deny"
+				cr.Message = "拦截规则 [" + r.Name + "] 的 pattern 无法编译，修复或停用前一律拒绝"
+				out = append(out, cr)
+				continue
 			}
 			cr.re = re
 		}
@@ -325,7 +345,11 @@ func (i *Interceptor) IsToolEnabled(name string) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.enabledTools == nil {
-		_ = i.loadLocked()
+		if err := i.loadLocked(); err != nil {
+			// 加载失败按「启用」处理（ARTEX 对照下放计划 P2）：让调用进入
+			// Match，由它在规则库不可读时拒绝，而不是在启用集门口放行。
+			return true
+		}
 	}
 	return i.enabledTools[name]
 }
@@ -704,7 +728,12 @@ func judgeActionLabel(action string) string {
 // (Decision{}, false) if no rule matches.
 func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 	rules, err := i.rules()
-	if err != nil || len(rules) == 0 {
+	if err != nil {
+		// fail-closed（ARTEX 对照下放计划 P2）：规则库读不出来就无法判定这次
+		// 调用，按拒绝处理，而不是当未命中放行。
+		return Decision{Action: "deny", Message: "拦截规则加载失败，本次调用按拒绝处理（fail-closed）"}, true
+	}
+	if len(rules) == 0 {
 		return Decision{}, false
 	}
 	for _, r := range rules {
@@ -722,6 +751,36 @@ func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 				TimeoutEnabled: r.TimeoutEnabled,
 				TimeoutSeconds: r.TimeoutSeconds,
 				TimeoutAction:  r.TimeoutAction,
+			}, true
+		}
+	}
+	return Decision{}, false
+}
+
+// MatchBuiltin 只匹配「内置 deny」规则（名字带 builtinRuleNamePrefix 且 action=deny）。
+// planner 与主 Agent 的 target-only guard 用它把硬禁边界延伸到不跑用户规则、
+// judge 与审批的角色（ARTEX 对照下放计划 P1）。规则库读不出来时按拒绝处理，
+// 与 Match 的 fail-closed 口径一致。
+func (i *Interceptor) MatchBuiltin(toolName string, input []byte) (Decision, bool) {
+	rules, err := i.rules()
+	if err != nil {
+		return Decision{Action: "deny", Message: "拦截规则加载失败，本次调用按拒绝处理（fail-closed）"}, true
+	}
+	for _, r := range rules {
+		if r.Action != "deny" || !strings.HasPrefix(r.Name, builtinRuleNamePrefix) {
+			continue
+		}
+		if ruleMatches(r, toolName, input) {
+			msg := r.Message
+			if msg == "" {
+				msg = defaultMessage(r.Action, r.Name)
+			}
+			configJSON, _ := json.Marshal(r.InterceptRule)
+			return Decision{
+				RuleName: r.Name, ConfigDigest: digestInput(configJSON),
+				Action:  r.Action,
+				Message: msg,
+				RuleID:  r.ID,
 			}, true
 		}
 	}

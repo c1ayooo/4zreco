@@ -618,9 +618,9 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		Settlement:   settle,
 		NonStreaming: p.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
 		MaxTokens:    p.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
-		// 工具调用可观测：planner 的工具调用此前完全不可观测（journal 里只有心跳），
-		// 无法从日志判断「planner 在干活」还是「planner 卡住不动」。纯旁路，不干预。
-		Hooks: toolLogSink(KindPlanner),
+		// 工具调用可观测 + 精简拦截（ARTEX 对照下放计划 P1）：引擎经 ctx 注入
+		// TargetGuard 钩子时，日志层套在内置 deny 拦截链外侧；未注入维持纯旁路。
+		Hooks: hooksWithToolLog(ctx, KindPlanner, ""),
 	}
 	if p.tx != nil { // persist raw LLM conversation; one accumulating file per task's planner
 		opts.Transcript = p.tx

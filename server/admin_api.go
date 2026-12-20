@@ -146,7 +146,7 @@ func (s *Server) adminHardeningPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reloadAdminGuard()
-	loginLimit.recordSuccess(clientIP(r))
+	loginLimit.recordSuccess(s.limitClientIP(r))
 	host, _ := s.effectiveRequestHost(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true,
@@ -174,7 +174,7 @@ func (s *Server) reauthAdminPassword(w http.ResponseWriter, r *http.Request, pas
 		writeErr(w, http.StatusServiceUnavailable, "管理后台数据源(PostgreSQL)未连接")
 		return false
 	}
-	ip := clientIP(r)
+	ip := s.limitClientIP(r)
 	if ok, wait := loginLimit.allow(ip); !ok {
 		log.Printf("[admin] 密码再认证限流 ip=%s 剩余=%s", ip, wait.Truncate(time.Second))
 		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请稍后再试")
@@ -193,7 +193,9 @@ func (s *Server) reauthAdminPassword(w http.ResponseWriter, r *http.Request, pas
 		loginLimit.recordFail(ip)
 		log.Printf("[admin] 密码再认证失败 ip=%s", ip)
 		time.Sleep(loginFailureMinDelay)
-		writeErr(w, http.StatusUnauthorized, "当前密码错误")
+		// 403 而非 401（ARTEX 对照下放计划 P4）：再认证失败不清会话，
+		// 否则前端会把管理操作的密码输错当成登录过期直接登出。
+		writeErr(w, http.StatusForbidden, "当前密码错误")
 		return false
 	}
 	return true

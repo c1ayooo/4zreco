@@ -5333,6 +5333,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancelCause(s.ctx)
 	ctx = intercept.WithReviewContext(ctx, "", intercept.ReviewBackground{Source: intercept.BackgroundUserMessage, Text: req.Message})
+	// 精简拦截（ARTEX 对照下放计划 P1）：任务主 Agent 对话与 planner 同口径，
+	// 只过内置 deny 边界；旁路问答的独立会话（side questions）不经这里。
+	ctx = agent.WithHookRunner(ctx, t.TargetGuard.Hooks())
 	s.chatBusy[t.ID] = true
 	s.chatCancel[t.ID] = cancel
 	s.chatMu.Unlock()
@@ -5555,6 +5558,11 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
+		// CSP（ARTEX 对照下放计划 P5）：不设 script-src——静态导出页依赖内联
+		// boot 脚本；先关掉「远程图片外联」与「被嵌框架」两个面。agent/目标
+		// 文本里的 markdown 图片若不限源，运营者浏览器会在渲染时向第三方外联
+		// （前端 markdown.tsx 的 img 覆写是同一威胁模型的第二道）。
+		h.Set("Content-Security-Policy", "frame-ancestors 'self'; img-src 'self' data: blob:")
 		// HSTS 只在 TLS 终止（直连 TLS 或反代声明 https）且设置页开启时下发：
 		// 自签证书默认关闭，否则浏览器会在用户跳过证书告警后仍强制 HTTPS。
 		if tlsHSTS.Load() && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {

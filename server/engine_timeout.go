@@ -200,6 +200,16 @@ func (e *Engine) deadlineCoordinator(ctx context.Context, t *Task) {
 		if isTerminalStatus(e.m.TaskStatus(t.ID)) {
 			return // already finished (goals met / failed) — nothing to time out
 		}
+		// 用户暂停期间预算冻结（ARTEX 对照下放计划 P3）：只轮询不收尾。恢复时
+		// Resume 清掉内存 deadline 缓存，按 DB 顺延后的值重新计时——此前协调器
+		// 照常计时、DB 侧顺延，两边不一致会让暂停中的任务被提前收尾。
+		// 仅认用户暂停（lifecycle.Paused）：峰谷调度等运行态暂停不冻结预算。
+		if t.lifecycleSnapshot().Paused {
+			if sleepCtx(ctx, deadlinePollInterval) {
+				return
+			}
+			continue
+		}
 		dl := e.taskDeadline(t)
 		if dl <= 0 {
 			if sleepCtx(ctx, deadlinePollInterval) { // not yet stamped (task hasn't really run)
@@ -281,6 +291,11 @@ func (e *Engine) settleTask(ctx context.Context, t *Task) {
 //   - goal_met     planner 明确判定目标达成且无在跑意图（不再跑终局轮，直接 done）
 //   - auto_idle / auto_coverage / auto_rounds 程序化自动收尾（终态同样按目标达成情况判定）
 func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, detail string) {
+	// 协调器睡醒后到真正收尾之间任务可能刚被恢复：超时收尾对暂停中的任务
+	// 一律不生效（ARTEX 对照下放计划 P3），恢复路径会按顺延值重新计时。
+	if reason == "timeout" && t.lifecycleSnapshot().Paused {
+		return
+	}
 	if !e.markSettling(t.ID, reason) {
 		return
 	}
@@ -417,7 +432,8 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, reason strin
 	roundCtx, roundCancel := context.WithTimeout(fctx, plannerRoundLimit())
 	defer roundCancel()
 	res := runPlannerRound(roundCtx, func(pctx context.Context) (bool, string, error) {
-		return planner.Plan(pctx, tTaskID, e.m.assets, t.Store, t.Goal, t.drainTriggers(), emit)
+		// 精简拦截（ARTEX 对照下放计划 P1）：终局轮同样只过内置 deny 边界。
+		return planner.Plan(agent.WithHookRunner(pctx, t.TargetGuard.Hooks()), tTaskID, e.m.assets, t.Store, t.Goal, t.drainTriggers(), emit)
 	})
 	e.EndLLMCall(t.ID)
 	if res.err != nil && roundCtx.Err() != nil {

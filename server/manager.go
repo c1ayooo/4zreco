@@ -80,6 +80,9 @@ type Task struct {
 	DeadlineAt           int64                  `json:"deadline_at,omitempty"`
 	Store                *pgdb.ExplorationStore `json:"-"`
 	Guard                *guard.Guard           `json:"-"`
+	// TargetGuard 是 planner 与主 Agent 对话用的精简 guard（ARTEX 对照下放计划
+	// P1）：只跑内置 deny 规则；用户规则、judge、ask 与蜜罐留在 Guard 上。
+	TargetGuard *guard.Guard `json:"-"`
 	notify               chan struct{}
 	lifecycleMu          sync.RWMutex
 	llmMu                sync.RWMutex
@@ -1745,7 +1748,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		TimeoutSeconds: pt.TimeoutSeconds, PlanHeartbeatSeconds: pt.PlanHeartbeatSeconds,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		Store: store, Guard: honeypotGuard(ic), notify: make(chan struct{}, 1),
+		Store: store, Guard: honeypotGuard(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1),
 	}
 	t.autopilot.Store(pt.Autopilot)
 	return t

@@ -428,6 +428,10 @@ func (e *Engine) Resume(t *Task) {
 	// 暂停时长算成「无进展」，立即误触发 stall_nudge 并推进 deadline 延长计数。
 	// 恢复即重新计时。
 	e.autoTrack.Delete(t.ID)
+	// deadline 缓存一并作废（ARTEX 对照下放计划 P3）：准入路径已在 DB 把
+	// deadline_at 顺延了暂停时长并回写内存镜像，删缓存让下次读取取到新值，
+	// 协调器不再按旧截止时刻提前收尾。
+	e.deadline.Delete(t.ID)
 	t.Notify()
 }
 
@@ -1431,7 +1435,8 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// goroutine leaks (Go cannot kill one), which is the lesser evil: one
 		// leaked goroutine per stuck round versus a permanently mute planner.
 		res := runPlannerRound(roundCtx, func(ctx context.Context) (bool, string, error) {
-			return planner.Plan(ctx, taskIDInt, e.m.assets, t.Store, t.Goal, triggers, emit)
+			// 精简拦截（ARTEX 对照下放计划 P1）：planner 只过内置 deny 边界。
+			return planner.Plan(agent.WithHookRunner(ctx, t.TargetGuard.Hooks()), taskIDInt, e.m.assets, t.Store, t.Goal, triggers, emit)
 		})
 		e.EndLLMCall(t.ID)
 		e.handlePlannerRoundOutcome(t, int64(round), triggers, res, roundCtx, ectx)

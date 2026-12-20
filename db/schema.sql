@@ -1610,6 +1610,23 @@ CREATE TABLE IF NOT EXISTS task_intercept_rules (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_task_intercept_task ON task_intercept_rules(task_id);
+-- 内置拦截规则按名幂等（ARTEX 对照下放计划二期）：旧 seed 的 ON CONFLICT DO NOTHING
+-- 在无同名唯一约束时不生效、插入与置 flag 又不在同一事务，flag 失败重跑会留重复行。
+-- 先清内置前缀的历史重复（保留最小 id；用户同名自定义规则不碰），再上唯一索引；
+-- 存量里若还有用户规则与内置规则同名导致索引建不起来，降级为 NOTICE 不阻断启动。
+DO $$
+BEGIN
+    DELETE FROM intercept_rules a
+    USING intercept_rules b
+    WHERE a.name = b.name AND a.id > b.id AND a.name LIKE '[内置]%';
+    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'uq_intercept_rules_name') THEN
+        BEGIN
+            CREATE UNIQUE INDEX uq_intercept_rules_name ON intercept_rules(name);
+        EXCEPTION WHEN others THEN
+            RAISE NOTICE 'uq_intercept_rules_name 创建失败（存在同名自定义规则），保持无约束';
+        END;
+    END IF;
+END $$;
 -- 补旧库(本会话早前建过该表、无 action 列)：加列(带 IF NOT EXISTS)。
 ALTER TABLE task_intercept_rules ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT 'block';
 DROP TRIGGER IF EXISTS trg_task_intercept_rules_upd ON task_intercept_rules;

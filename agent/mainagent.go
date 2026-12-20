@@ -236,8 +236,9 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		Settlement:   wrapupSettlement("mainagent", nil),
 		NonStreaming: m.nonStreaming(), // 该 profile 选非流式时走 Provider.Complete
 		MaxTokens:    m.maxTokens(),    // 0 = 不发上限,由服务端默认值决定
-		// 工具调用可观测：与 planner 同理，此前 journal 里看不到 mainagent 的动作。
-		Hooks: toolLogSink(KindMain),
+		// 工具调用可观测 + 精简拦截（ARTEX 对照下放计划 P1）：任务对话经 ctx
+		// 注入 TargetGuard 钩子时，日志层套在内置 deny 拦截链外侧。
+		Hooks: hooksWithToolLog(ctx, KindMain, ""),
 	}
 	if m.tx != nil { // persist raw human↔AI conversation; one accumulating file per segment
 		opts.Transcript = m.tx

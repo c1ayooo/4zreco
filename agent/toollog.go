@@ -42,6 +42,16 @@ func toolLogSink(kind string) *toolLogHooks {
 	return &toolLogHooks{kind: kind}
 }
 
+// hooksWithToolLog 组装 planner / 主 Agent 的钩子链（ARTEX 对照下放计划 P1）：
+// ctx 里带 WithHookRunner 注入的拦截钩子时，日志层套在拦截链外侧（先记后转发，
+// 与 worker 同构）；没有注入（旧测试路径 / 拦截未接线）维持纯旁路。
+func hooksWithToolLog(ctx context.Context, kind, label string) harness.HookRunner {
+	if hooks := HookRunnerFromContext(ctx); hooks != nil {
+		return wrapToolLog(hooks, kind, label)
+	}
+	return toolLogSink(kind)
+}
+
 // wrapToolLog 把日志层套在已有 hook 链外层：先记日志，再转发给 inner。
 // inner 为 nil 时本层就是全部。
 func wrapToolLog(inner harness.HookRunner, kind string, label string) *toolLogHooks {

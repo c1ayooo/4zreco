@@ -116,6 +116,11 @@ func run() int {
 	// page can show a live log stream. Do this first, to catch startup logs too.
 	server.StartLogCapture()
 
+	// Linux：把本进程设为 child subreaper（ARTEX 对照下放计划 P6）。agent 经
+	// setsid/双 fork 脱离进程组的孤儿子进程会重新挂到本进程名下而不是 PID 1，
+	// 暂停/停止任务时才能被确定性收割。其他平台为 no-op。
+	server.EnableChildSubreaper()
+
 	// 资源自适应：启动早期只做只读容量探测（CPU/内存/负载/cgroup/磁盘），装上的
 	// 是中性计划——不改 worker/作业/扫描/Go 运行时。设置页开启后 server 会按库
 	// 里的设置重新推导并应用；探测失败只降级对应维度，不阻断启动。
@@ -192,6 +197,11 @@ func run() int {
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		// ReadTimeout 覆盖含 body 的整个请求（大附件上传），IdleTimeout 管
+		// keep-alive 空闲连接（ARTEX 对照下放计划 P6，同值）。WriteTimeout 刻意
+		// 不设：SSE 活动流是长写，设了会把流切断。
+		ReadTimeout: 30 * time.Minute,
+		IdleTimeout: 2 * time.Minute,
 	}
 
 	tm := srv.TLSManager()
@@ -273,10 +283,25 @@ func run() int {
 	}
 
 	log.Println("shutting down...")
-	srv.Close()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	// 关闭顺序（ARTEX 对照下放计划 P6）：先关监听再排空在途请求——否则排空
+	// 期间还能起新的 detached run，存储先关、写回后到。之后以 15s 上限 join
+	// 引擎与后台协程（Server.Shutdown），让 worker 的「running→open」写回先于
+	// pg.Close 落库；卡死时放行，由下次启动的 ResetRunningIntents 兜底。
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	_ = httpSrv.Shutdown(shutdownCtx)
+	shutdownCancel()
+	drainDone := make(chan struct{})
+	go func() {
+		srv.Shutdown() // 内部幂等：cancel → engine.StopAll → 各 WaitGroup → Close
+		close(drainDone)
+	}()
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	select {
+	case <-drainDone:
+	case <-drainCtx.Done():
+		log.Printf("[shutdown] 后台协程 15s 内未全部退出，继续关闭（可能丢少量活动记录）")
+	}
+	drainCancel()
 	return code
 }
 

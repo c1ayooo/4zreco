@@ -77,10 +77,12 @@ func (t *ToolSet) validateFinding() actool.CoreTool {
 				return actool.Errorf(fmt.Sprintf("类别 %q（归一自 %q）暂无自动 validator；当前支持 RCE/注入/XSS/SSRF。其余类别请用独立复现意图补证据", vc, a.VulnClass)), nil
 			}
 
-			client, err := t.buildHTTPClient(nil, false, a.Insecure, 30*time.Second)
+			client, setDialTarget, err := t.buildHTTPClient(nil, false, a.Insecure, 30*time.Second)
 			if err != nil {
 				return actool.Errorf(fmt.Sprintf("构建探针客户端失败: %v", err)), nil
 			}
+			// 拨号闸锚定探针目标（ARTEX 对照下放计划二期）。
+			setDialTarget(a.URL)
 
 			token := validators.NewToken()
 			var res *validators.Result
