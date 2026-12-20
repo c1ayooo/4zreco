@@ -4,6 +4,48 @@
 
 ## [Unreleased]
 
+### 安全：ARTEX 对照下放第二批（docs/ARTEX对照下放计划-2026-12-20.md §三）
+
+- **出站拨号闸（防 DNS rebinding）**：`http_request`/`session_login`/`validate_finding`
+  的直连路径先解析、逐 IP 过禁达名单与任务范围，只拨「判定时比对过的地址」。
+  禁达名单（未指定/链路本地含云元数据/组播，及 Azure、Alibaba、AWS v6 元数据别名）
+  任何范围都打不开；回环不进硬名单，内网测试的 127.0.0.1 目标走普通范围判定。
+  授权覆盖语义：授权主机名时，连接钉在其判定时解析出的地址。走显式出口代理或
+  环境代理时不安装（判定由代理链承担）。
+- **重定向逐跳判范围**：302 不再把请求带出授权边界——每一跳都过 `targetScopeError`
+  与 program 出口检查。
+- **会话吊销重启后生效**：`requireAuth` 现按 30s TTL 回读 settings 里的吊销记录
+  （此前缓存只由写端点填充、重启即空，「吊销所有会话」在重启后失效）。
+- **内置拦截规则幂等加固**：`intercept_rules.name` 上唯一索引（存量内置前缀重复行
+  自动去重；用户同名规则冲突时降级跳过不阻断启动），seed 改按名 `WHERE NOT EXISTS`
+  插入——「插入成功、置 flag 失败」的重跑不再产生重复规则。
+- **流量捕获树收紧**：`_index`/`_blobs`/`_ca` 目录 0700、blob 与 `traffic.log` 0600
+  （明文留痕不再对同机其他账号可读；既有旧文件权限不变，可手动 chmod）。
+
+### 安全：ARTEX 对照下放第一批（docs/ARTEX对照下放计划-2026-12-20.md）
+
+- **planner 与主 Agent 接入精简拦截**：新增 `guard.NewTargetOnly` + `intercept.MatchBuiltin`，
+  这两个角色只跑内置 deny 规则（用户规则/judge/审批/蜜罐仍只在 worker 与对话 Agent 生效）。
+  此前内置硬禁边界对它们完全失效。
+- **拦截面 fail-closed**：拦截规则库读不出来时由「放行」改为「拒绝」；deny/ask 规则
+  正则编译失败由「静默跳过」改为按 deny 生效；启用集加载失败不再绕过规则层。
+- **执行面工具进拦截启用集**：`job_start`/`save_script`/`run_script`/`ExecuteExtraTool`/
+  `Monitor` 开始过规则层（v8 seed 批次，老库自动合并）。`http_request`/`session_login`
+  刻意不入集（避免 DELETE 类请求撞内置研判规则强制走 LLM judge）。
+- **暂停的任务不再按旧截止时刻收尾**：deadline 协调器在用户暂停期间冻结预算，
+  恢复时按顺延后的截止时刻重新计时（修复暂停任务被提前 timeout 的不一致）。
+- **凭据错误不再被当成登录过期**：改密旧密码错、启用 TOTP 验证码错、管理面加固
+  再认证失败由 401 改为 403；前端仅对 `/auth/login`、`/auth/mfa/verify` 的 401 保持
+  会话，其余 401 才清令牌跳登录。登录输错密码、改密输错旧密码不再被登出。
+- **登录限速不再信任伪造的 X-Forwarded-For**：默认取 TCP 对端；反代部署需配置
+  `ZRECO_LOGIN_TRUSTED_PROXIES`（或 settings `login_trusted_proxies`，CIDR 逗号分隔）
+  才会从右往左解析 XFF。**反代部署升级后必须配置该键**。
+- 新增全局响应头 `Content-Security-Policy: frame-ancestors 'self'; img-src 'self' data: blob:`；
+  Markdown 图片仅加载同源受控路径；SSE 令牌仅在与面板不同主机时进查询串（同源走 cookie）。
+- 优雅关闭改为「先关监听→排空请求→join 后台协程（15s 上限）→关存储」；HTTP 服务
+  补 ReadTimeout/IdleTimeout；Linux 下启用 child subreaper 收割 setsid 孤儿子进程。
+- CI 新增 govulncheck job。
+
 ### 变更：项目改名 4zreco（曾用名 破军 / Pojun，更早 ARTEX）
 
 - 品牌、二进制、服务、目录、环境变量、Release 资产统一改名：`pojun` → `4zreco`，
