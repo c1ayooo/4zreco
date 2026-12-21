@@ -1041,6 +1041,15 @@ func statusFilter(s string) (cond string, args []any, ok bool) {
 // Body narrows to exchanges whose captured text matches, via that same index.
 // Also returns the total number of rows matching the filter (for the UI's
 // pagination). Bodies are never included in the rows.
+// likeEscape 转义 LIKE 通配符（% _ \），配合 SQL 里每个 LIKE 的 ESCAPE '\'：
+// 上游 #1740 同源——host 过滤/删除把用户输入当通配符，host=a_b 会命中 aXb，
+// 按子串删除时就是跨 host 误删。SQLite LIKE 默认无转义字符，必须逐条带
+// ESCAPE 子句才生效。
+func likeEscape(v string) string {
+	r := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
+	return r.Replace(v)
+}
+
 func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total int, err error) {
 	if size <= 0 || size > 500 {
 		size = 100
@@ -1060,13 +1069,13 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 		args = append(args, vs...)
 	}
 	if h := strings.TrimSpace(f.Host); h != "" {
-		add("host LIKE ?", "%"+h+"%")
+		add("host LIKE ? ESCAPE '\\'", "%"+likeEscape(h)+"%")
 	}
 	if m := strings.TrimSpace(f.Method); m != "" {
 		add("method=?", strings.ToUpper(m))
 	}
 	if p := strings.TrimSpace(f.Path); p != "" {
-		add("url_template LIKE ?", "%"+p+"%")
+		add("url_template LIKE ? ESCAPE '\\'", "%"+likeEscape(p)+"%")
 	}
 	if cond, sargs, ok := statusFilter(f.Status); ok {
 		add(cond, sargs...)
@@ -1078,8 +1087,8 @@ func (t *Traffic) Page(f PageQuery, page, size int) (rows []ExchangeMeta, total 
 		add("resp_len<=?", f.RespMax)
 	}
 	if s := strings.TrimSpace(f.Query); s != "" {
-		like := "%" + s + "%"
-		const meta = "host LIKE ? OR url LIKE ? OR url_template LIKE ? OR method LIKE ? OR content_type LIKE ? OR CAST(status AS TEXT) LIKE ?"
+		like := "%" + likeEscape(s) + "%"
+		const meta = "host LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\' OR url_template LIKE ? ESCAPE '\\' OR method LIKE ? ESCAPE '\\' OR content_type LIKE ? ESCAPE '\\' OR CAST(status AS TEXT) LIKE ? ESCAPE '\\'"
 		// Metadata match OR full-text match: one search box, widest recall. Terms
 		// too short for trigram silently fall back to metadata only.
 		if cond, arg, ok := t.ftsFilter(s); ok {
@@ -1218,7 +1227,7 @@ func (t *Traffic) DeleteHost(host string) (int64, error) {
 	defer t.wmu.Unlock()
 	// Resolved before the rows go away: with a substring match, the index is the
 	// only record of which host directories the filter actually hit.
-	legacy, err := t.hostTrees(`host LIKE ?`, like)
+	legacy, err := t.hostTrees("host LIKE ? ESCAPE '\\'", like)
 	if err != nil {
 		return 0, err
 	}
@@ -1227,7 +1236,7 @@ func (t *Traffic) DeleteHost(host string) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op once committed
-	n, err := t.deleteWhere(tx, `host LIKE ?`, like)
+	n, err := t.deleteWhere(tx, "host LIKE ? ESCAPE '\\'", like)
 	if err != nil {
 		return 0, err
 	}
@@ -2125,17 +2134,17 @@ func (t *Traffic) query(host, contains, bodyContains string, page, limit int) ([
 			// so constrain the original URL authority as a compatibility fallback.
 			// New and old captures therefore share the same search contract.
 			authority := net.JoinHostPort(hostName, port)
-			q += ` AND (url LIKE ? OR url LIKE ? OR url LIKE ?)`
+			q += ` AND (url LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\' OR url LIKE ? ESCAPE '\')`
 			args = append(args,
-				"%://"+authority+"/%",
-				"%://"+authority+"?%",
-				"%://"+authority,
+				"%://"+likeEscape(authority)+"/%",
+				"%://"+likeEscape(authority)+"?%",
+				"%://"+likeEscape(authority),
 			)
 		}
 	}
 	if contains != "" {
-		q += ` AND (url LIKE ? OR url_template LIKE ?)`
-		args = append(args, "%"+contains+"%", "%"+contains+"%")
+		q += ` AND (url LIKE ? ESCAPE '\' OR url_template LIKE ? ESCAPE '\')`
+		args = append(args, "%"+likeEscape(contains)+"%", "%"+likeEscape(contains)+"%")
 	}
 	if b := strings.TrimSpace(bodyContains); b != "" {
 		cond, arg, ok := t.ftsFilter(b)
