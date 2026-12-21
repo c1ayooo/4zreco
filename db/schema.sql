@@ -1030,7 +1030,7 @@ CREATE TABLE IF NOT EXISTS agents (
     name              TEXT NOT NULL,
     description       TEXT,
     role              TEXT NOT NULL,
-    builtin           BOOLEAN NOT NULL DEFAULT true,
+    builtin           BOOLEAN NOT NULL DEFAULT false,
     enabled           BOOLEAN NOT NULL DEFAULT true,
     llm_profile_id    BIGINT REFERENCES llm_profiles(id) ON DELETE SET NULL,
     current_prompt_id BIGINT,
@@ -1054,6 +1054,12 @@ CREATE TABLE IF NOT EXISTS agents (
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT agents_role_ck CHECK (role IN ('goals','main','planner','worker','assistant'))
 );
+-- 旧库收紧（2026-12-21）：agents.builtin 原默认 true，任何省略该列的临时 INSERT
+-- （含测试 fixture）都被误标为内置 agent，TestOpenSeed 这类按 builtin 计数的用例
+-- 会被跨包测试污染（server/db 的 llm_effort 测试实锤：server 包先跑、db 包的
+-- TestOpenSeed 数出 18 条）。两处生产写入（seedBuiltins 显式 true / CreateAgent
+-- 显式 false）不受影响，默认值翻转为 false 只影响省略列的插入。对存量库幂等。
+ALTER TABLE agents ALTER COLUMN builtin SET DEFAULT false;
 -- 加列迁移(已发版,旧库升级补列;新库 CREATE 已含。迁移不带 CHECK:旧库存量安全 + 后端写入白名单兜底)。
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS trigger_run_mode     TEXT    NOT NULL DEFAULT 'serial';
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS trigger_merge_mode   TEXT    NOT NULL DEFAULT 'all';

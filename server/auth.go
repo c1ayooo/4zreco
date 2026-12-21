@@ -298,6 +298,10 @@ func (s *Server) issueSessionToken() (string, error) {
 		if cerr := s.m.pg.CreateSession(jti, "4ZRECO", time.Now().Add(jwtTTL)); cerr != nil {
 			log.Printf("[auth] 会话行写入失败 jti=%s: %v（该次登录的 token 无法通过会话校验，需重新登录）", jti, cerr)
 		}
+		// 行是权威：落行后失效该 jti 的校验缓存（含此前查无行的负缓存），
+		// 与吊销端点的主动失效对称。否则「先查无行、后落行」的 jti 会在
+		// 缓存 TTL 内持续 401。
+		s.invalidateSessionLookup(jti)
 	}
 	return tok, nil
 }

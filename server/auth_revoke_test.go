@@ -188,18 +188,22 @@ func TestRequireAuthSessionRow(t *testing.T) {
 		t.Fatalf("401 文案应为「登录状态已失效」，得：%s", w.Body.String())
 	}
 
-	// 2) 落会话行：200
+	// 2) 落会话行：200。与签发路径（issueSessionToken）同序：落行后失效该
+	// jti 的校验缓存——行是权威，负缓存不得活过落行。
 	if err := d.CreateSession(jti, "4ZRECO", time.Now().Add(jwtTTL)); err != nil {
 		t.Fatal(err)
 	}
+	s.invalidateSessionLookup(jti)
 	if code := requireAuthCode(s, tok); code != http.StatusOK {
 		t.Fatalf("有活跃会话行应 200，得 %d", code)
 	}
 
-	// 3) 吊销会话行：401（revoked_at 生效，无需等缓存刷新——行是权威）
+	// 3) 吊销会话行：401。与吊销端点同序：吊销后失效该 jti 的校验缓存
+	// （active 正缓存不得活过吊销）。
 	if _, err := d.RevokeSessionByJTI(jti); err != nil {
 		t.Fatal(err)
 	}
+	s.invalidateSessionLookup(jti)
 	if code := requireAuthCode(s, tok); code != http.StatusUnauthorized {
 		t.Fatalf("会话行吊销后应 401，得 %d", code)
 	}
