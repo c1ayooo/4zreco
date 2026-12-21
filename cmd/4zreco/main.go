@@ -21,6 +21,7 @@ import (
 
 	"github.com/c1ayooo/4zreco/agent"
 	"github.com/c1ayooo/4zreco/config"
+	"github.com/c1ayooo/4zreco/execpriv"
 	"github.com/c1ayooo/4zreco/resource"
 	"github.com/c1ayooo/4zreco/selfupdate"
 	"github.com/c1ayooo/4zreco/server"
@@ -94,6 +95,17 @@ func main() {
 }
 
 func run() int {
+	// exec-wrap 自包装分支（ARTEX 对照下放计划：子进程降权 + Landlock，见
+	// execpriv 包注释）。argv 为 [4zreco __exec-wrap -- <cmd> <args...>] 时本
+	// 进程是包装器：按 ZRECO_EXEC_LANDLOCK 施加 Landlock 白名单（空=跳过），
+	// 按 ZRECO_EXEC_DROP 降权，最后 exec 目标命令。该分支不返回；普通启动
+	// 继续走下方服务端流程。必须在 flag.Parse 之前分派（包装参数会被 flag
+	// 当成未知参数拒绝）。
+	if len(os.Args) > 1 && os.Args[1] == execpriv.ExecWrapArg {
+		execpriv.RunExecWrap(os.Args[2:])
+		return 126 // 不可达：RunExecWrap 要么 exec 要么退出
+	}
+
 	var (
 		addr    = flag.String("addr", defaultListenAddr, "HTTP listen address (default loopback; use 0.0.0.0:8787 to expose)")
 		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), "data directory for SQLite stores (default: data/ next to the executable)")

@@ -269,6 +269,10 @@ func (s *ExplorationStore) existingAssetIDs(tx *sql.Tx, ids []int64) []int64 {
 		}
 		out = append(out, id)
 	}
+	if err := rows.Err(); err != nil {
+		// 锚点校验是 best-effort：迭代中断保留已确认的 id（缺锚点只少一条
+		// 引用边，不挡节点写入），与查询失败退化为「全部跳过」的口径一致。
+	}
 	return out
 }
 

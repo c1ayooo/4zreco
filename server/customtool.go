@@ -20,6 +20,7 @@ import (
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/execpriv"
 )
 
 // 本文件实现自定义工具执行器(docs/自定义工具设计.md)。system=false 的 tools 行按
@@ -335,8 +336,18 @@ func (s *Server) runCommandTool(ctx context.Context, execRaw json.RawMessage, pa
 		return actool.Errorf("command 为空"), nil
 	}
 	cmd := renderTemplate(spec.Command, params, shellQuote)
+	// 子进程闸(ARTEX 对照下放计划,默认关闭):ZRECO_EXEC_DROP=1 或设置了
+	// ZRECO_EXEC_LANDLOCK 时,把渲染后的命令包成
+	//   '<self>' __exec-wrap -- bash -c '<cmd>'
+	// 由 main.go 的 exec-wrap 分支施加 Landlock 白名单(含工作目录继承)与降权后
+	// 再 exec 真正的命令。命令工具经 norma Bash 运行,外层 norma bash 仍以服务端
+	// 身份运行(SDK 无 shell 路径覆盖点,bash 本体的降权未随本子集落地)。
+	if wrapped := execpriv.WrapShellCommand(cmd); wrapped != "" {
+		cmd = wrapped
+	}
 	// 复用 Bash 也在用的底层 run(经 Bash CoreTool.Call):自动继承安全 floor/超时/
 	// 代理 env/输出溢出。工具与 Bash 平级、共用底层,不经过 Bash 这个工具让模型调。
+	// 安全 floor 正则作用于包装后的整条命令文本,内层命令原样嵌入,仍然命中。
 	bashIn, _ := json.Marshal(map[string]any{"command": cmd})
 	if spec.TimeoutMs > 0 {
 		var cancel context.CancelFunc
@@ -405,7 +416,10 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 	}
 	pj, _ := json.Marshal(params)
 	c.Stdin = bytes.NewReader(pj) // 参数 JSON 走 stdin
-	out, err := c.CombinedOutput()
+	// script 执行器是本仓库自己 exec 的点:降权开关开启且服务端为 root 时给子进程
+	// 挂 SysProcAttr.Credential;降权在进程创建层失败(setuid 被容器限制等)时记
+	// 日志并按当前身份重试一次,不阻断工具调用(execpriv.RunCombined)。
+	out, err := execpriv.RunCombined(c)
 	body := string(out)
 	if runCtx.Err() == context.DeadlineExceeded {
 		body += "\n... [超时终止] ..."

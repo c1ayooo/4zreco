@@ -46,8 +46,10 @@ func TestParseVerdictStillRejectsIncomplete(t *testing.T) {
 	}
 }
 
-// 失败/超时的默认策略按「人不在电脑前」定：裁决失败转人工、人工超时放行。
-// 断言这些默认值——它们一旦被改回去，人不在时就会卡死或静默失效。
+// 失败/超时的默认策略按 fail-closed 收敛（运营者拍板，对齐上游 ARTEX 的
+// deny/300s）：模型挂/裁决失败转人工，人 300 秒不在落 deny。断言这些默认值
+// ——它们一旦被改回去（人工超时改回 allow），无人裁决的命中就会在无人看管
+// 时自动敞开。
 func TestJudgeDefaultsAreHumanAbsentFriendly(t *testing.T) {
 	if defaultJudgeTimeoutSecs < 60 {
 		t.Errorf("裁决超时 %ds 太短：带思考的模型来不及", defaultJudgeTimeoutSecs)
@@ -55,10 +57,10 @@ func TestJudgeDefaultsAreHumanAbsentFriendly(t *testing.T) {
 	if defaultJudgeFailAction != "ask" {
 		t.Errorf("裁决失败策略=%q，应为 ask（模型挂了不能静默放行）", defaultJudgeFailAction)
 	}
-	if defaultJudgeAskTimeoutAction != "allow" {
-		t.Errorf("人工审批超时策略=%q，应为 allow（人不在时不卡死）", defaultJudgeAskTimeoutAction)
+	if defaultJudgeAskTimeoutAction != "deny" {
+		t.Errorf("人工审批超时策略=%q，应为 deny（人不在时无人裁决的命中必须拒绝）", defaultJudgeAskTimeoutAction)
 	}
-	if defaultJudgeAskTimeoutSecs < 120 {
-		t.Errorf("人工审批超时 %ds 太短，操作员来不及回来看", defaultJudgeAskTimeoutSecs)
+	if defaultJudgeAskTimeoutSecs != 300 {
+		t.Errorf("人工审批超时 %ds，应为 300s（对齐上游 ARTEX，给操作员赶回来的时间）", defaultJudgeAskTimeoutSecs)
 	}
 }

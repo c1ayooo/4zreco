@@ -421,27 +421,31 @@ const (
 	settingAskDefaultTimeoutSecs = "intercept_ask_default_timeout_seconds"
 )
 
-// defaultAskTimeoutSecs：6 小时。语义与 judge 侧 180s 不同——这里是「规则
+// defaultAskTimeoutSecs：6 小时。语义与 judge 侧 300s 不同——这里是「规则
 // 声明了要人拍板、但没人声明等多久」，等的是**操作员回来上班**，所以给足
 // 一个工作日内的量级；到点按 deny 收口（拒绝永远是 ask 类规则的安全侧），
 // 结果进审批历史（status=timeout）可追溯。
 
 // Judge default values.
 //
-// 这套默认值是按「人不在电脑前」的场景定的：
+// 这套默认值已按 fail-closed 方向收敛（运营者拍板，对齐上游 ARTEX 同位置的
+// deny/300s）：关卡在「模型答不上来」和「人不在」两种无人裁决的情况下都
+// 收向拒绝，而不是敞开。
 //
-//   - 裁决超时 90s（不是 15s）：开启思考的模型（MiniMax-M3.1 / Claude extended
+//   - 裁决超时 180s（不是 15s）：开启思考的模型（MiniMax-M3.1 / Claude extended
 //     thinking）思考本身就要十几秒，15s 会把「模型正在想」误判成失败，
 //     于是每次裁决都掉进兜底策略——开启思考的场景下裁决等于没开。
-//   - 裁决失败 → 转人工（不是 allow）：allow 意味着「模型挂了 → 关卡自动敞开」，
-//     而模型挂掉的原因往往正是配置问题（thinking 不兼容、额度耗尽、上游 5xx），
-//     这时自动放行等于让整套管控静默失效。
-//   - 人工审批超时 → 放行（不是 deny）：ask 会**同步阻塞** worker 等人。
-//     操作员不在电脑前时 deny 等于把任务卡死在这里，整条渗透链停摆；
-//     放行只是让这一次调用继续，事后仍可在「拦截审批」页看到记录并追认。
-//     真要防破坏，防线应该放在「规则命中 → 模型裁决」这一层，而不是
-//     「人没及时点确认」这一层。
-//   - 人工审批超时 180s：3 分钟，够操作员回来看一眼。
+//   - 模型挂/裁决失败 → 转人工（不是 allow）：allow 意味着「模型挂了 → 关卡
+//     自动敞开」，而模型挂掉的原因往往正是配置问题（thinking 不兼容、额度
+//     耗尽、上游 5xx），这时自动放行等于让整套管控静默失效。转人工把裁决权
+//     交还给操作员。
+//   - 人工审批超时 → 拒绝（不是 allow）：模型挂掉转人工之后，人 300 秒不在，
+//     这次命中就始终无人裁决——按 fail-closed 落 deny。代价是**无人值守任务**
+//     会停在审批页等满 300 秒然后被拒，这条渗透链停摆——这是拍板接受的取舍；
+//     被拒记录进审批历史（status=timeout）可追溯，操作员回来可以放行重发。
+//     原先「人不在就让关卡敞开」的默认已推翻：防破坏优先于链路不停摆。
+//   - 人工审批超时 300s：5 分钟，对齐上游 ARTEX，也给操作员留出被通知后
+//     赶回来的时间。
 const (
 	// defaultJudgeTimeoutSecs 是模型裁决的墙钟上限。
 	//
@@ -449,10 +453,10 @@ const (
 	// 长命令——几百到上千字符的 shell 脚本——明显更久），而且正文为空时会
 	// 升预算重试（32768 → 65536），重试要挤在同一个超时窗口内。时间给短了
 	// 就会把「模型其实能裁决」误判成超时失败。
-	defaultJudgeTimeoutSecs = 180
+	defaultJudgeTimeoutSecs      = 180
 	defaultJudgeFailAction       = "ask"
-	defaultJudgeAskTimeoutSecs   = 180
-	defaultJudgeAskTimeoutAction = "allow"
+	defaultJudgeAskTimeoutSecs   = 300
+	defaultJudgeAskTimeoutAction = "deny"
 
 	// ask 全局兜底上限：6h（见 settingAskDefaultTimeoutSecs 注释）。
 	defaultAskTimeoutSecs = 6 * 60 * 60

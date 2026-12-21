@@ -18,7 +18,7 @@ func TestWorkerControlRoutes(t *testing.T) {
 	td := t.TempDir()
 	s := newTestServer(t, context.Background(), m, td, td, td)
 	h := s.Handler()
-	token, err := signJWT(s.currentJWTKey())
+	token, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatalf("sign jwt: %v", err)
 	}

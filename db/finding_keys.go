@@ -662,6 +662,10 @@ LIMIT 10`, args...)
 			out = append(out, id)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		// 弱键候选只提示不合并：迭代中断保留已读出的候选，
+		// 与 Scan 失败跳过单行的口径一致。
+	}
 	return out
 }
 

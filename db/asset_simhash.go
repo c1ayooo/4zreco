@@ -174,6 +174,9 @@ WHERE root_domain = $1 AND type = 'service' AND simhash <> 0 AND id <> $2
 			cands = append(cands, cand{a, dist})
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	for i := 0; i < len(cands); i++ {
 		for j := i + 1; j < len(cands); j++ {
 			if cands[j].dist < cands[i].dist {

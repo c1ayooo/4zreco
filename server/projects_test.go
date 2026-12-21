@@ -26,7 +26,7 @@ func newProjectTestServer(t *testing.T) (*Server, func(method, path string, body
 	}
 	s := newTestServer(t, context.Background(), m, testDir(t), testDir(t), testDir(t))
 	h := s.Handler()
-	token, err := signJWT(s.currentJWTKey())
+	token, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatal(err)
 	}

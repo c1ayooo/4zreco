@@ -67,7 +67,7 @@ type ghDo = func(method, path string, body any) (int, map[string]any)
 func ghClient(t *testing.T, s *Server) ghDo {
 	t.Helper()
 	h := s.Handler()
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatalf("sign jwt: %v", err)
 	}

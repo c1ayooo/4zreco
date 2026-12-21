@@ -269,6 +269,10 @@ LIMIT $5`, taskID, vulnclass, techs, rootDomain, limit)
 		_ = json.Unmarshal(stepsJSON, &p.Steps)
 		out = append(out, p)
 	}
+	if err := rows.Err(); err != nil {
+		// 先例检索是 best-effort：迭代中断保留已读出的部分结果，
+		// 与 Scan 失败跳过单行的口径一致。
+	}
 	return out
 }
 

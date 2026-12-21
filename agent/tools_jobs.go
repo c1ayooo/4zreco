@@ -37,6 +37,7 @@ import (
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/c1ayooo/4zreco/execpriv"
 	"github.com/c1ayooo/4zreco/opsec"
 	"github.com/c1ayooo/4zreco/resource"
 )
@@ -250,7 +251,11 @@ func (t *ToolSet) jobStart() actool.CoreTool {
 			if err := ctx.Err(); err != nil {
 				return actool.Errorf("任务已暂停或执行已取消，拒绝启动后台作业"), nil
 			}
-			if err := cmd.Start(); err != nil {
+			// 作业是本仓库自己 exec 的点：降权开关（ZRECO_EXEC_DROP=1）开启且服务端
+			// 为 root 时给作业进程挂执行者身份（Setpgid 保持不动，job_stop 杀整组
+			// 语义不变）；降权在进程创建层失败时记日志并按当前身份重试一次
+			// （execpriv.Start），不阻断 job_start。
+			if err := execpriv.Start(cmd); err != nil {
 				return actool.Errorf("启动作业失败: " + err.Error()), nil
 			}
 			started = true

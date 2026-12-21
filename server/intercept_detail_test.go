@@ -28,7 +28,7 @@ func TestInterceptDetailHTTP(t *testing.T) {
 	s := &Server{m: m}
 	s.jwtKey.Store([]byte("approval-http-test-signing-key"))
 	h := s.Handler()
-	token, err := signJWT(s.currentJWTKey())
+	token, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatal(err)
 	}

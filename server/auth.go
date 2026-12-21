@@ -260,17 +260,46 @@ func loginGuard(w http.ResponseWriter, r *http.Request, action string, trusted [
 
 // signJWT issues a 7-day HS256 token for user 4ZRECO. jti（审计 B1）是会话标识：
 // 「吊销当前会话」按它精确失效，不牵连其他设备的登录。
+// 生产签发路径一律走 (*Server).issueSessionToken（签发同时落会话行，审计 A6）；
+// 本函数保留给无 DB 上下文的调用方与测试。
 func signJWT(key []byte) (string, error) {
+	tok, _, err := signJWTWithJTI(key)
+	return tok, err
+}
+
+// signJWTWithJTI 同 signJWT，额外返回 jti 供落会话行。
+func signJWTWithJTI(key []byte) (token, jti string, err error) {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate jti: %w", err)
+		return "", "", fmt.Errorf("generate jti: %w", err)
 	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+	jti = hex.EncodeToString(buf)
+	token, err = jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Subject:   "4ZRECO",
-		ID:        hex.EncodeToString(buf),
+		ID:        jti,
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	}).SignedString(key)
+	return token, jti, err
+}
+
+// issueSessionToken 签发 7 天 token 并落一条会话行（审计 A6 会话表化）。
+// 所有签发路径（login / authInit / MFA verify / MFA 启停）必须走这里，维持
+// 「带 jti 的 token 一定有会话行」——requireAuth 按行判登录态，无行的 jti 一律
+// 401。会话行写入失败只记日志不回滚签发：该 token 随后会被 requireAuth 以
+// 「登录状态已失效」拒绝，用户重新登录即可自愈（登录本身依赖 PG 读，PG 不可用
+// 时本就到不了签发这一步，窗口极窄）。
+func (s *Server) issueSessionToken() (string, error) {
+	tok, jti, err := signJWTWithJTI(s.currentJWTKey())
+	if err != nil {
+		return "", err
+	}
+	if s.m != nil && s.m.pg != nil && jti != "" {
+		if cerr := s.m.pg.CreateSession(jti, "4ZRECO", time.Now().Add(jwtTTL)); cerr != nil {
+			log.Printf("[auth] 会话行写入失败 jti=%s: %v（该次登录的 token 无法通过会话校验，需重新登录）", jti, cerr)
+		}
+	}
+	return tok, nil
 }
 
 // parseJWT validates signature/expiry and returns the parsed token (iat/jti
@@ -363,8 +392,108 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 401, "会话已被吊销，请重新登录")
 			return
 		}
+		// 审计 A6 会话表化：带 jti 的 token 必须能对上一条未撤销且未过期的
+		// user_sessions 行——会话行是升级后的登录态权威存储（签发即落行，见
+		// issueSessionToken）。查无行的情形：升级窗口内签发的历史 token（无行，
+		// 7 天 TTL 内自然淘汰，重新登录即换新）与持 key 直签的伪造 token（正是
+		// 这道闸的价值：只有签名 key 而无签发入口的 token 过不去）。无 jti 的
+		// 历史 token 没有会话可言，走上面的哨兵逻辑兼容。查询失败 fail-open
+		// （口径同吊销缓存：DB 抖动不能把签名合法的正常请求锁死在面板外）。
+		// 查询结果走短 TTL 缓存（复核 A6 热路径）：健康裁决 30s、吊销端点按
+		// jti 主动失效；DB 错误只缓存 500ms 吞抖动，日志限频不逐请求刷屏。
+		if jti != "" && s.m != nil && s.m.pg != nil {
+			if e, ok := s.cachedSessionLookup(jti); ok {
+				if !e.isErr && !e.active {
+					writeErr(w, 401, "登录状态已失效，请重新登录")
+					return
+				}
+				// isErr 负缓存（沿用 fail-open）或 active 命中：直接放行。
+			} else {
+				active, err := s.m.pg.ActiveSessionByJTI(jti)
+				if err != nil {
+					s.logSessionLookupErrThrottled(err)
+					s.storeSessionLookup(jti, sessionLookupEntry{isErr: true, expires: time.Now().Add(sessionLookupErrTTL)})
+					// fail-open：不拦，继续处理请求。
+				} else {
+					s.storeSessionLookup(jti, sessionLookupEntry{active: active, expires: time.Now().Add(sessionActiveCacheTTL)})
+					if !active {
+						writeErr(w, 401, "登录状态已失效，请重新登录")
+						return
+					}
+				}
+			}
+		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// sessionLookupEntry 是一条会话行校验（ActiveSessionByJTI）的缓存项。
+// isErr 标记「查库失败」的负缓存：窗口内后续请求直接沿用 fail-open，
+// 不再打库、不再逐请求刷日志。
+type sessionLookupEntry struct {
+	active  bool
+	isErr   bool
+	expires time.Time
+}
+
+const (
+	// sessionActiveCacheTTL 是健康裁决（有效/无效）的缓存时长。吊销端点
+	// （sessionRevokeCurrent / revokeAll / 改密码）会按 jti 或整体主动失效，
+	// 健康路径下吊销即时生效；该 TTL 只影响不涉吊销的重复校验。
+	sessionActiveCacheTTL = 30 * time.Second
+	// sessionLookupErrTTL 是查库失败负缓存的时长：只吞抖动瞬间的并发请求，
+	// 几百毫秒后恢复打库自愈。
+	sessionLookupErrTTL = 500 * time.Millisecond
+	// sessionLookupErrLogEvery 是查库失败日志的限频间隔（原先每请求一行，
+	// PG 宕机期间会被逐请求刷屏——复核意见）。
+	sessionLookupErrLogEvery = 10 * time.Second
+)
+
+func (s *Server) cachedSessionLookup(jti string) (sessionLookupEntry, bool) {
+	s.sessionCacheMu.Lock()
+	defer s.sessionCacheMu.Unlock()
+	e, ok := s.sessionLookups[jti]
+	if !ok {
+		return sessionLookupEntry{}, false
+	}
+	if time.Now().After(e.expires) {
+		delete(s.sessionLookups, jti)
+		return sessionLookupEntry{}, false
+	}
+	return e, true
+}
+
+func (s *Server) storeSessionLookup(jti string, e sessionLookupEntry) {
+	s.sessionCacheMu.Lock()
+	defer s.sessionCacheMu.Unlock()
+	if s.sessionLookups == nil {
+		s.sessionLookups = make(map[string]sessionLookupEntry)
+	}
+	s.sessionLookups[jti] = e
+}
+
+func (s *Server) invalidateSessionLookup(jti string) {
+	s.sessionCacheMu.Lock()
+	defer s.sessionCacheMu.Unlock()
+	delete(s.sessionLookups, jti)
+}
+
+func (s *Server) clearSessionLookups() {
+	s.sessionCacheMu.Lock()
+	defer s.sessionCacheMu.Unlock()
+	s.sessionLookups = nil
+}
+
+// logSessionLookupErrThrottled 把会话行查询失败日志限频：间隔内只打一条，
+// 不再每个请求刷一行（复核意见：PG 抖动/宕机期间原实现逐请求 log.Printf）。
+func (s *Server) logSessionLookupErrThrottled(err error) {
+	s.sessionCacheMu.Lock()
+	defer s.sessionCacheMu.Unlock()
+	if !s.sessionErrLogged.IsZero() && time.Since(s.sessionErrLogged) < sessionLookupErrLogEvery {
+		return
+	}
+	s.sessionErrLogged = time.Now()
+	log.Printf("[auth] 会话行查询失败，fail-open 放行（日志限频 %s）: %v", sessionLookupErrLogEvery, err)
 }
 
 // setupTokenFilename 是首次初始化令牌文件名（dataDir 下，0600）。
@@ -473,7 +602,7 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = os.Remove(filepath.Join(s.dataDir, setupTokenFilename))
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")
 		return
@@ -538,6 +667,15 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if err := s.rotateJWTKey(); err != nil {
 		// 密码已改成功、轮换失败：不回滚（密码改了比没改安全），但要显式告警。
 		log.Printf("[auth] 改密码后 JWT key 轮换失败: %v（旧 token 仍然有效，请重启服务强制轮换）", err)
+	}
+	// 审计 A6：吊销全部会话行（持久化留痕 + 覆盖 key 轮换失败时旧 token 仍
+	// 验签通过的场景）。key 轮换仍是主踢线，行吊销失败只记日志不回滚改密。
+	if n, rerr := pg.RevokeAllSessions(); rerr != nil {
+		log.Printf("[auth] 改密码后吊销会话行失败: %v", rerr)
+	} else {
+		log.Printf("[auth] 改密码后已吊销全部会话（%d 行）", n)
+		// 会话行校验缓存整体失效：健康路径下改密踢线即时生效，不等 TTL。
+		s.clearSessionLookups()
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -618,7 +756,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	loginLimit.recordSuccess(ip)
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")
 		return

@@ -53,7 +53,7 @@ func TestInheritedActivityDetailAndRelationDeletion(t *testing.T) {
 	}
 
 	s := newTestServer(t, context.Background(), m, testDir(t), testDir(t), testDir(t))
-	token, err := signJWT(s.currentJWTKey())
+	token, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatal(err)
 	}

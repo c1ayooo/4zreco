@@ -74,6 +74,14 @@ type Server struct {
 	// 30s TTL 从 settings 刷新；首次使用时惰性初始化。
 	revokeCache     *revocationCache
 	revokeCacheOnce sync.Once
+	// sessionLookups 是会话行校验（ActiveSessionByJTI）的短 TTL 缓存（复核
+	// A6 热路径）：requireAuth 不再每个带 jti 的请求都同步打一次 PG——健康
+	// 裁决缓存 30s（吊销端点按 jti 主动失效，健康路径吊销仍即时生效），DB
+	// 错误只缓存 500ms（抖动/宕机期间后续请求沿用 fail-open，不再逐请求打库
+	// 刷日志）。首次使用时惰性初始化。
+	sessionCacheMu   sync.Mutex
+	sessionLookups   map[string]sessionLookupEntry
+	sessionErrLogged time.Time
 	// visionProbing 去重同一配置的自动视觉探测：连点保存/多标签页同时保存时，
 	// 只发一次图片请求。key=profile id，value 为空占位。
 	visionProbing sync.Map

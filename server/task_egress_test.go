@@ -558,7 +558,7 @@ func TestTaskEgressHandler(t *testing.T) {
 	td := t.TempDir()
 	s := newTestServer(t, context.Background(), m, td, td, td)
 	h := s.Handler()
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatalf("sign jwt: %v", err)
 	}

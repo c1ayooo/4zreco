@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
@@ -15,16 +16,18 @@ import (
 // 「踢会话」手段是改密码（轮换签名 key）。token 泄露后管理员不想改密码时，
 // 没有办法让已签发的 7 天 token 失效。
 //
-// 存储走 settings 表两行，不建新表：
+// A6 会话表化后的存储分层：user_sessions 表是登录态权威存储（签发即落行，
+// 见 (*Server).issueSessionToken；requireAuth 按「未撤销且未过期」回读行），
+// 本文件维护的 settings 兼容层覆盖无会话行的历史 token：
 //   - auth_revoke_all_before：哨兵时间戳（unix 秒），iat 早于它的 token 全部失效。
-//     这是「吊销所有会话」的主实现，也覆盖无 jti 的历史 token。
-//   - auth_revoked_jtis：JSON 数组 [{"jti":..,"at":unix}]，逐会话吊销。
-//     单用户系统吊销频率极低，token 7 天 TTL 后自然无效，读时内存修剪即可，
-//     行不会膨胀。
+//     「吊销所有会话」仍双写哨兵，覆盖升级窗口内签发的 token（有/无 jti 均可）。
+//   - auth_revoked_jtis：JSON 数组 [{"jti":..,"at":unix}]，仅承接无会话行 jti
+//     的逐会话吊销（升级窗口内签发，7 天 TTL 后自然淘汰，回落路径随之消亡）。
 //
 // 校验挂在 requireAuth：签名/过期通过后查内存缓存（30s TTL 从 settings 刷新，
-// 写端点主动更新），避免每个请求打一次数据库。settings 读失败时沿用缓存旧值
-// 放行（fail-open）——吊销是纵深防御，不该让它把签名合法的正常请求挡在门外。
+// 写端点主动更新），避免每个请求打一次数据库；其后按 jti 查会话行。settings
+// 与会话行读失败时均放行（fail-open）——吊销是纵深防御，不该让它把签名合法的
+// 正常请求挡在门外。
 
 const (
 	authRevokeAllBeforeKey = "auth_revoke_all_before"
@@ -140,8 +143,9 @@ func parseTokenClaims(tokenStr string, key []byte) (iat int64, jti string, ok bo
 }
 
 // POST /api/sessions/revoke-all — 吊销当前所有已签发会话（含调用者自己）。
-// 写哨兵时间戳，iat 早于它的 token 在 requireAuth 全部被拒。旧 token 没有 jti
-// 也能被哨兵覆盖。管理面危险操作，要求显式 confirm 标志（审计 B1 二次确认）。
+// A6 会话表化后双写：user_sessions 全行吊销（新校验走表）+ settings 哨兵
+// （iat 早于它的 token 全部被拒，覆盖无 jti / 无会话行的历史 token）。
+// 管理面危险操作，要求显式 confirm 标志（审计 B1 二次确认）。
 func (s *Server) sessionRevokeAll(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -167,12 +171,24 @@ func (s *Server) sessionRevokeAll(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "保存失败: "+err.Error())
 		return
 	}
+	// 哨兵先行：已有 token（iat <= now）全部被拒，行吊销失败也只是留痕不全。
+	if n, err := pg.RevokeAllSessions(); err != nil {
+		log.Printf("[auth] 吊销全部会话行失败: %v（哨兵已写，既有 token 仍全部失效）", err)
+	} else {
+		log.Printf("[auth] 已吊销全部会话（%d 行）+ 哨兵 %d", n, now)
+		// 会话行校验缓存整体失效：健康路径下全员踢线即时生效，不等 TTL。
+		s.clearSessionLookups()
+	}
 	s.revocations().update(now, "")
 	writeJSON(w, 200, map[string]any{"ok": true, "revoked_before": now})
 }
 
 // POST /api/sessions/revoke-current — 吊销调用方当前会话（单设备登出）。
-// 历史 token（无 jti）无法逐个吊销，提示走 revoke-all。
+// A6：优先吊销 user_sessions 行（持久，requireAuth 走表拒绝）；行数为 0 说明
+// 是升级窗口内签发的历史 token（有 jti 无行），回落 settings jti 清单——内存
+// 标记会在 30s 刷新时被 settings 回读冲掉，不落盘的吊销会静默失效。历史
+// token 7 天 TTL 后自然淘汰，届时回落路径无调用方。
+// 完全无 jti 的旧 token 无法逐个吊销，提示走 revoke-all。
 func (s *Server) sessionRevokeCurrent(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -187,22 +203,34 @@ func (s *Server) sessionRevokeCurrent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "当前会话无会话标识（旧版签发的 token），请改用「吊销所有会话」或修改密码")
 		return
 	}
-	raw, _, err := pg.GetSetting(authRevokedJtisKey)
+	revoked, err := pg.RevokeSessionByJTI(jti)
 	if err != nil {
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	list := parseRevokedJtis(raw)
-	list = append(list, revokedJti{JTI: jti, At: time.Now().Unix()})
-	b, err := json.Marshal(list)
-	if err != nil {
-		writeErr(w, 500, "序列化失败")
-		return
+	if revoked {
+		// 会话行校验缓存按 jti 失效：健康路径下吊销即时生效，不等 TTL。
+		s.invalidateSessionLookup(jti)
 	}
-	if err := pg.SetSetting(authRevokedJtisKey, string(b)); err != nil {
-		writeErr(w, 500, "保存失败: "+err.Error())
-		return
+	if !revoked {
+		// 无会话行：历史 token 兼容路径，吊销记录落 settings jti 清单。
+		raw, _, gerr := pg.GetSetting(authRevokedJtisKey)
+		if gerr != nil {
+			writeErr(w, 503, errDataSourceUnavailable)
+			return
+		}
+		list := append(parseRevokedJtis(raw), revokedJti{JTI: jti, At: time.Now().Unix()})
+		b, merr := json.Marshal(list)
+		if merr != nil {
+			writeErr(w, 500, "序列化失败")
+			return
+		}
+		if serr := pg.SetSetting(authRevokedJtisKey, string(b)); serr != nil {
+			writeErr(w, 500, "保存失败: "+serr.Error())
+			return
+		}
 	}
+	// 内存立即生效（不等 30s 刷新）；表路径下刷新后 revoked_at 持久成立。
 	s.revocations().update(0, jti)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

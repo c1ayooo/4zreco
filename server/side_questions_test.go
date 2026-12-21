@@ -155,7 +155,7 @@ func newSideHTTPFixture(t *testing.T) *sideHTTPFixture {
 	s.llmOn = true
 	s.llmDirect = bindSideProvider(p, cfg, 0, "fixture", "")
 	s.cfgMu.Unlock()
-	token, err := signJWT(s.currentJWTKey())
+	token, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatal(err)
 	}

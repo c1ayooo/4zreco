@@ -2345,3 +2345,21 @@ CREATE TABLE IF NOT EXISTS gh_query_state (
     last_error TEXT NOT NULL DEFAULT '',
     seen       JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+
+-- ============================================================================
+-- 用户会话（审计 A6 会话表化）：每个签发的 JWT(7天, HS256, jti) 落一行，
+-- requireAuth 按 jti 回读「未撤销且未过期」判定登录态，吊销端点与改密写
+-- revoked_at。此前吊销状态存 settings 两行 + 内存缓存（server/auth_revoke.go），
+-- settings 哨兵与 jti 清单保留用于兼容无会话行的历史 token（升级窗口内签发，
+-- 7 天 TTL 后自然淘汰）。表结构与 db/sessions.go 的读写一一对应。
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id         BIGSERIAL PRIMARY KEY,
+    jti        TEXT NOT NULL UNIQUE,
+    username   TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ,
+    last_seen  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at);

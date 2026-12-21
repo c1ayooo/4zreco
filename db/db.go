@@ -363,6 +363,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.migrateJudgeTimeoutSeconds(); err != nil {
 		return fmt.Errorf("migrate judge timeout: %w", err)
 	}
+	if err := d.migrateBuiltinJudgeFailActions(); err != nil {
+		return fmt.Errorf("migrate builtin judge fail actions: %w", err)
+	}
 	if err := d.migrateAgentRunSeconds(); err != nil {
 		return fmt.Errorf("migrate agent run seconds: %w", err)
 	}
@@ -776,6 +779,40 @@ func (d *DB) migrateJudgeTimeoutSeconds() error {
 UPDATE settings SET value='180', updated_at=now()
 WHERE key='llm_judge_timeout_seconds' AND value IN ('90','90.0',' 90 ')`); err != nil {
 		return fmt.Errorf("judge timeout: %w", err)
+	}
+	return d.SetSetting(flag, "done")
+}
+
+// migrateBuiltinJudgeFailActions 把内置研判类规则的出厂失败/超时动作从
+// 「90s / 超时放行」收敛到「180s / 超时拒绝」。
+//
+// 运营者拍板的 fail-closed 收敛（ARTEX 对照下放计划 §三.6）：规则命中说明
+// 操作触碰了敏感形态，模型挂掉/超时意味着这次命中无人裁决，此时放行等于
+// 关卡在无人看管时自动敞开——而模型挂掉的原因往往正是配置问题，那时放行
+// 就是整套管控静默失效。注意（复核修正）：这些规则声明了规则级 timeout
+// 动作，judge() 里规则级 Action 覆盖全局 FailAction——模型失败/超时是
+// **直接 deny**，不经审批页、没有 300 秒人工窗口；「先转人工→300s→deny」
+// 链只对未声明规则级动作的规则（走全局 FailAction 默认 ask）生效。
+//
+// 规则是 first-insert only 的 seed，改代码对已部署实例无效，所以用一次性
+// 迁移同步。**只动仍是出厂值的行**：v7 之前 judge 规则出厂形状是 90s/
+// 'allow'，唯一例外「[内置] 蜜罐反制·git 检出仓库」出厂就是 90s/'deny'
+// （HEAD 硬编码），一并把墙钟收敛到 180s。运营者自己调过超时时长或改过
+// 超时动作的规则一律保持原样；跑过一次后置 flag，之后运营者把规则改回
+// 出厂形状也不会被再改写。flag 取 v2：v1 只在开发期库上跑过（本迁移未随
+// 任何 release 发布），放宽 WHERE 后需要重跑一次。
+func (d *DB) migrateBuiltinJudgeFailActions() error {
+	const flag = "intercept_builtin_judge_fail_closed_v2"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	if _, err := d.Exec(`
+UPDATE intercept_rules
+SET timeout_seconds=$1, timeout_action=$2
+WHERE name LIKE '[内置]%' AND action='judge' AND timeout_seconds=90
+  AND (timeout_action='allow' OR name='[内置] 蜜罐反制·git 检出仓库')`,
+		judgeTimeoutSeconds, judgeTimeoutActionDeny); err != nil {
+		return fmt.Errorf("builtin judge fail actions: %w", err)
 	}
 	return d.SetSetting(flag, "done")
 }

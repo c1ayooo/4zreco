@@ -21,7 +21,7 @@ func TestPayloadLabBuildScanAndDownload(t *testing.T) {
 	td := tempDir(t)
 	s := newTestServer(t, context.Background(), m, td, td, td)
 	taskID := createC2TestTask(t, s)
-	tok, _ := signJWT(s.currentJWTKey())
+	tok, _ := s.issueSessionToken()
 	do := func(method, path string, body any) (int, map[string]any, string) {
 		var rdr *bytes.Reader
 		if body != nil {
@@ -94,7 +94,7 @@ func TestPayloadLabDownloadPathTraversalRejected(t *testing.T) {
 	td := tempDir(t)
 	s := newTestServer(t, context.Background(), m, td, td, td)
 	createC2TestTask(t, s)
-	tok, _ := signJWT(s.currentJWTKey())
+	tok, _ := s.issueSessionToken()
 
 	// 直接种一条带穿越路径的构建记录（绕过 buildPayload 的写入路径）。
 	if err := m.PG().CreatePayloadBuild(&db.PayloadBuild{Path: "../../outside/evil.php",

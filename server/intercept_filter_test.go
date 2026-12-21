@@ -24,7 +24,7 @@ func TestInterceptFilterHTTP(t *testing.T) {
 	s := &Server{m: m}
 	s.jwtKey.Store([]byte("approval-filter-test-key"))
 	h := s.Handler()
-	token, err := signJWT(s.currentJWTKey())
+	token, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -63,7 +63,7 @@ func TestNativeC2ListenerAndPayloadHTTP(t *testing.T) {
 	td := tempDir(t)
 	s := newTestServer(t, context.Background(), m, td, td, td)
 	taskID := createC2TestTask(t, s)
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestC2SessionApprovalFlowHTTP(t *testing.T) {
 	}
 	taskID := createC2TestTask(t, s)
 
-	tok, _ := signJWT(s.currentJWTKey())
+	tok, _ := s.issueSessionToken()
 	do := func(method, path string, body any) (int, map[string]any) {
 		var rdr *bytes.Reader
 		if body != nil {
@@ -380,7 +380,7 @@ func TestC2BeaconApprovalViaHTTP(t *testing.T) {
 		t.Skip("vault unavailable")
 	}
 
-	tok, _ := signJWT(s.currentJWTKey())
+	tok, _ := s.issueSessionToken()
 	do := func(method, path string, body any) (int, map[string]any) {
 		var rdr *bytes.Reader
 		if body != nil {

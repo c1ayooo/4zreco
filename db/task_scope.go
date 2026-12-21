@@ -122,6 +122,10 @@ WHERE task_id=$1 AND state='approved' AND source <> 'auto'`, taskID)
 				}
 			}
 		}
+		if err := rows.Err(); err != nil {
+			// 迭代中断：保留已解析的部分范围。缺行只会收紧覆盖判定（fail-closed），
+			// 与 Scan 失败跳过单行的 best-effort 口径一致。
+		}
 		rows.Close()
 	}
 	companyIDs := s.taskCompanyIDs(taskID)
@@ -151,6 +155,9 @@ FROM company_scope WHERE state='approved' AND company_id = ANY($1::bigint[])`, c
 			}
 		}
 	}
+	if err := rows.Err(); err != nil {
+		// 同上：迭代中断保留部分范围，缺行 fail-closed。
+	}
 	return cov
 }
 
@@ -174,6 +181,10 @@ func (s *AssetStore) taskCompanyIDs(taskID int64) []int64 {
 		if rows.Scan(&id) == nil && id > 0 {
 			ids = append(ids, id)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		// 迭代中断：保留已读出的企业 id。少一个企业只会少一份覆盖证据，
+		// 收紧而非放行。
 	}
 	return ids
 }
@@ -674,6 +685,10 @@ FROM task_scope WHERE task_id=$1 AND state='pending' ORDER BY id`, taskID)
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		// 迭代中断时不再自动批准（与查询失败 return 0, err 同口径）。
+		return 0, err
+	}
 	if len(list) == 0 {
 		return 0, nil
 	}
@@ -1302,6 +1317,10 @@ WHERE task_id=$1 AND state='approved' AND source <> 'auto'`, taskID)
 				b.domains = append(b.domains, domain)
 			}
 		}
+	}
+	if err := rows.Err(); err != nil {
+		// 迭代中断：保留已读出的部分基线。缺行只会收紧放行判定，
+		// 与查询失败返回空基线（空范围即全拒）同向 fail-closed。
 	}
 	return b
 }

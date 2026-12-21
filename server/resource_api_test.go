@@ -61,7 +61,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 	// 测试结束后恢复进程级 Go 运行时（GOMAXPROCS/内存上限），避免影响同包其他测试。
 	defer s.applyGoRuntime(resource.NeutralPlan())
 	h := s.Handler()
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		t.Fatalf("sign jwt: %v", err)
 	}

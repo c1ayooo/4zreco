@@ -191,7 +191,7 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 	if err := s.rotateJWTKey(); err != nil {
 		log.Printf("[mfa] 启用后轮换 JWT key 失败: %v（旧会话仍然有效，请重启服务）", err)
 	}
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "token 生成失败")
 		return
@@ -240,7 +240,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 	if err := s.rotateJWTKey(); err != nil {
 		log.Printf("[mfa] 关闭后轮换 JWT key 失败: %v（旧会话仍然有效，请重启服务）", err)
 	}
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "token 生成失败")
 		return
@@ -374,7 +374,7 @@ func (s *Server) authMFAVerify(w http.ResponseWriter, r *http.Request) {
 	s.mfaChallenges.delete(cookie.Value)
 	s.clearMFACookie(w)
 	loginLimit.recordSuccess(ip)
-	tok, err := signJWT(s.currentJWTKey())
+	tok, err := s.issueSessionToken()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "token 生成失败")
 		return
