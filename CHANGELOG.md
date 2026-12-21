@@ -4,6 +4,106 @@
 
 ## [Unreleased]
 
+### 安全与可靠性：遗留问题清零批（2026-12-21 复核修复 + 四路并行实施）
+
+**服务器安全**
+
+- **模型端点守卫（审查 B3，机制移植自上游 modelURLGuard）**：新增
+  `server/model_url_guard.go`，`/api/llm/models`、`/api/llm/check`、
+  `/api/llm/probe` 与 LLM profile 保存四处发起出站请求/落库前，对 base_url
+  与 http(s) 代理统一过公网黑名单——只许 http/https；IP 字面量与域名解析出的
+  **每个地址**都拒绝回环、私网（RFC1918/ULA）、链路本地（含云元数据
+  169.254.169.254 等）、保留/共享段与 NAT64/6to4 内嵌 IPv4 形态；真实拨号点
+  再以 `Dialer.Control` 复判，关掉「校验时解析、连接时再解析」的 DNS
+  rebinding 缝隙。错误信息只含拒绝类别，不含解析出的 IP。**行为变化**：默认
+  拒绝内网/回环 base_url——本机 Ollama/vLLM 等自托管端点需配置
+  `ZRECO_LLM_PRIVATE_ENDPOINTS`（走 envcompat，没设时回读旧前缀；逗号分隔的
+  精确 host:port）白名单才能探测/保存；指向内网的存量 profile 升级后
+  「保存」会被 400 拒绝，直到配好白名单。socks5/socks5h 代理是 profile
+  文档化格式、常见部署就在本机，不在本闸口径（残余面如实披露）。
+- **自定义 http 工具出站闸**：`runHTTPTool` 发送前对目标过硬禁达名单（未指定/
+  链路本地含云元数据/组播，任何范围都打不开）与任务范围（`targetScopeError`
+  等价口径、查询失败 fail-closed），直连拨号逐 IP 复判（防 rebinding，授权
+  覆盖名字时连接钉在判定过的地址），302 每一跳重过闸；走代理时目标侧由代理链
+  承担（与 agent 工具既有口径一致）。越界记 `scope_violations`。**行为变化**：
+  运营者编辑器 dry-run 与 chat 会话（无 task 上下文）只过硬禁达名单不判范围；
+  指向保留地址的自定义 http 请求一律拒绝，任务内的范围外目标 fail-closed。
+- **改密接口旧密码比对限流（审计 A6 补口）**：改密的旧密码验证纳入登录限速
+  （同源 allow/recordFail/recordSuccess，失败人为延迟），持有效令牌爆破旧
+  密码的口子关闭。**行为变化**：连续输错旧密码会触发 429 限流；整项改密成功
+  才清计数。
+- **附件 inline 白名单（审查 B4）**：图片内联预览仅限 kind=image 且 Mime ∈
+  png/jpeg/gif/webp 白名单，其余（含 Mime 为空的历史行、`image/svg+xml` 等
+  注册不实类型）一律 attachment 下载；缩略图生成失败的回退分支同样
+  attachment。**行为变化**：此前按 `image/*` 前缀内联的未知类型图不再直接
+  预览，前端列表点击变为下载打开。
+- **重启回收残留待审批（审查 B13）**：新增 `db.RecoverInterceptPendingOnRestart`，
+  在 `cmd/4zreco` 启动时把上一次进程残留的 `intercept_pending` pending 行按
+  timeout+deny 收口（审计补丁与 ResolveIntercept 同口径）。调用方契约写在方法
+  注释：只在服务进程启动路径执行，`4zreco-maint`/library 的旁路 `db.Open` 不再
+  触发（服务存活期间跑维护命令不会把在途审批误判成「服务重启」）。**行为
+  变化**：服务重启后，重启前待审批的请求一律按拒绝收口（拒绝是安全侧）；收口
+  失败仅记日志、残留行等下次重启再收，不阻断启动。
+- **wipefs 纳入磁盘擦除硬禁**：出厂「磁盘擦除 shred / wipe」规则的 pattern
+  补上 wipefs，配一次性迁移 `migrateBuiltinWipefsPattern` 下发已部署实例
+  （按旧 pattern 文本指纹才就地 UPDATE；运营者自己改过 pattern 的行保持
+  原样；跑过置 flag 不重放）。**行为变化**：`wipefs /dev/sda` 现在命中硬禁
+  deny——wipefs 清文件系统签名/分区表，与 shred/wipe 同为不可逆擦除，出厂
+  pattern 此前漏了它。
+
+**可靠性修复（复核意见逐条落地）**
+
+- **settings 缓存「旧读覆盖新写」窗口关闭**：`GetSetting` 加进程内 30s TTL
+  缓存（拦截、峰谷等读高频键免每次打库），三个写路径写穿透更新/失效条目，并
+  引入**单调写代数**：写提交成功先自增代数再落缓存，读侧 SELECT 前记代数、
+  落缓存（含负缓存）前校验，失配即放弃——在途读的旧值不可能覆盖写穿透的
+  新值。存在绕过本文件裸 SQL 写路径的键（`llm_retry_policy`、
+  `task_playbooks_v1/v2`）永远直读回库；`FlushSettingsCache` 是直连写路径的
+  兜底入口。**行为变化**：绕过 `SetSetting`/`DeleteSetting` 的直连 SQL 改
+  settings 表后，读侧最多陈旧一个 TTL（30s）窗口。
+- **日志批量落库**：`server_logs` 写入改攒批（满 50 条或 500ms 刷一次）+
+  multi-row INSERT（每 500 行一条语句，低于协议参数上限）；批量失败回退逐行
+  插入，单行坏数据只损失自身（保持旧逐行写的保证）；DBID 按序回写 ring，
+  历史分页不受影响。
+- **目标触发改水位线增量扫描**：`MetGoalsSince(lastID)` + 调度器持久化
+  `last_goal_id` 水位线，每 tick 只拉增量，不再逐轮全表拉 met goal；
+  fired-set 保留为 met→unmet→met 翻转的防重触发层。**行为变化**：升级首次
+  启动把水位线 seed 到当前 max——已达成的历史目标不补触发（与 fired-set
+  首次播种「老目标不补触发」语义一致）。
+- **engine 状态写回收敛进锁内路径**：任务 created→running 只经
+  `SetTaskStatus` 内部的 `updateLifecycle` 写内存镜像，去掉绕开 lifecycleMu
+  的本地双写（多余的竞争源），状态写失败记日志保持 created。
+
+**存储卫生**
+
+- **db 侧 LIKE 通配符转义（上游 #1740 同源，接 traffic 侧先例）**：资产 DSL
+  搜索、命令过滤、LLM 记录按会话过滤、gh finding 搜索、任务归档搜索的全部
+  LIKE/ILIKE 补 `ESCAPE '\'` 并经 `db/like.go` 转义输入——用户输入里的
+  `%`/`_` 不再被当通配符越界命中。查询只读，但过滤结果错了同样误导 agent。
+- **共享测试库 cleanup_jobs 泄漏修复**：`db/cleanup_test.go` 开跑先清空共享
+  库残留作业、`server/manager_delete_files_test.go` 按 task_id 清掉强制失败
+  暂存的作业——上一轮泄漏的 pending 作业不再抢先被 `ClaimCleanupJob` 领走
+  产生假失败。
+
+**工具链与前端卫生**
+
+- **安装工具供应链钉扎（B13）**：`hosttools` 目录新增 `Version` 字段（22 项
+  GitHub 工具钉死 release tag）与 `SHA256` 摘要校验钩子；hostd 一键安装对钉
+  tag 直用不追 latest，配了摘要先强校验再装（不符拒绝安装，坏资产进不了
+  `/usr/local/bin`）；`install.sh` 表驱动加第四列钉 tag，注释写明与
+  `hosttools` 的 `Version` 是同一份版本真源、升级两处同改（gobuster 走 apt
+  源、killwxapkg 为本仓库自有工具，两行留空）。上游发坏资产或改资产命名，
+  不再让装机路径静默漂移。
+- **CI actions 钉 commit SHA**：`ci.yml` 的 checkout/setup-go/setup-node 从
+  浮动 tag 改钉 commit SHA（supply-chain，接计划 §一「CI 增强」行的钉版项）。
+- **前端依赖修剪**：package.json 删除未被引用的依赖（@antv/graphin、
+  dnd-kit 附加包、fullcalendar、react-hook-form、zod、date-fns 等 17 项），
+  并删除死文件 `web/src/proxy.disabled.ts`、`web/src/tsconfig.json`（后者会
+  误导在错误目录跑构建，AGENTS.md §4 已知坑的载体之一）。
+- **nuclei 命令冒烟测试环境缺失改 skip**：模板树不可用是环境缺失而非回归
+  （`BuildNucleiCmd` 要求 CountTemplates>0），不再把门禁染红；模板树可用时
+  照常跑全部断言。
+
 ### 安全：ARTEX 对照下放第三批（docs/ARTEX对照下放计划-2026-12-20.md §三）
 
 - **会话表化（审计 A6 完整版）**：登录/初始化/MFA 签发的每个 JWT（7 天 HS256，

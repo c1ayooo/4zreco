@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -448,13 +449,25 @@ func proxyEnv(proxy string) []string {
 }
 
 // runGitHub 从 GitHub Release 取单文件二进制并装到 /usr/local/bin。
+//
+// 版本来源（B13）：目录里钉了 Version 就下那个固定 tag（同一版本所有部署装出
+// 同样的东西，上游漂移不会悄悄改变存量安装）；没钉才追 latest。
+// SHA256 非空时下载完先校验，不符即失败——坏资产进不了 /usr/local/bin。
+// 代理与下载链路不变（仍走 httpClient(proxy) 与资产模板多候选重试）。
 func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, proxy string) (int, error) {
 	client := httpClient(proxy)
 
-	j.append(fmt.Sprintf("[*] 解析 %s 最新版本…\n", tool.Repo))
-	tag, err := latestTag(ctx, client, GitHubAPITagURL(tool))
-	if err != nil {
-		return 1, fmt.Errorf("解析最新版本失败(可配置安装代理后重试): %w", err)
+	var tag string
+	if tool.Version != "" {
+		tag = tool.Version
+		j.append(fmt.Sprintf("[*] 使用钉住的版本 %s (%s)\n", tag, tool.Repo))
+	} else {
+		j.append(fmt.Sprintf("[*] 解析 %s 最新版本…\n", tool.Repo))
+		resolved, err := latestTag(ctx, client, GitHubAPITagURL(tool))
+		if err != nil {
+			return 1, fmt.Errorf("解析最新版本失败(可配置安装代理后重试): %w", err)
+		}
+		tag = resolved
 	}
 	// 资产名支持 "候选1||候选2" 多候选：上游资产命名随版本/架构变化（feroxbuster
 	// v2.14 起 arm64 只发 .zip），404 时依次尝试每个候选。
@@ -505,6 +518,16 @@ func (s *Server) runGitHub(ctx context.Context, j *Job, tool hosttools.Tool, pro
 	}
 	if lastErr != nil {
 		return 1, fmt.Errorf("下载失败: %w", lastErr)
+	}
+	// SHA256 钉扎（B13）：目录里配了预期摘要就强校验，不符即失败。
+	// 校验失败绝不能把下载到的内容装进 /usr/local/bin（防下载链路被篡改/截断）。
+	if tool.SHA256 != "" {
+		sum := sha256.Sum256(blob)
+		got := hex.EncodeToString(sum[:])
+		if !strings.EqualFold(got, tool.SHA256) {
+			return 1, fmt.Errorf("SHA256 校验失败: 期望 %s, 实得 %s（已拒绝安装）", tool.SHA256, got)
+		}
+		j.append(fmt.Sprintf("[*] SHA256 校验通过: %s\n", got))
 	}
 	j.append(fmt.Sprintf("[*] 已下载 %.1f MB,解压…\n", float64(len(blob))/(1<<20)))
 

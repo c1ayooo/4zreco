@@ -168,6 +168,19 @@ type Tool struct {
 	AssetTmpl string `json:"-"`
 	BinInZip  string `json:"-"`
 
+	// Version 钉住的 Release tag（如 "v3.11.1"，与 {verv} 同形：带 v 前缀；
+	// PEASS-ng 这类日期 tag 按上游原样存）。非空时一键安装下载这个固定 tag，
+	// 不再追 latest——latest 随上游漂移，上游某天发了坏资产或改了资产命名，
+	// 所有存量部署一键装出来的东西就悄悄变了（B13 供应链钉扎）。置空 = 不钉。
+	// 版本取值 2026-12-21 经 GitHub releases/latest 302 重定向逐条核实，
+	// 且对 amd64 资产 URL 逐一 HEAD 验证存在（200）。
+	Version string `json:"version,omitempty"`
+
+	// SHA256 是 Version 对应 Release 资产的预期摘要（hex，不区分大小写）。
+	// 非空时 hostd 下载完先强校验，不符即安装失败——下载链路被篡改或截断时
+	// 坏二进制进不了 /usr/local/bin。置空 = 只下载不校验。
+	SHA256 string `json:"-"`
+
 	// kind=pip
 	Pip string `json:"-"`
 
@@ -237,22 +250,22 @@ var catalog = []Tool{
 	{Name: "nodejs", Bin: "node", Purpose: "Node 运行时(npx 随装,供 MCP 服务器用)", Kind: KindApt, Category: CatRuntime, Apt: "nodejs", Dnf: "nodejs"},
 
 	{Name: "nuclei", Purpose: "基于模板的漏洞扫描(漏洞情报联动)", Kind: KindGitHub, Category: CatWeb,
-		Repo: "projectdiscovery/nuclei", AssetTmpl: "nuclei_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/nuclei", AssetTmpl: "nuclei_{ver}_linux_{arch}.zip", Version: "v3.11.1"},
 	{Name: "httpx", Purpose: "Web 存活/指纹批量探测(projectdiscovery 版)", Kind: KindGitHub, Category: CatWeb,
-		Repo: "projectdiscovery/httpx", AssetTmpl: "httpx_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/httpx", AssetTmpl: "httpx_{ver}_linux_{arch}.zip", Version: "v1.13.1"},
 	{Name: "subfinder", Purpose: "子域名枚举", Kind: KindGitHub, Category: CatDNS,
-		Repo: "projectdiscovery/subfinder", AssetTmpl: "subfinder_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/subfinder", AssetTmpl: "subfinder_{ver}_linux_{arch}.zip", Version: "v2.17.0"},
 	// ProjectDiscovery 系另外三个：naabu(端口扫)、dnsx(DNS 解析/爆破)、
 	// katana(爬虫)、tlsx(TLS 证书探测)。资产命名与上面三个同构
 	// （{tool}_{ver}_linux_{arch}.zip），所以一个 AssetTmpl 模板就够。
 	{Name: "naabu", Purpose: "快速端口扫描(与 httpx 联动筛存活)", Kind: KindGitHub, Category: CatNetwork,
-		Repo: "projectdiscovery/naabu", AssetTmpl: "naabu_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/naabu", AssetTmpl: "naabu_{ver}_linux_{arch}.zip", Version: "v2.8.0"},
 	{Name: "dnsx", Purpose: "DNS 解析/爆破/记录提取", Kind: KindGitHub, Category: CatDNS,
-		Repo: "projectdiscovery/dnsx", AssetTmpl: "dnsx_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/dnsx", AssetTmpl: "dnsx_{ver}_linux_{arch}.zip", Version: "v1.3.1"},
 	{Name: "katana", Purpose: "Web 爬虫(爬深层路径与参数)", Kind: KindGitHub, Category: CatWeb,
-		Repo: "projectdiscovery/katana", AssetTmpl: "katana_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/katana", AssetTmpl: "katana_{ver}_linux_{arch}.zip", Version: "v1.9.0"},
 	{Name: "tlsx", Purpose: "TLS 证书信息提取(证书/ SAN / 过期)", Kind: KindGitHub, Category: CatNetwork,
-		Repo: "projectdiscovery/tlsx", AssetTmpl: "tlsx_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/tlsx", AssetTmpl: "tlsx_{ver}_linux_{arch}.zip", Version: "v1.5.0"},
 
 	// ── 移动端逆向（v0.6）：静态链（apktool/aapt/jadx）+ 动态链（adb/frida/objection）──
 	// 服务器无真机时动态链按「有设备走 adb 直连、无设备走静态+流量模拟」使用。
@@ -325,7 +338,7 @@ for b in psexec wmiexec secretsdump atexec smbclient; do [ -f "/usr/local/bin/$b
 	{Name: "ldapdomaindump", Purpose: "LDAP 域信息批量导出(用户/组/策略)", Kind: KindPip, Category: CatCred, Pip: "ldapdomaindump"},
 	{Name: "adidnsdump", Purpose: "ADIDNS 记录枚举(内网主机名发现)", Kind: KindPip, Category: CatCred, Pip: "adidnsdump"},
 	{Name: "kerbrute", Purpose: "Kerberos 用户名枚举/喷洒(控锁定风险)", Kind: KindGitHub, Category: CatCred,
-		Repo: "ropnop/kerbrute", AssetTmpl: "kerbrute_linux_{arch}", Raw: true},
+		Repo: "ropnop/kerbrute", AssetTmpl: "kerbrute_linux_{arch}", Raw: true, Version: "v1.0.3"},
 	{Name: "winpeas", Purpose: "Windows 提权枚举(PEASS 系列)", Kind: KindScript, Category: CatCred,
 		Detect: "path:/opt/winpeas/winPEASx64.exe",
 		Script: `set -e
@@ -348,7 +361,7 @@ if [ ! -d /opt/SecLists/.git ]; then rm -rf /opt/SecLists; git clone --depth 1 h
 
 	// gitleaks：资产名用 x64（不是 x86_64），且是 .tar.gz。
 	{Name: "gitleaks", Purpose: "代码/配置里的密钥扫描(检测硬编码凭据)", Kind: KindGitHub, Category: CatCode,
-		Repo: "gitleaks/gitleaks", AssetTmpl: "gitleaks_{ver}_linux_{arch4}.tar.gz"},
+		Repo: "gitleaks/gitleaks", AssetTmpl: "gitleaks_{ver}_linux_{arch4}.tar.gz", Version: "v8.30.1"},
 	// ── v0.7 武器库补齐：Web 进阶 / 利用 / 云原生 / 侦察 ──
 	// 统一走 manual（附官方地址）：这些项目的 release 资产名不规范，硬编码一键配方
 	// 容易装错版本；先保证「家底可见 + 安装路径明确」，后续再逐个人工验证配方。
@@ -360,7 +373,7 @@ ln -sf /opt/jwt_tool/jwt_tool.py /usr/local/bin/jwt_tool
 chmod +x /opt/jwt_tool/jwt_tool.py
 `},
 	{Name: "ysoserial", Purpose: "Java 反序列化 payload 生成(需按目标 classpath 选链)", Kind: KindGitHub, Category: CatExploit,
-		Repo: "frohoff/ysoserial", AssetTmpl: "ysoserial-all.jar", Raw: true,
+		Repo: "frohoff/ysoserial", AssetTmpl: "ysoserial-all.jar", Raw: true, Version: "v0.0.6",
 		DestPath: "/opt/ysoserial.jar", Detect: "path:/opt/ysoserial.jar"},
 	{Name: "ysoserial.net", Purpose: ".NET 反序列化/ViewState payload 生成(Windows 侧运行)", Kind: KindScript, Category: CatExploit,
 		Detect: "dir:/opt/ysoserial.net",
@@ -377,7 +390,7 @@ curl -fsSL --retry 3 --connect-timeout 15 --max-time 600 -o /usr/local/bin/searc
 chmod +x /usr/local/bin/searchsploit
 `},
 	{Name: "trivy", Purpose: "镜像/依赖/IaC 漏洞与密钥扫描", Kind: KindGitHub, Category: CatCode,
-		Repo: "aquasecurity/trivy", AssetTmpl: "trivy_{ver}_Linux-{arch5}.tar.gz"},
+		Repo: "aquasecurity/trivy", AssetTmpl: "trivy_{ver}_Linux-{arch5}.tar.gz", Version: "v0.77.0"},
 	{Name: "kubectl", Purpose: "K8s 集群操作与 RBAC 探测", Kind: KindScript, Category: CatNetwork,
 		Script: `set -e
 VER=$(curl -fsSL --retry 3 --connect-timeout 15 --max-time 600 https://dl.k8s.io/release/stable.txt)
@@ -387,24 +400,25 @@ chmod +x /usr/local/bin/kubectl
 	{Name: "kube-hunter", Purpose: "K8s 攻击面探测(远程/集群内)", Kind: KindPip, Category: CatNetwork, Pip: "kube-hunter"},
 	{Name: "awscli", Bin: "aws", Purpose: "AWS 凭据验证与资源枚举(只读)", Kind: KindApt, Category: CatNetwork, Apt: "awscli", Dnf: "awscli"},
 	{Name: "gau", Purpose: "被动 URL 收集(wayback/commoncrawl/otx)", Kind: KindGitHub, Category: CatDNS,
-		Repo: "lc/gau", AssetTmpl: "gau_{ver}_linux_{arch}.tar.gz"},
+		Repo: "lc/gau", AssetTmpl: "gau_{ver}_linux_{arch}.tar.gz", Version: "v2.2.4"},
 	{Name: "waybackurls", Purpose: "Wayback 历史 URL 提取", Kind: KindGitHub, Category: CatDNS,
-		Repo: "tomnomnom/waybackurls", AssetTmpl: "waybackurls-linux-{arch}-{ver}.tgz"},
+		Repo: "tomnomnom/waybackurls", AssetTmpl: "waybackurls-linux-{arch}-{ver}.tgz", Version: "v0.1.0"},
 	// chisel：内网穿透/隧道工具（SOCKS 隧道、反向隧道都靠它）。
 	{Name: "chisel", Purpose: "内网穿透与隧道(TCP/UDP/SOCKS 隧道)", Kind: KindGitHub, Category: CatPivot,
-		Repo: "jpillora/chisel", AssetTmpl: "chisel_{ver}_linux_{arch}.gz"},
+		Repo: "jpillora/chisel", AssetTmpl: "chisel_{ver}_linux_{arch}.gz", Version: "v1.13.1"},
 	// amass：子域名枚举（OWASP）。资产名里**没有版本号**，所以模板不带 {ver}。
+	// 上游仓库已迁到 owasp-amass/amass，旧地址经 GitHub 重定向仍可达（2026-12 实测）。
 	{Name: "amass", Purpose: "子域名枚举(OWASP,主动+被动解析)", Kind: KindGitHub, Category: CatDNS,
-		Repo: "OWASP/Amass", AssetTmpl: "amass_linux_{arch}.tar.gz"},
+		Repo: "OWASP/Amass", AssetTmpl: "amass_linux_{arch}.tar.gz", Version: "v5.1.3"},
 	// dalfox：XSS 扫描与利用。资产名带 v 前缀、架构用 x86_64/aarch64。
 	{Name: "dalfox", Purpose: "XSS 扫描与利用(反射型/存储型/DOM)", Kind: KindGitHub, Category: CatWeb,
-		Repo: "hahwul/dalfox", AssetTmpl: "dalfox-{verv}-linux-{arch2}.tar.gz"},
+		Repo: "hahwul/dalfox", AssetTmpl: "dalfox-{verv}-linux-{arch2}.tar.gz", Version: "v3.3.0"},
 	// feroxbuster：目录/文件爆破（Rust 版 gobuster 替代）。
 	// 注意它的资产名**架构在前**，且 amd64 用 x86_64、arm64 用 aarch64；
 	// v2.14 起 arm64 只发 .zip（amd64 两种都有）——资产名用 || 分隔多候选，
 	// 下载端 404 时依次尝试（hostd 与 install.sh 的表驱动都实现了该语义）。
 	{Name: "feroxbuster", Purpose: "目录/文件爆破(Rust 版,支持多线程与递归)", Kind: KindGitHub, Category: CatWeb,
-		Repo: "epi052/feroxbuster", AssetTmpl: "{arch2}-linux-feroxbuster.zip||{arch2}-linux-feroxbuster.tar.gz"},
+		Repo: "epi052/feroxbuster", AssetTmpl: "{arch2}-linux-feroxbuster.zip||{arch2}-linux-feroxbuster.tar.gz", Version: "v2.14.0"},
 	// ── 红队后渗透补齐（2026-10-30）：权限保持/横向/隧道/凭据 ──
 	// socat：nc 的全能替代（双向管道、TLS、转发），反弹 shell 稳定化的标配。
 	{Name: "socat", Purpose: "多用途网络中继(反弹 shell 稳定化/端口转发)", Kind: KindApt, Category: CatPivot,
@@ -423,7 +437,7 @@ gem install evil-winrm --no-document
 	// 资产名 2026-10-30 实测：ligolo-ng_proxy_<ver>_linux_amd64.tar.gz（官方
 	// 仓库是 nicocha30/ligolo-ng——猜 fork 名会 404）。
 	{Name: "ligolo-ng", Purpose: "TUN 反向代理(内网直达/双 bind)", Kind: KindGitHub, Category: CatPivot,
-		Repo: "nicocha30/ligolo-ng", AssetTmpl: "ligolo-ng_proxy_{ver}_linux_{arch}.tar.gz", BinInZip: "proxy"},
+		Repo: "nicocha30/ligolo-ng", AssetTmpl: "ligolo-ng_proxy_{ver}_linux_{arch}.tar.gz", BinInZip: "proxy", Version: "v0.9.3"},
 	// responder：LLMNR/NBT-NS 毒化（Windows 内网凭据捕获）。GitHub 无 release，
 	// Kali/Debian 有 apt 包（上游源码形态是目录，GitHub 配方装不了）。
 	{Name: "responder", Purpose: "LLMNR/NBT-NS 毒化(内网凭据捕获)", Kind: KindScript, Category: CatCred,
@@ -439,21 +453,21 @@ chmod +x /opt/Responder/Responder.py
 	// pspy：无特权进程监视（发现 cron/服务类权限保持点）。资产名固定
 	// pspy64/pspy32（2026-10-30 实测，无版本号、repo 已归档=最后版本不变）。
 	{Name: "pspy", Bin: "pspy64", Purpose: "无特权进程监视(发现权限保持点)", Kind: KindGitHub, Category: CatExploit,
-		Repo: "DominicBreuker/pspy", AssetTmpl: "pspy64", Raw: true},
+		Repo: "DominicBreuker/pspy", AssetTmpl: "pspy64", Raw: true, Version: "v1.2.1"},
 	// linpeas：Linux 提权枚举（后渗透第一脚本的行业标准）。资产实测
-	// linpeas_linux_amd64（无扩展名，arch 模板对齐）。
+	// linpeas_linux_amd64（无扩展名，arch 模板对齐）。tag 是上游的日期式 tag。
 	{Name: "linpeas", Bin: "linpeas", Purpose: "Linux 提权枚举(PEASS 系列)", Kind: KindGitHub, Category: CatExploit,
-		Repo: "peass-ng/PEASS-ng", AssetTmpl: "linpeas_linux_{arch}", Raw: true},
+		Repo: "peass-ng/PEASS-ng", AssetTmpl: "linpeas_linux_{arch}", Raw: true, Version: "20261216-710a5638"},
 	// sshuttle：SSH 翻越（把远端网段拉进本机路由表）。
 	{Name: "sshuttle", Purpose: "SSH 隧道直连远端网段(路由级 pivot)", Kind: KindApt, Category: CatPivot,
 		Apt: "sshuttle", Dnf: "sshuttle"},
 
 	// notify：外带/回连数据接收（DNS/HTTP/TLS 多种通道）。
 	{Name: "notify", Purpose: "外带数据接收(DNS/HTTP/TLS 多通道)", Kind: KindGitHub, Category: CatOOB,
-		Repo: "projectdiscovery/notify", AssetTmpl: "notify_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/notify", AssetTmpl: "notify_{ver}_linux_{arch}.zip", Version: "v1.0.7"},
 	// interactsh-client：OOB 交互式探测的客户端（配合 nuclei 的 oob 模板）。
 	{Name: "interactsh-client", Bin: "interactsh-client", Purpose: "OOB 回连客户端(配合 nuclei 的 oob 模板)", Kind: KindGitHub, Category: CatOOB,
-		Repo: "projectdiscovery/interactsh", AssetTmpl: "interactsh-client_{ver}_linux_{arch}.zip"},
+		Repo: "projectdiscovery/interactsh", AssetTmpl: "interactsh-client_{ver}_linux_{arch}.zip", Version: "v1.4.1"},
 	// netexec：SMB/Windows 协议横移（CrackMapExec 的现代替代）。
 	// 注意（2026-11 实测）：NetExec 商业化后把 PyPI 上的发行文件全部撤下
 	// （/simple/netexec 404），pip 配方必失败——体检会如实显示缺失；

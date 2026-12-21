@@ -2074,11 +2074,17 @@ install_fonts(){
 }
 
 # ── GitHub Release 单文件工具 ───────────────────
-# 表驱动：repo|资产名模板|二进制名。模板占位符 {ver}(不带v) {verv}(带v)
-# {arch}(amd64/arm64) {arch2}(x86_64/aarch64) {arch3}(x86/arm) {arch4}(x64/arm64)。
+# 表驱动：repo|资产名模板|二进制名|钉住 tag（可空=releases/latest）。模板占位符
+# {ver}(不带v) {verv}(带v) {arch}(amd64/arm64) {arch2}(x86_64/aarch64) {arch3}(x86/arm)
+# {arch4}(x64/arm64)。
 #
 # 各项目的资产命名差异很大（架构在前/后、版本带不带 v、扩展名 .zip/.tar.gz/.gz），
 # 所以模板必须逐个按实测资产名写，不能指望一个通式。
+#
+# 第四列钉 tag 与 hosttools/hosttools.go 的 Version 是同一份版本真源（升级工具
+# 时两处一起改）：hostd 运行时装工具与 install.sh 装机必须装出**同一版本**，
+# 上游发坏资产或改资产命名不再让装机路径静默漂移（供应链钉扎 B13）。gobuster
+# （hosttools 走 apt 源）、killwxapkg（hosttools 同样追 releases/latest）留空。
 #
 # 不用 `go install`：宿主未必有 Go 工具链，而且 go install 每次都要下模块。
 # 不用 apt 源：这些工具的 apt 包要么没有要么版本极旧。
@@ -2089,36 +2095,42 @@ install_github_tools(){
     arch="arm64"; arch2="aarch64"; arch3="arm"; arch4="arm64"; lin="arm64"
   fi
 
-  # repo|资产模板|二进制名
+  # repo|资产模板|二进制名|钉住 tag（空=追 releases/latest）
   local specs="
-projectdiscovery/nuclei|nuclei_{ver}_linux_{arch}.zip|nuclei
-projectdiscovery/httpx|httpx_{ver}_linux_{arch}.zip|httpx
-projectdiscovery/subfinder|subfinder_{ver}_linux_{arch}.zip|subfinder
-projectdiscovery/naabu|naabu_{ver}_linux_{arch}.zip|naabu
-projectdiscovery/dnsx|dnsx_{ver}_linux_{arch}.zip|dnsx
-projectdiscovery/katana|katana_{ver}_linux_{arch}.zip|katana
-projectdiscovery/tlsx|tlsx_{ver}_linux_{arch}.zip|tlsx
-projectdiscovery/notify|notify_{ver}_linux_{arch}.zip|notify
-projectdiscovery/interactsh|interactsh-client_{ver}_linux_{arch}.zip|interactsh-client
-gitleaks/gitleaks|gitleaks_{ver}_linux_{arch4}.tar.gz|gitleaks
-jpillora/chisel|chisel_{ver}_linux_{arch}.gz|chisel
-OWASP/Amass|amass_linux_{arch}.tar.gz|amass
-hahwul/dalfox|dalfox-{verv}-linux-{arch2}.tar.gz|dalfox
-epi052/feroxbuster|{arch2}-linux-feroxbuster.tar.gz|feroxbuster
-OJ/gobuster|gobuster_Linux_{lin}.tar.gz|gobuster
-c1ayooo/4zreco|killwxapkg_linux_{arch}|killwxapkg
+projectdiscovery/nuclei|nuclei_{ver}_linux_{arch}.zip|nuclei|v3.11.1
+projectdiscovery/httpx|httpx_{ver}_linux_{arch}.zip|httpx|v1.13.1
+projectdiscovery/subfinder|subfinder_{ver}_linux_{arch}.zip|subfinder|v2.17.0
+projectdiscovery/naabu|naabu_{ver}_linux_{arch}.zip|naabu|v2.8.0
+projectdiscovery/dnsx|dnsx_{ver}_linux_{arch}.zip|dnsx|v1.3.1
+projectdiscovery/katana|katana_{ver}_linux_{arch}.zip|katana|v1.9.0
+projectdiscovery/tlsx|tlsx_{ver}_linux_{arch}.zip|tlsx|v1.5.0
+projectdiscovery/notify|notify_{ver}_linux_{arch}.zip|notify|v1.0.7
+projectdiscovery/interactsh|interactsh-client_{ver}_linux_{arch}.zip|interactsh-client|v1.4.1
+gitleaks/gitleaks|gitleaks_{ver}_linux_{arch4}.tar.gz|gitleaks|v8.30.1
+jpillora/chisel|chisel_{ver}_linux_{arch}.gz|chisel|v1.13.1
+OWASP/Amass|amass_linux_{arch}.tar.gz|amass|v5.1.3
+hahwul/dalfox|dalfox-{verv}-linux-{arch2}.tar.gz|dalfox|v3.3.0
+epi052/feroxbuster|{arch2}-linux-feroxbuster.tar.gz|feroxbuster|v2.14.0
+OJ/gobuster|gobuster_Linux_{lin}.tar.gz|gobuster|
+c1ayooo/4zreco|killwxapkg_linux_{arch}|killwxapkg|
 "
-  local spec repo tmpl bin tag ver url asset file tmpd
+  local spec repo tmpl bin pin tag ver url asset file tmpd
   for spec in $specs; do
     repo="$(printf '%s' "$spec" | cut -d'|' -f1)"
     tmpl="$(printf '%s' "$spec" | cut -d'|' -f2)"
     bin="$(printf '%s' "$spec" | cut -d'|' -f3)"
+    pin="$(printf '%s' "$spec" | cut -d'|' -f4)"
     if command -v "$bin" >/dev/null 2>&1; then
       ok "  $bin 已存在"
       continue
     fi
-    tag="$("${CURL[@]}" "https://api.github.com/repos/$repo/releases/latest" \
-      | grep -oE '"tag_name": *"[^"]+"' | head -1 | cut -d'"' -f4)" || tag=""
+    if [ -n "$pin" ]; then
+      # 钉扎版本：装机结果与 hostd 运行时一致，不追 releases/latest。
+      tag="$pin"
+    else
+      tag="$("${CURL[@]}" "https://api.github.com/repos/$repo/releases/latest" \
+        | grep -oE '"tag_name": *"[^"]+"' | head -1 | cut -d'"' -f4)" || tag=""
+    fi
     if [ -z "$tag" ]; then
       warn "  $bin 无法解析最新版本（GitHub API 受限，可加 --install-proxy）"
       continue
