@@ -179,6 +179,15 @@ func run() int {
 	}
 	defer mgr.Close()
 
+	// 上一次进程残留的待审批请求就地收口（审查 B13）：裁决者是活着的审批人，
+	// 重启后拦截器内存里的等待通道与审批页实时通知都没了，旧行永远等不到决定。
+	// 只在本服务进程启动路径执行——4zreco-maint/library 等旁路 db.Open 的进程
+	// 不跑这里，服务存活期间跑维护命令不会把在途审批误判成「服务重启」。收口
+	// 失败不阻断启动：残留行只是继续 pending，等下次重启再收。
+	if err := mgr.PG().RecoverInterceptPendingOnRestart(); err != nil {
+		log.Printf("[startup] 回收上一次进程残留的待审批请求失败：%v", err)
+	}
+
 	// Surviving this long means a freshly swapped-in build actually works, so drop
 	// the upgrade marker and stop counting attempts. Until it fires, every boot
 	// increments the count and a build that keeps dying gets rolled back.

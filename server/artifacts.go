@@ -292,11 +292,23 @@ func (s *Server) patchTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"artifact": updated})
 }
 
+// inlineImageMimes 是允许 inline 下发的已知图片类型白名单（审查 B4）：Mime 是
+// 登记时采集的、kind 可能与实际内容不符——`image/*` 前缀放行会把 image/svg+xml
+// （内嵌脚本可执行）等未知类型直接喂进 <img>/标签渲染。只有这份白名单里的类型
+// 才走 inline，其余（含 Mime 为空的历史行/补登记行）一律 attachment 下载。
+var inlineImageMimes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+	"image/webp": true,
+}
+
 // serveTaskArtifact 提供单个附件：
-//   - 图片默认 inline（前端 <img> 可直接预览），?download=1 强制下载；
+//   - 图片（kind=image 且 Mime 属 inlineImageMimes 白名单）默认 inline（前端
+//     <img> 可直接预览），?download=1 强制下载；
 //   - ?thumb=1 返回长边 480 的 JPEG 缩略图（磁盘缓存 .thumb.jpg）——列表页
 //     用缩略图，避免一次加载几十张 3MB 原图导致部分加载失败；
-//   - 非图片一律 attachment 下载。
+//   - 其余一律 attachment 下载。
 func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 	pg := s.m.PG()
 	if pg == nil {
@@ -318,18 +330,21 @@ func (s *Server) serveTaskArtifact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "attachment file missing")
 		return
 	}
-	// MIME 可能为空（历史登记/扫描补登记），此时按 kind 判断——否则图片会被
-	// 当成普通文件走 attachment，浏览器直接报错（v0.4.16 修复）。
-	isImage := a.Kind == "image" || strings.HasPrefix(strings.ToLower(a.Mime), "image/")
+	// 审查 B4：inline 仅当 kind=image 且 Mime 属已知图片白名单；其余一律
+	// attachment。不再按 `image/` 前缀或单独的 kind 放行。
+	isImage := a.Kind == "image" && inlineImageMimes[strings.ToLower(strings.TrimSpace(a.Mime))]
 	q := r.URL.Query()
 	switch {
 	case isImage && q.Get("thumb") != "":
 		thumb := abs + ".thumb.jpg"
 		if _, err := os.Stat(thumb); err != nil {
 			if err := writeThumbnail(abs, thumb, 480); err != nil {
-				// 缩略图生成失败退回原图，至少能显示。
+				// 缩略图生成失败的回退分支同样强制 attachment（审查 B4）：
+				// 不为「疑似图片」单独开 inline 口子，宁可让前端列表这张图
+				// 下载打开，也不 inline 未知内容。
 				w.Header().Set("Content-Type", a.Mime)
 				w.Header().Set("Cache-Control", "private, max-age=300")
+				w.Header().Set("Content-Disposition", attachmentDisposition(sanitizeArtifactName(a.Name)))
 				http.ServeFile(w, r, abs)
 				return
 			}

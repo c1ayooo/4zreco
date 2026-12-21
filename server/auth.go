@@ -642,6 +642,16 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, msg)
 		return
 	}
+	// 审计 A6 残留：旧密码比对是一次「持有效令牌的再认证」，同样可被用来爆破
+	// 旧密码——记账口径与 reauthAdminPassword（admin_api.go）一致：allow 先查
+	// per-IP 锁与全局锁，失败记 recordFail 并人为拖慢响应。成功路径不在这里
+	// 清计数：整项改密操作成功后再 recordSuccess（同 admin 硬化保存的先例）。
+	ip := s.limitClientIP(r)
+	if ok, wait := loginLimit.allow(ip); !ok {
+		log.Printf("[auth] 改密码限流触发 ip=%s 剩余=%s", ip, wait.Truncate(time.Second))
+		writeErr(w, http.StatusTooManyRequests, "尝试过于频繁，请稍后再试")
+		return
+	}
 	hash, ok, err := pg.GetSetting(authPassKey)
 	if err != nil {
 		writeErr(w, 503, errDataSourceUnavailable)
@@ -652,6 +662,9 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.OldPassword)); err != nil {
+		loginLimit.recordFail(ip)
+		log.Printf("[auth] 改密码旧密码错误 ip=%s", ip)
+		time.Sleep(loginFailureMinDelay)
 		// 403 而非 401（ARTEX 对照下放计划 P4）：前端把一切 401 当会话失效
 		// 清令牌跳登录页。「会话有效但旧密码错了」是失败再确认，不是过期。
 		writeErr(w, 403, "当前密码错误")
@@ -681,6 +694,8 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		// 会话行校验缓存整体失效：健康路径下改密踢线即时生效，不等 TTL。
 		s.clearSessionLookups()
 	}
+	// 整项改密成功才清限速计数（reauth 同款：密码正确证明身份，与登录成功同义）。
+	loginLimit.recordSuccess(ip)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 

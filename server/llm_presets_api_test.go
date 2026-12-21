@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 )
@@ -69,7 +70,14 @@ func TestLLMModelMetaEndpoint(t *testing.T) {
 
 func TestLLMCheckClassification(t *testing.T) {
 	s := &Server{}
+	// 模型端点守卫（B3）默认拒绝回环/内网目标：本测试全部用本地 httptest 目标，
+	// 逐个加进白名单环境变量（精确 host:port），其余分类口径不变。
+	var whitelisted []string
 	check := func(url string) map[string]any {
+		if u, perr := neturl.Parse(url); perr == nil && u.Host != "" {
+			whitelisted = append(whitelisted, u.Host)
+			t.Setenv("ZRECO_LLM_PRIVATE_ENDPOINTS", strings.Join(whitelisted, ","))
+		}
 		body := `{"provider":"openai","base_url":"` + url + `","api_key":"sk-test"}`
 		w := httptest.NewRecorder()
 		s.llmCheck(w, httptest.NewRequest(http.MethodPost, "/api/llm/check", strReader(body)))

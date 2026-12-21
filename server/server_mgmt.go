@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -2009,6 +2010,19 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 	if norm.Changed {
 		p.BaseURL = norm.Normalized
 	}
+	// 模型端点守卫（审查 B3）：落库前过公网黑名单，保存口径与「加载模型/连接
+	// 检查」一致。base_url 为空表示走厂商默认公网地址，不校验。指向内网/回环的
+	// 既有部署升级后需配 ZRECO_LLM_PRIVATE_ENDPOINTS 白名单才能再次保存。
+	if strings.TrimSpace(p.BaseURL) != "" {
+		if _, err := newModelURLGuard().validateModelURL(r.Context(), p.BaseURL, "端点"); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
+	if _, err := validateModelProxyURL(r.Context(), p.Proxy); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	// 模型参数自动补全：只对**新建**配置填默认值，且只填空值。更新时一律保留
 	// 原值——旧客户端的空串可能代表「用户显式选了协议默认字段名」，服务端没有
 	// touched 信息，替用户改掉就成了「覆盖手改」。编辑路径的补全由前端在选模型
@@ -2290,6 +2304,20 @@ func (s *Server) decodeModelsReq(w http.ResponseWriter, r *http.Request) (req ll
 		writeErr(w, 400, err.Error())
 		return req, "", "", false
 	}
+	// 模型端点守卫（审查 B3，移植自上游 modelURLGuard）：两个端点共用的请求路径
+	// 在发出第一个请求前过公网黑名单——base_url/proxy 指向回环/内网/元数据地址
+	// 直接 400。base_url 为空表示走厂商默认公网地址，不校验。错误信息不含解析 IP。
+	guard := newModelURLGuard()
+	if strings.TrimSpace(req.BaseURL) != "" {
+		if _, err := guard.validateModelURL(r.Context(), req.BaseURL, "端点"); err != nil {
+			writeErr(w, 400, err.Error())
+			return req, "", "", false
+		}
+	}
+	if _, err := validateModelProxyURL(r.Context(), req.Proxy); err != nil {
+		writeErr(w, 400, err.Error())
+		return req, "", "", false
+	}
 	// Resolve API key: form input > profile stored key. UA 同样从 profile 兜底：
 	// 网关拦默认 UA 时，「加载模型」也应该和真实请求走同一套特征。
 	apiKey = strings.TrimSpace(req.APIKey)
@@ -2360,13 +2388,28 @@ func fetchProviderModels(ctx context.Context, provider, baseURL, apiKey, proxy, 
 		}
 	}
 
-	// Build HTTP client with optional proxy.
+	// Build HTTP client with optional proxy. 拨号闸（审查 B3，参照上游 blockDial）：
+	// 每次真实连接在拨号点按黑名单复判，关掉「校验时解析、连接时再解析」的
+	// rebinding 缝隙。直连按端点白名单口径判；走代理时 DialContext 看到的是代理
+	// 地址，按放宽口径（本机/内网代理是既有支持形态），目标侧判定由代理链承担；
+	// 永不放行类（链路本地/元数据等）两种模式都拒绝。
 	transport := &http.Transport{}
+	guard := newModelURLGuard()
+	proxyURL := (*url.URL)(nil)
 	if p := strings.TrimSpace(proxy); p != "" {
 		if pu, err := url.Parse(p); err == nil {
 			transport.Proxy = http.ProxyURL(pu)
+			proxyURL = pu
 		}
 	}
+	dialAllowPrivate := guard.allowsEndpoint(baseURL)
+	if proxyURL != nil {
+		dialAllowPrivate = true
+	}
+	transport.DialContext = (&net.Dialer{
+		Timeout: 30 * time.Second,
+		Control: modelDialControl(dialAllowPrivate),
+	}).DialContext
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 
 	// Try each candidate; return the first that yields a non-empty model list.

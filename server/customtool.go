@@ -9,16 +9,20 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/c1ayooo/4zreco/agent"
 	"github.com/c1ayooo/4zreco/db"
 	"github.com/c1ayooo/4zreco/execpriv"
 )
@@ -442,6 +446,13 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 	if strings.TrimSpace(rawURL) == "" {
 		return actool.Errorf("http url 为空"), nil
 	}
+	// 出站闸（审查 medium）：发送前过硬禁达名单（IP 字面量）与任务范围。task
+	// 上下文来自 run ctx 的 RunInfo（worker/planner 的 run 都带）；运营者编辑器
+	// dry-run 与 chat 会话没有 taskID，只过硬禁达名单。域名的解析级判定由下方
+	// 直连拨号闸承担（与 agent/tools_http.go 同一口径）。
+	if msg := s.customHTTPEgressError(ctx, rawURL); msg != "" {
+		return actool.Errorf(msg), nil
+	}
 	var bodyReader io.Reader
 	if spec.Body != "" {
 		bodyReader = strings.NewReader(renderTemplate(spec.Body, params, identity))
@@ -456,10 +467,52 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 		req.Header.Set(k, renderTemplate(v, params, identity))
 	}
 	client := &http.Client{Timeout: timeoutOr(spec.TimeoutMs, 30000)}
+	// 每一跳重定向都重新过出站闸并跟随新目标（同 agent/tools_http.go：一个 302
+	// 不能把请求带出硬禁达名单或授权边界）。
+	var dialMu sync.Mutex
+	dialTarget := rawURL
+	setDialTarget := func(u string) {
+		dialMu.Lock()
+		dialTarget = u
+		dialMu.Unlock()
+	}
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if msg := s.customHTTPEgressError(req.Context(), req.URL.String()); msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+		setDialTarget(req.URL.String())
+		return nil
+	}
 	tr := s.httpProxyTransport(spec)
 	if tr == nil {
 		// 没有显式代理配置时走平台出口，而不是从平台真实 IP 直连目标。
 		tr = s.platformProxyTransport()
+	}
+	// 直连拨号闸（口径同 agent/tools_http.go scopedDialContext）：逐 IP 过硬禁
+	// 达名单与任务范围，只拨「判定时比对过的地址」（防 DNS rebinding）。走任何
+	// 代理（显式代理/平台代理/环境变量代理）时不装——那时 DialContext 收到的是
+	// 代理地址而非目标，目标侧判定由代理链承担。
+	if (tr == nil || tr.Proxy == nil) && !customToolEnvProxyPresent() {
+		if tr == nil {
+			if base, ok := http.DefaultTransport.(*http.Transport); ok {
+				tr = base.Clone()
+			} else {
+				tr = &http.Transport{}
+			}
+		}
+		dialHostAllowed := func(dctx context.Context) bool {
+			dialMu.Lock()
+			cur := dialTarget
+			dialMu.Unlock()
+			host := ""
+			if u, perr := url.Parse(strings.TrimSpace(cur)); perr == nil {
+				host = u.Hostname()
+			}
+			return host != "" && s.customToolScopeHostError(dctx, host) == ""
+		}
+		tr.DialContext = func(dctx context.Context, network, addr string) (net.Conn, error) {
+			return s.customToolScopedDialContext(dctx, network, addr, dialHostAllowed)
+		}
 	}
 	if tr != nil {
 		client.Transport = tr
@@ -473,6 +526,173 @@ func (s *Server) runHTTPTool(ctx context.Context, execRaw json.RawMessage, param
 	out := map[string]any{"status": resp.StatusCode, "body": string(respBody)}
 	b, _ := json.Marshal(out)
 	return actool.Text(actool.Capture(tc, string(b))), nil
+}
+
+// ---------- http 出站闸（审查 medium，自定义 http 工具）----------
+
+// customToolNeverEgressIP 硬禁达地址——同源复制自 agent/tools_http.go 的
+// neverEgressIP（ARTEX 对照下放计划二期，参照 ARTEX sandbox/never.go；agent 包
+// 未导出，server 侧复制并注明，口径保持一致）：未指定/链路本地（含云元数据
+// 169.254.169.254）/组播一律拒绝，任何 scope 都打不开——它们只可能是本机或宿主
+// 基础设施，不会是授权测试目标。回环不进硬名单：内网测试里「127.0.0.1 上的目标
+// 应用」是合法目标，走普通范围判定。
+func customToolNeverEgressIP(a netip.Addr) bool {
+	if !a.IsValid() {
+		return true
+	}
+	a = a.Unmap()
+	if a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsMulticast() {
+		return true
+	}
+	for _, p := range customToolNeverEgressCIDRs {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// customToolNeverEgressCIDRs 是链路本地段之外的云元数据别名地址（同源同上）。
+var customToolNeverEgressCIDRs = []netip.Prefix{
+	netip.MustParsePrefix("168.63.129.16/32"),   // Azure IMDS
+	netip.MustParsePrefix("100.100.100.200/32"), // Alibaba Cloud IMDS
+	netip.MustParsePrefix("fd00:ec2::254/128"),  // AWS IMDS v6
+	netip.MustParsePrefix("fd20:ce::254/128"),   // Alibaba Cloud IMDS v6
+}
+
+// customHTTPEgressError 在请求发出前对目标做出站判定，返回空串=放行。覆盖面：
+//   - IP 字面量目标：过硬禁达名单（无 DNS，直接判）；
+//   - 有 task 上下文（agent.RunInfoFrom(ctx).TaskID>0）：对主机名做 targetScopeError
+//     等价的范围硬检查（查询失败 fail-closed）；
+//   - 无 task 上下文（运营者 dry-run、chat 会话）：只有硬禁达名单，不判范围。
+//
+// 域名目标的解析级判定在直连场景由 customToolScopedDialContext 在拨号时承担；
+// 走代理时目标侧判定由代理链承担（与 agent 工具的既有口径一致）。
+func (s *Server) customHTTPEgressError(ctx context.Context, rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	host := u.Hostname()
+	if ip, perr := netip.ParseAddr(host); perr == nil {
+		if customToolNeverEgressIP(ip) {
+			s.noteCustomToolViolation(ctx, db.ScopeViolationEgress, host, "自定义 http 工具目标为保留地址，请求未发出")
+			return fmt.Sprintf("[egress_blocked] 目标地址 %s 是本机/基础设施保留地址（元数据、链路本地等），不允许作为出站目标", host)
+		}
+	}
+	return s.customToolScopeHostError(ctx, host)
+}
+
+// customToolScopeHostError 对目标主机名做任务范围硬检查（targetScopeError 等价
+// 口径，参照 agent/tools_http.go）：查询失败 fail-closed；无范围基线的存量任务
+// （hasScope=false）按未配置放行。
+func (s *Server) customToolScopeHostError(ctx context.Context, hostname string) string {
+	taskID := agent.RunInfoFrom(ctx).TaskID
+	if taskID <= 0 || s.m == nil || s.m.pg == nil || hostname == "" {
+		return ""
+	}
+	allowed, hasScope, err := s.m.pg.Assets().ScopeAllowsHost(taskID, hostname)
+	if err != nil {
+		s.noteCustomToolViolation(ctx, db.ScopeViolationHTTP, hostname, "自定义 http 工具目标 scope 读取失败，请求未发出")
+		return fmt.Sprintf("[scope_blocked] 无法校验目标 %s 是否在授权范围内：请求未发出。范围读取失败按范围外处理，请稍后重试，不要绕过。", hostname)
+	}
+	if !hasScope || allowed {
+		return ""
+	}
+	s.noteCustomToolViolation(ctx, db.ScopeViolationHTTP, hostname, "自定义 http 工具目标不在本任务已批准范围，请求未发出")
+	return fmt.Sprintf("[scope_blocked] 目标 %s 不在本任务 scope 内：请求未发出。若确属目标，请先由运营者把该主机加入本任务范围，再重试。", hostname)
+}
+
+// customToolScopeIPError 对解析出的单个 IP 做任务范围判定（scopeBlockedIPMsg
+// 等价口径）：无范围基线（hasScope=false）保持兼容放行；查询失败 fail-closed。
+func (s *Server) customToolScopeIPError(ctx context.Context, ip netip.Addr) string {
+	taskID := agent.RunInfoFrom(ctx).TaskID
+	if taskID <= 0 || s.m == nil || s.m.pg == nil || !ip.IsValid() {
+		return ""
+	}
+	allowed, hasScope, err := s.m.pg.Assets().ScopeAllowsHost(taskID, ip.String())
+	if err != nil {
+		s.noteCustomToolViolation(ctx, db.ScopeViolationHTTP, ip.String(), "自定义 http 工具目标 scope 读取失败，连接未建立")
+		return fmt.Sprintf("[scope_blocked] 无法校验解析地址 %s 是否在授权范围内：连接未建立。", ip)
+	}
+	if !hasScope || allowed {
+		return ""
+	}
+	s.noteCustomToolViolation(ctx, db.ScopeViolationHTTP, ip.String(), "自定义 http 工具解析地址不在本任务已批准范围，连接未建立")
+	return fmt.Sprintf("[scope_blocked] 目标域名解析到 %s，不在本任务 scope 内：连接未建立。若确属目标，请先把该地址/网段加入范围再重试。", ip)
+}
+
+// noteCustomToolViolation 越界记账（best-effort，不阻断拦截本身；无 task 上下文
+// 时无处记账，直接跳过）。
+func (s *Server) noteCustomToolViolation(ctx context.Context, kind, target, detail string) {
+	taskID := agent.RunInfoFrom(ctx).TaskID
+	if taskID <= 0 || s.m == nil || s.m.pg == nil || target == "" {
+		return
+	}
+	s.m.pg.Assets().RecordScopeViolationBestEffort(taskID, kind, target, 0, detail)
+}
+
+// customToolScopedDialContext 直连拨号闸——同源复制自 agent/tools_http.go 的
+// scopedDialContext（server 侧复制并注明，口径保持一致）：先解析、逐 IP 过硬禁
+// 达名单与任务范围判定，只拨「判定时比对过的地址」——校验的主机名与实际连接 IP
+// 之间的缝隙（DNS rebinding）就此关上。IP 不在范围时若「当前校验中的主机名」
+// 本身在范围内（dialHostAllowed），按覆盖语义放行该 IP（授权覆盖名字，连接钉在
+// 比对过的地址）。
+func (s *Server) customToolScopedDialContext(ctx context.Context, network, addr string, dialHostAllowed func(context.Context) bool) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if ip, perr := netip.ParseAddr(host); perr == nil {
+		// IP 字面量：无需解析，直接判定。
+		if customToolNeverEgressIP(ip) {
+			s.noteCustomToolViolation(ctx, db.ScopeViolationEgress, ip.String(), "自定义 http 工具直连目标为保留地址，连接未建立")
+			return nil, fmt.Errorf("[egress_blocked] 目标地址 %s 是本机/基础设施保留地址（元数据、链路本地等），不允许作为出站目标", ip)
+		}
+		if msg := s.customToolScopeIPError(ctx, ip); msg != "" && !dialHostAllowed(ctx) {
+			return nil, fmt.Errorf("%s", msg)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	ips, rerr := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if rerr != nil {
+		return nil, fmt.Errorf("DNS 解析失败 %s: %w", host, rerr)
+	}
+	var allowed []netip.Addr
+	for _, ip := range ips {
+		if customToolNeverEgressIP(ip) {
+			s.noteCustomToolViolation(ctx, db.ScopeViolationEgress, host, "自定义 http 工具直连域名解析到保留地址，连接未建立")
+			return nil, fmt.Errorf("[egress_blocked] %s 解析到保留地址（元数据、链路本地等），不允许作为出站目标", host)
+		}
+		if msg := s.customToolScopeIPError(ctx, ip); msg != "" && !dialHostAllowed(ctx) {
+			return nil, fmt.Errorf("%s", msg)
+		}
+		allowed = append(allowed, ip)
+	}
+	if len(allowed) == 0 {
+		return nil, fmt.Errorf("DNS 解析 %s 没有可用地址", host)
+	}
+	var lastErr error
+	for _, ip := range allowed {
+		conn, derr := (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if derr == nil {
+			return conn, nil
+		}
+		lastErr = derr
+	}
+	return nil, lastErr
+}
+
+// customToolEnvProxyPresent 报告环境里是否配置了 HTTP(S)_PROXY（标准变量，非项目
+// 前缀；同源复制自 agent/tools_http.go envProxyConfigured）。NO_PROXY 的逐主机
+// 语义无法静态判定，所以只要配置了任一代理变量就不装拨号闸。
+func customToolEnvProxyPresent() bool {
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		if strings.TrimSpace(os.Getenv(k)) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // platformProxyTransport returns the platform's default egress path: the

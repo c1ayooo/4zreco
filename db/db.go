@@ -357,6 +357,9 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.migrateBuiltinRulePatterns(); err != nil {
 		return fmt.Errorf("migrate builtin rule patterns: %w", err)
 	}
+	if err := d.migrateBuiltinWipefsPattern(); err != nil {
+		return fmt.Errorf("migrate builtin wipefs pattern: %w", err)
+	}
 	if err := d.migrateBuiltinRuleActions(); err != nil {
 		return fmt.Errorf("migrate builtin rule actions: %w", err)
 	}
@@ -698,6 +701,77 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		return fmt.Errorf("rule %q: %w", clearName, err)
 	}
 	return d.SetSetting(flag, "done")
+}
+
+// migrateBuiltinWipefsPattern 给「磁盘擦除 shred / wipe」规则的 pattern 补上
+// wipefs：wipefs 清除文件系统签名/分区表，与 shred/wipe 同为不可逆的块设备
+// 擦除，出厂 pattern 漏了它——wipefs /dev/sda 不会命中硬禁。
+//
+// 规则是 first-insert only 的 seed，改代码对已部署实例无效，所以用一次性迁移
+// 同步。与 migrateBuiltinRulePatterns 同一模式：按**旧 pattern 文本指纹**匹配
+// 才就地 UPDATE——运营者自己改过 pattern 的规则指纹对不上，保持原样；跑过
+// 一次置 flag，之后不再重放（运营者事后改回去也不会被二次改写）。只改
+// pattern，不动 action/enabled/timeout/message。
+func (d *DB) migrateBuiltinWipefsPattern() error {
+	const flag = "intercept_builtin_wipefs_pattern_v1"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	const ruleName = "[内置] 磁盘擦除 shred / wipe"
+	// 旧指纹 = v1 批次的出厂 pattern；新值取自 builtinInterceptRules 单一事实
+	// 源，不在这里再抄一份。
+	const oldPattern = `\b(?:shred|wipe)\b[^|\n]{0,80}/dev/[a-zA-Z]`
+	var newPattern string
+	for _, r := range builtinInterceptRules {
+		if r.name == ruleName {
+			newPattern = r.pattern
+			break
+		}
+	}
+	if newPattern == "" {
+		return fmt.Errorf("builtin rule %q missing from builtinInterceptRules", ruleName)
+	}
+	if _, err := d.Exec(`UPDATE intercept_rules SET pattern=$3 WHERE name=$1 AND pattern=$2`,
+		ruleName, oldPattern, newPattern); err != nil {
+		return fmt.Errorf("rule %q: %w", ruleName, err)
+	}
+	return d.SetSetting(flag, "done")
+}
+
+// interceptRestartDenyReason 是重启回收 pending 审批行时写入的判定理由。
+const interceptRestartDenyReason = "服务重启，待审批请求已失效"
+
+// RecoverInterceptPendingOnRestart 把上一次进程残留的待审批请求就地收口（审查
+// B13）：pending 行的裁决者是**活着的审批人**——服务重启后拦截器内存里的等待
+// 通道与审批页的实时通知都没了，旧行永远等不到决定，重启前的 worker 也已随
+// 进程消失、不会再来消费它。启动即按 timeout + deny 收口（拒绝是安全侧），
+// 审计补丁与 ResolveIntercept 的写入口径一致（effective_action /
+// decision_reason / execution_status，audit 为 NULL 的旧行保持 NULL）。
+//
+// 调用方是**服务进程**的启动路径（cmd/4zreco），刻意不挂在 Open→seedBuiltins
+// 的迁移链里：4zreco-maint 的 scan-artifacts/previews/reset-* 与 library 等旁路
+// 也会对生产 DSN 跑 Open，服务存活期间跑维护命令若顺手回收，会把活进程内存里
+// 还在等审批的请求误判成「服务重启」——审批页条目消失、worker 被自动 deny。
+//
+// 不设防 replay flag：天然幂等——跑完后库里不再有 status='pending' 的行，
+// 重跑是空操作。
+func (d *DB) RecoverInterceptPendingOnRestart() error {
+	patch, err := json.Marshal(map[string]any{
+		"effective_action": "deny",
+		"decision_reason":  interceptRestartDenyReason,
+		"execution_status": "not_executed",
+	})
+	if err != nil {
+		return fmt.Errorf("intercept pending restart recovery patch: %w", err)
+	}
+	if _, err := d.Exec(`
+UPDATE intercept_pending
+SET status='timeout', decided_at=NOW(), reason=$1,
+    audit=CASE WHEN audit IS NULL THEN NULL ELSE audit || $2::jsonb END
+WHERE status='pending'`, interceptRestartDenyReason, string(patch)); err != nil {
+		return fmt.Errorf("intercept pending restart recovery: %w", err)
+	}
+	return nil
 }
 
 // migrateContextWindowK 把 LLM 配置的上下文窗口从「未设置(按 200K 算)」改成

@@ -121,6 +121,22 @@ func (s *Server) llmProbe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// 模型端点守卫（审查 B3）：/api/llm/probe 与 /llm/models、/llm/check 在同一
+	// requireAuth 面下自己发起服务端出站请求，请求路径必须过同一对公网黑名单，
+	// 否则指到回环/私网/元数据地址的 base_url 照样发真实请求并以探测结果回显
+	// 内网状态。候选组合全部由 base 派生、只变路径不改 host（llmpresets.
+	// BaseCandidates），端点校验一次即可覆盖全部组合；代理与 decodeModelsReq 同口径。
+	guard := newModelURLGuard()
+	if strings.TrimSpace(req.BaseURL) != "" {
+		if _, err := guard.validateModelURL(r.Context(), req.BaseURL, "端点"); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
+	if _, err := validateModelProxyURL(r.Context(), req.Proxy); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	apiKey := strings.TrimSpace(req.APIKey)
 	if req.ProfileID != nil {
 		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
