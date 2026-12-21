@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,62 @@ func (d *DB) InsertLog(level, tag, text string) (int64, error) {
 		level, tag, text,
 	).Scan(&id)
 	return id, err
+}
+
+// insertLogsShardRows 是单个 multi-VALUES 语句的最大行数：3 列/行 × 500 行 =
+// 1500 参数，远低于 PostgreSQL 协议 65535 参数上限，同时把高频日志的写入
+// 往返压到每 500 行一次。
+const insertLogsShardRows = 500
+
+// InsertLogsBatch appends multiple log rows with one multi-row INSERT per shard
+// (split at insertLogsShardRows to stay under the protocol parameter cap) and
+// returns the auto-assigned ids, matched by input order — RETURNING id of a
+// multi-VALUES INSERT preserves the VALUES order. created_at uses the DB clock
+// (now()), same as InsertLog. 整个分片是单条语句：一行非法（比如文本里带 NUL）
+// 会让该分片整体失败，调用方需要按行兜底。
+func (d *DB) InsertLogsBatch(logs []DBLog) ([]int64, error) {
+	if len(logs) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(logs))
+	for start := 0; start < len(logs); start += insertLogsShardRows {
+		end := min(start+insertLogsShardRows, len(logs))
+		part, err := d.insertLogsShard(logs[start:end])
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, part...)
+	}
+	return ids, nil
+}
+
+func (d *DB) insertLogsShard(shard []DBLog) ([]int64, error) {
+	var sb strings.Builder
+	sb.WriteString("INSERT INTO server_logs(level,tag,text) VALUES ")
+	args := make([]any, 0, len(shard)*3)
+	for i, l := range shard {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		base := i * 3
+		fmt.Fprintf(&sb, "($%d,$%d,$%d)", base+1, base+2, base+3)
+		args = append(args, l.Level, l.Tag, l.Text)
+	}
+	sb.WriteString(" RETURNING id")
+	rows, err := d.QueryContext(context.Background(), sb.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := make([]int64, 0, len(shard))
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // RecentLogs returns the most recent limit rows, oldest-first.

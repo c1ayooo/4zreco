@@ -96,30 +96,51 @@ func (s *logSinkT) SetDB(ctx context.Context, pg *db.DB) {
 			s.mu.Unlock()
 		}
 
-		// Async writer: picks from channel and inserts into server_logs.
-		// Uses os.Stderr directly to report errors and avoids recursive log calls.
+		// Async writer: batches queued lines into multi-row INSERTs (flush at
+		// logBatchSize entries, or logBatchDelay after the first queued line of a
+		// batch). Uses os.Stderr directly to report errors and avoids recursive
+		// log calls.
 		go func() {
+			pending := make([]dbWriteReq, 0, logBatchSize)
+			var timer *time.Timer
+			flush := func() {
+				if len(pending) == 0 {
+					return
+				}
+				batch := pending
+				pending = make([]dbWriteReq, 0, logBatchSize)
+				if timer != nil {
+					if !timer.Stop() {
+						select {
+						case <-timer.C:
+						default:
+						}
+					}
+					timer = nil
+				}
+				s.persistLogs(batch, pg)
+			}
 			for {
+				var timerC <-chan time.Time
+				if timer != nil {
+					timerC = timer.C
+				}
 				select {
 				case req, ok := <-ch:
 					if !ok {
+						flush()
 						return
 					}
-					id, err := pg.InsertLog(req.ll.Level, req.ll.Tag, req.ll.Text)
-					if err != nil {
-						_, _ = os.Stderr.Write([]byte("[logsink] db write: " + err.Error() + "\n"))
-						continue
+					pending = append(pending, req)
+					if len(pending) >= logBatchSize {
+						flush()
+					} else if len(pending) == 1 {
+						timer = time.NewTimer(logBatchDelay)
 					}
-					// Stamp DBID back into the ring entry so history pagination works.
-					s.mu.Lock()
-					for i := range s.ring {
-						if s.ring[i].Seq == req.seq {
-							s.ring[i].DBID = id
-							break
-						}
-					}
-					s.mu.Unlock()
+				case <-timerC:
+					flush()
 				case <-ctx.Done():
+					flush() // 关停兜底：把已攒的批尽量落掉再退出
 					return
 				}
 			}
@@ -141,6 +162,51 @@ func (s *logSinkT) SetDB(ctx context.Context, pg *db.DB) {
 			}
 		}()
 	})
+}
+
+// 日志批量落库的攒批参数：满 logBatchSize 条立即刷，或首批首条入队后
+// logBatchDelay 到期刷一次。
+const (
+	logBatchSize  = 50
+	logBatchDelay = 500 * time.Millisecond
+)
+
+// persistLogs writes one batch to server_logs via a multi-row INSERT. On batch
+// failure it falls back to per-row inserts so a single bad line (e.g. a NUL byte,
+// which Postgres text rejects) costs only itself instead of the whole batch —
+// that is what the old per-line writer guaranteed. DBIDs are stamped back into
+// the ring (newest first) so history pagination works.
+func (s *logSinkT) persistLogs(batch []dbWriteReq, pg *db.DB) {
+	logs := make([]db.DBLog, len(batch))
+	for i, req := range batch {
+		logs[i] = db.DBLog{Level: req.ll.Level, Tag: req.ll.Tag, Text: req.ll.Text}
+	}
+	ids, err := pg.InsertLogsBatch(logs)
+	if err != nil {
+		_, _ = os.Stderr.Write([]byte("[logsink] db batch write: " + err.Error() + "; retrying row-by-row\n"))
+		ids = make([]int64, len(batch))
+		for i, req := range batch {
+			id, rowErr := pg.InsertLog(req.ll.Level, req.ll.Tag, req.ll.Text)
+			if rowErr != nil {
+				_, _ = os.Stderr.Write([]byte("[logsink] db write: " + rowErr.Error() + "\n"))
+				continue
+			}
+			ids[i] = id
+		}
+	}
+	s.mu.Lock()
+	for i := len(batch) - 1; i >= 0; i-- {
+		if ids[i] == 0 {
+			continue
+		}
+		for j := len(s.ring) - 1; j >= 0; j-- {
+			if s.ring[j].Seq == batch[i].seq {
+				s.ring[j].DBID = ids[i]
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
 }
 
 // Write implements io.Writer for the log package: one call per log.Printf line.

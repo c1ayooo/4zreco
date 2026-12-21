@@ -1075,9 +1075,11 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 	// created→running：任务真正开跑后状态列必须与事实一致（此前 bootstrap 准入不写
 	// running，线上任务跑了数小时 DB 里仍是 created）。仅 created 时写，避免覆盖
 	// paused/done 等状态。
+	// 内存镜像由 SetTaskStatus 内部的 updateLifecycle 写回（lifecycleMu 保护下的
+	// 同一 Task 句柄），这里不再裸写本地结构——绕开锁的双写是多余的竞争源。
 	if t.Status == "created" {
-		if err := e.m.SetTaskStatus(t.ID, "running"); err == nil {
-			t.Status = "running"
+		if err := e.m.SetTaskStatus(t.ID, "running"); err != nil {
+			log.Printf("[engine] task %s 状态写 running 失败(保持 created): %v", t.ID, err)
 		}
 		// 任务归属公司（v0.4.40）：范围内资产 100% 属于同一家公司且公司资产规模同
 		// 量级时，自动写 company scope 并快照资产；否则只在活动流里给出建议。

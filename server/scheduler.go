@@ -27,6 +27,7 @@ type Scheduler struct {
 
 const (
 	schedKeyLastFinding    = "last_finding_id"    // watermark: max finding node id fired for
+	schedKeyLastGoalID     = "last_goal_id"       // watermark: max met-goal node id seen
 	schedKeyFiredGoals     = "fired_goals"        // JSON array of goal node ids already fired
 	schedKeyLastTimeout    = "last_timeout_id"    // watermark: max task id fired for task timeout
 	schedKeyLastToolCall   = "last_toolcall_id"   // watermark: max activity id fired for tool call
@@ -78,6 +79,20 @@ func (sc *Scheduler) init() {
 			}
 		}
 		sc.saveFiredGoalSet(set)
+	}
+	// 目标水位线 seed 到当前 max（学上游 scheduler init：不做历史回放）——已达成的
+	// 目标不再逐轮全量拉取，升级部署上也与 fired-set 的首次播种语义一致（老目标
+	// 不补触发）。
+	if sc.mustState(schedKeyLastGoalID) == "" {
+		var maxID int64
+		if evs, err := sc.pg.MetGoalsSince(0); err == nil {
+			for _, e := range evs {
+				if e.NodeID > maxID {
+					maxID = e.NodeID
+				}
+			}
+		}
+		_ = sc.pg.SetSchedState(schedKeyLastGoalID, strconv.FormatInt(maxID, 10))
 	}
 	if sc.mustState(schedKeyLastTimeout) == "" {
 		var maxID int64
@@ -181,7 +196,10 @@ func (sc *Scheduler) fireFindings(triggers []*db.AgentTrigger) {
 	_ = sc.pg.SetSchedState(schedKeyLastFinding, strconv.FormatInt(maxID, 10))
 }
 
-// fireGoals fires on_goal_met triggers for met goals not yet in the fired set.
+// fireGoals fires on_goal_met triggers for met goals above the persisted goal
+// watermark, skipping ids already in the fired set (a goal can flip met → unmet →
+// met on the same node id — the fired set keeps that from double-firing on the
+// flip-back).
 func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 	var want []*db.AgentTrigger
 	for _, tr := range triggers {
@@ -189,7 +207,8 @@ func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 			want = append(want, tr)
 		}
 	}
-	events, err := sc.pg.MetGoals()
+	last, _ := strconv.ParseInt(sc.mustState(schedKeyLastGoalID), 10, 64)
+	events, err := sc.pg.MetGoalsSince(last)
 	if err != nil || len(events) == 0 {
 		return
 	}
@@ -197,7 +216,11 @@ func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 	// on_goal_met trigger later doesn't replay every already-met goal.
 	fired := sc.firedGoalSet()
 	changed := false
+	maxID := last
 	for _, e := range events {
+		if e.NodeID > maxID {
+			maxID = e.NodeID
+		}
 		if fired[e.NodeID] {
 			continue
 		}
@@ -211,6 +234,9 @@ func (sc *Scheduler) fireGoals(triggers []*db.AgentTrigger) {
 			sc.s.StartTriggeredRun(tr.AgentKey, fmt.Sprintf("目标触发 · task#%d", e.TaskID), tr.GoalMessage+msgCtx, e.TaskID, true, e.TaskDesc, e.TaskGoal)
 		}
 	}
+	// Advance the watermark whether or not any on_goal_met trigger is active — see
+	// fireFindings: only triggers live when the goal lands may fire on it.
+	_ = sc.pg.SetSchedState(schedKeyLastGoalID, strconv.FormatInt(maxID, 10))
 	if changed {
 		sc.saveFiredGoalSet(fired)
 	}

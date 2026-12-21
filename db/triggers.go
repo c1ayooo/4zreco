@@ -270,11 +270,19 @@ ORDER BY r.id`, lastID)
 // MetGoals returns all met goals across live tasks (the scheduler filters out the
 // ones it already fired for via the persisted fired-set).
 func (d *DB) MetGoals() ([]TaskEvent, error) {
+	return d.MetGoalsSince(0)
+}
+
+// MetGoalsSince returns met goals with node id > lastID across live tasks, ordered
+// by id (monotonic watermark → each scheduler tick scans only the delta instead of
+// the whole goal table). A goal can flip met → unmet → met on the same node id, so
+// the caller keeps its persisted fired-set as the dedup on top of the watermark.
+func (d *DB) MetGoalsSince(lastID int64) ([]TaskEvent, error) {
 	rows, err := d.Query(`
 SELECT n.id, t.id, t.description, t.goal, n.payload
 FROM exploration_nodes n JOIN tasks t ON t.exploration_id = n.exploration_id
-WHERE n.kind='goal' AND n.state='met' AND t.deleted_at IS NULL
-ORDER BY n.id`)
+WHERE n.kind='goal' AND n.state='met' AND n.id > $1 AND t.deleted_at IS NULL
+ORDER BY n.id`, lastID)
 	if err != nil {
 		return nil, err
 	}
