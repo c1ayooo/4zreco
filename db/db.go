@@ -802,17 +802,27 @@ WHERE key='llm_judge_timeout_seconds' AND value IN ('90','90.0',' 90 ')`); err !
 // 出厂形状也不会被再改写。flag 取 v2：v1 只在开发期库上跑过（本迁移未随
 // 任何 release 发布），放宽 WHERE 后需要重跑一次。
 func (d *DB) migrateBuiltinJudgeFailActions() error {
-	const flag = "intercept_builtin_judge_fail_closed_v2"
+	const flag = "intercept_builtin_judge_fail_closed_v3"
 	if v, _, _ := d.GetSetting(flag); v == "done" {
 		return nil
 	}
+	// judge 规则：出厂 90s（allow 或 v7 的 deny）→ 180s + 失败转人工（ask）。
+	// deny 由全局「人工审批超时」（300s/deny）兜底给出，不在规则级声明。
 	if _, err := d.Exec(`
 UPDATE intercept_rules
-SET timeout_seconds=$1, timeout_action=$2
+SET timeout_seconds=$1, timeout_action='ask'
 WHERE name LIKE '[内置]%' AND action='judge' AND timeout_seconds=90
-  AND (timeout_action='allow' OR name='[内置] 蜜罐反制·git 检出仓库')`,
-		judgeTimeoutSeconds, judgeTimeoutActionDeny); err != nil {
+  AND timeout_action IN ('allow','deny')`, judgeTimeoutSeconds); err != nil {
 		return fmt.Errorf("builtin judge fail actions: %w", err)
+	}
+	// ask 规则（listener/C2）：出厂 180s/allow（无人处理即自动放行）→
+	// 300s/deny，与全局人工审批默认对齐。
+	if _, err := d.Exec(`
+UPDATE intercept_rules
+SET timeout_seconds=300, timeout_action='deny'
+WHERE name IN ('[内置] 启停回连接收器', '[内置] 原生 C2 监听/载荷/任务')
+  AND action='ask' AND timeout_seconds=180 AND timeout_action='allow'`); err != nil {
+		return fmt.Errorf("builtin ask fail actions: %w", err)
 	}
 	return d.SetSetting(flag, "done")
 }

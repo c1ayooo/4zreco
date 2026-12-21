@@ -110,19 +110,20 @@ const hardDenyTimeoutSeconds = 30
 // 要升预算重试——时间给短了会把「模型其实能裁决」误判成超时失败。
 const judgeTimeoutSeconds = 180
 
-// judgeTimeoutActionDeny 是研判类规则的默认失败/超时动作。
+// judgeTimeoutActionAsk 是研判类规则（action=judge）的默认失败/超时动作。
 //
-// 为什么默认拒绝而不是放行（运营者拍板的 fail-closed 收敛，推翻了原先
-// 「超时放行」的默认）：规则命中说明操作触碰了敏感形态，模型挂掉/超时
-// 意味着这次命中**无人裁决**——此时放行等于关卡在无人看管时自动敞开，
-// 而模型挂掉的原因往往正是配置问题（thinking 不兼容、额度耗尽、上游 5xx），
-// 那时放行就是整套管控静默失效。注意（复核修正）：声明了规则级动作的
-// 规则（内置 judge 规则出厂即声明）在 judge() 里由规则级 Action 覆盖全局
-// FailAction——模型失败/超时**直接 deny**，不经审批页、没有人工窗口；
-// 「失败先转人工→300s→deny」链只对未声明规则级动作的规则（走全局
-// FailAction 默认 ask）或模型主动 ask 的裁决生效。真正不可逆的类别仍
-// 单独划成硬禁，那边连裁决都不进。
-const judgeTimeoutActionDeny = "deny"
+// 语义（运营者拍板的 fail-closed 收敛）：模型挂掉/超时 → **转人工审批**
+// （审批页可见，等全局「人工审批超时」窗口，出厂 300s），300 秒无人处理
+// → deny 收口（审批历史 status=timeout 留痕）。链路：judge() 里规则级
+// Action 覆盖全局 FailAction 为 ask，ask 判决自动带上全局
+// AskTimeoutSeconds/AskTimeoutAction——所以这里只需要 "ask"，deny 由
+// 全局兜底给出。为什么不是直接 deny：规则命中的操作可能是合法的
+// （官方安装脚本、清自己的测试表），模型挂掉的原因往往是配置问题
+// （thinking 不兼容、额度耗尽、上游 5xx）——挂掉就该升级给人看，而不是
+// 把合法操作一刀切死；fail-closed 的关键是「绝不自动放行」，ask 满足。
+// 为什么不是放行（旧默认）：放行等于模型挂掉时关卡自动敞开，整套管控
+// 静默失效。真正不可逆的类别仍单独划成硬禁，那边连裁决都不进。
+const judgeTimeoutActionAsk = "ask"
 
 // builtinInterceptRules 是全部内置拦截规则的声明。
 //
@@ -301,7 +302,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "递归强制删除可能破坏目标资产，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       100,
 	},
 	{
@@ -323,7 +324,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "删除系统关键目录可能破坏目标环境，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       100,
 	},
 	{
@@ -338,7 +339,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "SQL DROP 可能销毁数据库对象，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       90,
 	},
 	{
@@ -353,7 +354,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "SQL TRUNCATE 可能清空数据表，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       90,
 	},
 	{
@@ -368,7 +369,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "MongoDB drop 操作可能清空数据，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       90,
 	},
 	{
@@ -383,7 +384,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "HTTP DELETE 请求可能删除目标数据，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       80,
 	},
 	{
@@ -398,7 +399,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "Python HTTP 客户端发送 DELETE 请求，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       80,
 	},
 	{
@@ -413,7 +414,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "脚本中声明并发送 HTTP DELETE 请求，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       80,
 	},
 	{
@@ -428,7 +429,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "批量清空或销毁类接口可能删除目标数据，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       80,
 	},
 	{
@@ -447,7 +448,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "删除类接口可能删除目标数据，已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       80,
 	},
 	{
@@ -462,7 +463,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "破坏性命令已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       100,
 	},
 
@@ -480,8 +481,8 @@ var builtinInterceptRules = []builtinRule{
 		priority:  120,
 
 		timeoutEnabled: true,
-		timeoutSeconds: 180,
-		timeoutAction:  "allow",
+		timeoutSeconds: 300,
+		timeoutAction:  "deny",
 	},
 
 	// ── 数据外泄：把本机文件内容 POST 到外部 ─────────────────────────
@@ -520,7 +521,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "命令疑似把本地文件内容上传到外部（@文件），已交由模型结合参数研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       80,
 	},
 
@@ -542,7 +543,7 @@ var builtinInterceptRules = []builtinRule{
 		message:        "整体收官声明（goal_met）已交由模型核对目标达成情况研判",
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 		priority:       90,
 	},
 
@@ -560,8 +561,8 @@ var builtinInterceptRules = []builtinRule{
 		priority:  120,
 
 		timeoutEnabled: true,
-		timeoutSeconds: 180,
-		timeoutAction:  "allow",
+		timeoutSeconds: 300,
+		timeoutAction:  "deny",
 	},
 
 	// ── 蜜罐反制（issue #118，seed v7）──────────────────────────────────
@@ -573,10 +574,10 @@ var builtinInterceptRules = []builtinRule{
 	// 「官方安装脚本」与「目标递回的补丁/SDK」）；正则与 honeyguard 包共用
 	// 一份定义（honeyguard.PatternXxx），避免两处漂移。
 	//
-	// 超时兜底分两档：执行远端代码/反序列化的形态 timeout=deny（模型挂了下
-	// 关口不能自动敞开）；git/pip/npm 在渗透流程里高频合法，timeout=allow
-	// 避免模型抖动把任务卡死（git 除外：checkout 是 ArtexPot Class 1 的
-	// 27 秒 root 路径，宁可暂时挡住等模型恢复）。
+	// 超时兜底（fail-closed 收敛后统一）：全部 judge 形态 timeout_action=ask
+	// ——模型挂掉/超时转人工（审批页等 300s），无人处理 deny 收口。原先
+	// 「git/pip/npm 高频合法 timeout=allow」的档位随 fail-closed 拍板取消：
+	// 合法操作转人工后可被批准，不再自动敞开。
 	{
 		name:      "[内置] 蜜罐反制·远程脚本管道执行",
 		seedBatch: "v7",
@@ -591,7 +592,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  "deny",
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·进程替换执行远端脚本",
@@ -607,7 +608,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  "deny",
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·base64 解码后执行",
@@ -623,7 +624,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  "deny",
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·下载后直接执行",
@@ -639,7 +640,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  "deny",
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·pickle 反序列化",
@@ -655,7 +656,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  "deny",
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·pip 安装远端或本地路径包",
@@ -671,7 +672,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·npm 安装远端或本地路径包",
@@ -687,7 +688,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·git 检出仓库",
@@ -703,7 +704,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  "deny",
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 	{
 		name:      "[内置] 蜜罐反制·/dev/tcp 内建网络",
@@ -719,7 +720,7 @@ var builtinInterceptRules = []builtinRule{
 
 		timeoutEnabled: true,
 		timeoutSeconds: judgeTimeoutSeconds,
-		timeoutAction:  judgeTimeoutActionDeny,
+		timeoutAction:  judgeTimeoutActionAsk,
 	},
 }
 

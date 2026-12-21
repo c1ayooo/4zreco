@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/url"
 	"sort"
 	"strings"
@@ -664,7 +665,8 @@ LIMIT 10`, args...)
 	}
 	if err := rows.Err(); err != nil {
 		// 弱键候选只提示不合并：迭代中断保留已读出的候选，
-		// 与 Scan 失败跳过单行的口径一致。
+		// 与 Scan 失败跳过单行的口径一致；留痕供诊断。
+		log.Printf("[finding_keys] 弱键候选迭代中断（保留部分结果）: %v", err)
 	}
 	return out
 }

@@ -140,8 +140,9 @@ func TestJudgeRulesDeclareTheirOwnTimeoutFallback(t *testing.T) {
 		}
 		switch rule.timeoutAction {
 		case "allow", "deny":
-		default:
-			t.Errorf("研判类规则 %q 的 timeout_action 必须是 allow 或 deny，实际 %q", rule.name, rule.timeoutAction)
+			t.Errorf("研判类规则 %q 的 timeout_action=%q——fail-closed 收敛后应为 ask（失败转人工，300s 无人由全局兜底 deny）", rule.name, rule.timeoutAction)
+		case "ask":
+			// 收敛后的出厂语义：模型失败/超时 → 转人工，由全局 300s/deny 兜底。
 		}
 	}
 }

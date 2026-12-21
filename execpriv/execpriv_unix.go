@@ -152,8 +152,10 @@ func RunExecWrap(argv []string) {
 func applyWrapLandlock(dirs []string) {
 	// 工作目录继承：命令的 cwd 并入可写白名单（EvalSymlinks 得到真实路径，避免
 	// openat2(RESOLVE_NO_SYMLINKS) 拒绝符号链接组件；解析失败就只用白名单）。
+	// 根路径除外：面板 cwd=/ （容器 WORKDIR / 常见）时并入 "/" 会让策略校验
+	// 拒绝整条命令（wrapFail 126）；命令对 / 本身没有可写需求，跳过即可。
 	if cwd, err := os.Getwd(); err == nil {
-		if real, err := filepath.EvalSymlinks(cwd); err == nil {
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != "/" {
 			dirs = append(append([]string(nil), dirs...), real)
 		}
 	}

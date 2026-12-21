@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -271,7 +272,8 @@ func (s *ExplorationStore) existingAssetIDs(tx *sql.Tx, ids []int64) []int64 {
 	}
 	if err := rows.Err(); err != nil {
 		// 锚点校验是 best-effort：迭代中断保留已确认的 id（缺锚点只少一条
-		// 引用边，不挡节点写入），与查询失败退化为「全部跳过」的口径一致。
+		// 引用边，不挡节点写入），与查询失败退化为「全部跳过」的口径一致；留痕供诊断。
+		log.Printf("[exploration] 锚点校验迭代中断（保留部分结果）: %v", err)
 	}
 	return out
 }

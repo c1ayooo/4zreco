@@ -141,7 +141,9 @@ const defaultForm = (): RuleForm => ({
   message: "",
   timeout_enabled: true,
   timeout_seconds: 180,
-  timeout_action: "allow",
+  // 与后端 fail-closed 收敛一致：新规则的出厂姿态是超时拒绝（自定义规则
+  // 不在迁移范围，预填值就是它的出厂值）。
+  timeout_action: "deny",
 });
 
 // ---- small components ----
@@ -176,8 +178,8 @@ const defaultJudge = (): JudgeConfig => ({
   prompt: "",
   timeout_seconds: 180,
   fail_action: "ask",
-  ask_timeout_seconds: 180,
-  ask_timeout_action: "allow",
+  ask_timeout_seconds: 300,
+  ask_timeout_action: "deny",
 });
 
 function JudgeCard() {

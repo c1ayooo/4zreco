@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -124,7 +125,8 @@ WHERE task_id=$1 AND state='approved' AND source <> 'auto'`, taskID)
 		}
 		if err := rows.Err(); err != nil {
 			// 迭代中断：保留已解析的部分范围。缺行只会收紧覆盖判定（fail-closed），
-			// 与 Scan 失败跳过单行的 best-effort 口径一致。
+			// 与 Scan 失败跳过单行的 best-effort 口径一致；留痕供诊断。
+			log.Printf("[task_scope] 范围覆盖迭代中断（保留部分结果）: %v", err)
 		}
 		rows.Close()
 	}
@@ -157,6 +159,7 @@ FROM company_scope WHERE state='approved' AND company_id = ANY($1::bigint[])`, c
 	}
 	if err := rows.Err(); err != nil {
 		// 同上：迭代中断保留部分范围，缺行 fail-closed。
+		log.Printf("[task_scope] 范围覆盖迭代中断（保留部分结果）: %v", err)
 	}
 	return cov
 }
@@ -185,6 +188,7 @@ func (s *AssetStore) taskCompanyIDs(taskID int64) []int64 {
 	if err := rows.Err(); err != nil {
 		// 迭代中断：保留已读出的企业 id。少一个企业只会少一份覆盖证据，
 		// 收紧而非放行。
+		log.Printf("[task_scope] 企业覆盖迭代中断（保留部分结果）: %v", err)
 	}
 	return ids
 }
@@ -296,7 +300,6 @@ func (s *AssetStore) scopeCandidateCovered(cov scopeCoverage, cand TaskScope) (b
 	}
 	return false, ""
 }
-
 
 type TaskScope struct {
 	ID        int64  `json:"id"`
@@ -1321,6 +1324,7 @@ WHERE task_id=$1 AND state='approved' AND source <> 'auto'`, taskID)
 	if err := rows.Err(); err != nil {
 		// 迭代中断：保留已读出的部分基线。缺行只会收紧放行判定，
 		// 与查询失败返回空基线（空范围即全拒）同向 fail-closed。
+		log.Printf("[task_scope] 范围基线迭代中断（保留部分基线）: %v", err)
 	}
 	return b
 }

@@ -91,8 +91,8 @@ func TestMigrationSetsTimeoutForJudgeRules(t *testing.T) {
 		if secs <= 0 {
 			t.Errorf("规则 %q 迁移后 timeout_seconds=%v，应为正数", r.name, secs)
 		}
-		if act != "allow" && act != "deny" {
-			t.Errorf("规则 %q 迁移后 timeout_action=%q，应为 allow 或 deny", r.name, act)
+		if act != "ask" {
+			t.Errorf("研判类规则 %q 迁移后 timeout_action=%q，应为 ask（失败转人工，由全局 300s/deny 兜底）", r.name, act)
 		}
 	}
 }
