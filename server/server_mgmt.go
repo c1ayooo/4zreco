@@ -1512,6 +1512,26 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "解压后缺少 SKILL.md")
 		return
 	}
+	// 权限归一（上游 #1814 同源）：MkdirTemp 落 0700，rename 原样带入——面板以
+	// root 运行而 agent 进程经 execpriv 降权（或 hardened compose 的 10001）时，
+	// SKILL.md 之外的所有文件对执行者不可读。目录 0755、文件 0644。
+	_ = os.Chmod(tmp, 0o755)
+	_ = filepath.Walk(tmp, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if p == tmp {
+			return nil
+		}
+		if info.IsDir() {
+			_ = os.Chmod(p, 0o755)
+		} else if !info.Mode().IsRegular() {
+			_ = os.RemoveAll(p)
+		} else {
+			_ = os.Chmod(p, 0o644)
+		}
+		return nil
+	})
 
 	// 覆盖安装：旧目录先改名备份，新目录成功后再清理；换名失败则恢复旧目录。
 	// 直接 RemoveAll 再安装，一旦 Rename 失败（磁盘满/权限）旧技能就永久丢了。

@@ -84,6 +84,18 @@ func TruncateHTML(s string, max int) string {
 	if amp := strings.LastIndex(cut, "&"); amp >= 0 && !strings.Contains(cut[amp:], ";") {
 		cut = cut[:amp]
 	}
+	// 回退会吃掉 TruncateRunes 追加的省略号，被截断的消息看起来就像完整的
+	// （上游 #1746 第 2 条，同源代码）。补回省略号并保证仍在限内。
+	if cut != s && !strings.HasSuffix(cut, "…") {
+		runes := []rune(cut)
+		if max <= 1 {
+			cut = string(runes[:max])
+		} else if len(runes) < max {
+			cut = cut + "…"
+		} else {
+			cut = string(runes[:max-1]) + "…"
+		}
+	}
 	return cut
 }
 

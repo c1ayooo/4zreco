@@ -1332,7 +1332,7 @@ export interface Settings {
   tavily_key_set: boolean;
   // DeepSeek 独立搜索凭据：base_url 明文回显（空=回退激活 LLM 配置）；key 只回显是否已设。
   web_search_base_url?: string;
-  // scope_auto_approve：Agent 申请范围的自动批准口径（off/covered/all，默认 all）。
+  // scope_auto_approve：Agent 申请范围的自动批准口径（off/covered/all，默认 covered）。
   scope_auto_approve?: string;
   web_search_api_key_set?: boolean;
   web_search_model?: string; // 兼容保留：原生搜索接口不使用模型

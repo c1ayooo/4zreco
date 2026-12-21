@@ -53,7 +53,7 @@ export default function SystemSettingsPage() {
   const { t, tf } = useT();
   // A2 分区化：默认只显示日常设置项；开关打开后追加高级卡（约束注入/预算/压缩/实验等）。
   const [showAdvanced, setShowAdvanced] = React.useState(false);
-  // scope_auto_approve（Agent 自主审批）：off/covered/all，默认 all（与内部版一致）。
+  // scope_auto_approve（Agent 自主审批）：off/covered/all，默认 covered（上游 #1695 后收紧）。
   const [scopeAutoApprove, setScopeAutoApprove] = React.useState("all");
   const [_trafficCapture, setTrafficCapture] = React.useState(false);
   const [trafficMode, setTrafficMode] = React.useState<"off" | "evidence" | "full">("off");
@@ -144,7 +144,7 @@ export default function SystemSettingsPage() {
     setBraveKeySet(!!s.brave_key_set);
     setTavilyKeySet(!!s.tavily_key_set);
     setDsBaseUrl(s.web_search_base_url ?? "");
-    setScopeAutoApprove(s.scope_auto_approve || "all");
+    setScopeAutoApprove(s.scope_auto_approve || "covered");
     setDsKeySet(!!s.web_search_api_key_set);
     setProxyInput(s.web_search_proxy ?? "");
     setGlobalProxyInput(s.global_proxy ?? "");

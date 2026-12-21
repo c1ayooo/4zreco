@@ -9,6 +9,7 @@ package guard
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"regexp"
@@ -151,12 +152,49 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 		}
 		_ = json.Unmarshal(ev.Input, &in)
 		cmdField, cmd = "command", in.Command
-	case "shell_send":
+	case "Monitor":
+		// SDK 后台任务同样是执行面（已入拦截启用集）：审计与蜜罐扫描要看到
+		// 它的命令，否则后台跑的东西对审计不可见（上游 #1746 第 3 条）。
 		var in struct {
-			Text string `json:"text"`
+			Command string `json:"command"`
 		}
 		_ = json.Unmarshal(ev.Input, &in)
-		cmdField, cmd = "text", in.Text
+		cmdField, cmd = "command", in.Command
+	case "shell_send":
+		// 交互输入可组合发送（text/keys/hex/paste 按序执行）：只记 text 会把
+		// hex/paste 通道的输入漏出审计（上游 #1746 第 3 条）。按发送顺序拼接
+		// 展示（hex 解码成可读字节；解不开保留原样），蜜罐扫描因此也能看到
+		// 这些通道的内容。
+		var in struct {
+			Text   string   `json:"text"`
+			Keys   []string `json:"keys"`
+			Hex    []string `json:"hex"`
+			Paste  string   `json:"paste"`
+			Submit bool     `json:"submit"`
+		}
+		_ = json.Unmarshal(ev.Input, &in)
+		cmdField = "text"
+		var parts []string
+		if in.Text != "" {
+			parts = append(parts, in.Text)
+		}
+		if len(in.Keys) > 0 {
+			parts = append(parts, "[keys:"+strings.Join(in.Keys, " ")+"]")
+		}
+		for _, h := range in.Hex {
+			if dec, err := hex.DecodeString(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(h), "0x"))); err == nil && len(dec) > 0 {
+				parts = append(parts, string(dec))
+			} else {
+				parts = append(parts, h)
+			}
+		}
+		if in.Paste != "" {
+			parts = append(parts, in.Paste)
+		}
+		if in.Submit {
+			parts = append(parts, "\\r")
+		}
+		cmd = strings.Join(parts, "")
 	}
 	// OPSEC 执行器兜底（内部版 v0.10.13/15 移植）：扫描器命令缺 UA 时在执行前补上
 	// 平台统一 UA——提示词层（ops_tails）是引导，这里是兜底；shell_send 交互会话

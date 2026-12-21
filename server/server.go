@@ -5683,19 +5683,21 @@ func normalizeScopeAutoApprove(v string) string {
 	}
 }
 
-// scopeAutoApproveFromPG 读取自动批准策略；公开版缺省 all（与内部版一致：
-// Agent 申请即批准，危险范围校验仍生效，错的/过宽的可由 remove_task_scope 撤回）。
+// scopeAutoApproveFromPG 读取自动批准策略；缺省 covered（2026-12-21 起，对齐
+// 上游 #1695 的安全结论：agent 申请即时全量批准 = 提示注入可把任务带出授权
+// 范围。covered 只自动批准落在运营者已批准归属内的申请，其余落 pending 等人）。
+// 旧行为可用 ZRECO_SCOPE_AUTO_APPROVE=all 或设置页恢复。
 // ZRECO_SCOPE_AUTO_APPROVE 可覆盖数据库设置。
 func scopeAutoApproveFromPG(pg *db.DB) string {
 	if v := strings.TrimSpace(envcompat.Get("SCOPE_AUTO_APPROVE")); v != "" {
 		return normalizeScopeAutoApprove(v)
 	}
 	if pg == nil {
-		return "all"
+		return "covered"
 	}
 	v, ok, err := pg.GetSetting("scope_auto_approve")
 	if err != nil || !ok {
-		return "all"
+		return "covered"
 	}
 	return normalizeScopeAutoApprove(v)
 }
