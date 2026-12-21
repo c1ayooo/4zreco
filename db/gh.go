@@ -307,10 +307,10 @@ func ghFindingWhere(flt GhFindingFilter) (string, []any) {
 		add("query_id =", flt.QueryID)
 	}
 	if q := strings.TrimSpace(flt.Q); q != "" {
-		like := "%" + q + "%"
+		like := "%" + likeEscape(q) + "%"
 		args = append(args, like, like, like)
 		conds = append(conds, fmt.Sprintf(
-			"(repo ILIKE $%d OR path ILIKE $%d OR rule_name ILIKE $%d)", len(args)-2, len(args)-1, len(args)))
+			"(repo ILIKE $%d ESCAPE '\\' OR path ILIKE $%d ESCAPE '\\' OR rule_name ILIKE $%d ESCAPE '\\')", len(args)-2, len(args)-1, len(args)))
 	}
 	if len(conds) == 0 {
 		return "", nil

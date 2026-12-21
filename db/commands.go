@@ -33,8 +33,8 @@ func commandFilter(expID *int64, q string) (string, []any, int) {
 		argN++
 	}
 	if q != "" {
-		where += fmt.Sprintf(` AND (u.tool ILIKE $%d OR u.detail ILIKE $%d)`, argN, argN)
-		args = append(args, "%"+q+"%")
+		where += fmt.Sprintf(` AND (u.tool ILIKE $%d ESCAPE '\' OR u.detail ILIKE $%d ESCAPE '\')`, argN, argN)
+		args = append(args, "%"+likeEscape(q)+"%")
 		argN++
 	}
 	return where, args, argN
@@ -253,8 +253,8 @@ func (d *DB) ListLLMRecords(model, session, task string, page, size int) ([]LLMR
 		argN++
 	}
 	if session != "" {
-		where += fmt.Sprintf(` AND session_id ILIKE $%d`, argN)
-		args = append(args, "%"+session+"%")
+		where += fmt.Sprintf(` AND session_id ILIKE $%d ESCAPE '\'`, argN)
+		args = append(args, "%"+likeEscape(session)+"%")
 		argN++
 	}
 	if task != "" {

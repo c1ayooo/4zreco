@@ -17,6 +17,16 @@ func cleanupTestDB(t *testing.T) (*DB, int64) {
 		d.Close()
 		t.Fatal(err)
 	}
+	// 共享测试库里可能有上一轮/其它包测试残留的 pending 作业（实测：server 包
+	// manager_delete_files_test 泄漏的 files 作业，worker 跨 data dir 拒绝清理、
+	// 30s 退避后永远回到 pending）。ClaimCleanupJob 是全表按 id 领取、不分任务，
+	// 任何残留都会先于本测试刚入队的作业被领走，状态机断言就会拿到别人的作业。
+	// db 包 TestMain 持有 7337741002 advisory 锁且 -p 1 串行：此刻没有其它进程
+	// 在消费这张表，清空安全。
+	if _, err := d.Exec(`DELETE FROM cleanup_jobs`); err != nil {
+		d.Close()
+		t.Fatal(err)
+	}
 	taskID := time.Now().UnixNano()
 	t.Cleanup(func() {
 		_, _ = d.Exec(`DELETE FROM cleanup_jobs WHERE task_id=$1`, taskID)

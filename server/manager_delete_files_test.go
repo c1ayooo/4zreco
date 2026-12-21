@@ -189,6 +189,11 @@ func TestManagerDeleteTaskRestoresFilesAndTrafficWhenPostgresDeleteFails(t *test
 		_, _ = m.pg.Exec(fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON tasks`, triggerName))
 		_, _ = m.pg.Exec(fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, functionName))
 		_, _ = m.DeleteTask(task.ID, DeleteTaskOptions{DeleteAssets: true, DeleteTraffic: true, DeleteFiles: true})
+		// 强制失败的首次删除会暂存文件并入队 files 清理作业；这个 stage_dir 在
+		// 本进程 data dir 下，共享库里留着它，其它轮次/包的 worker 必然拒绝
+		// 清理（跨 data dir fail-closed）、30s 退避后永远回到 pending——和
+		// cleanup_worker_test.go 一样按 task_id 清掉，不泄漏给共享库。
+		_, _ = m.pg.Exec(`DELETE FROM cleanup_jobs WHERE task_id=$1`, taskID)
 	}
 	t.Cleanup(cleanupDB)
 
