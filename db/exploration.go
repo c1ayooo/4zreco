@@ -1477,6 +1477,18 @@ WHERE exploration_id=$1 AND kind='intent' AND state IN ('open','running'))`, s.e
 	return exists, err
 }
 
+// HasPausedIntent reports whether this exploration has a paused intent waiting
+// for the operator (上游 #1747 同源：有暂停意图在等人时，goal_met/自动收尾不得
+// 把任务标成终态——否则收尾后恢复入口随终态关闭，暂停意图永远等不到人)。
+// 与 HasActiveIntent 分开：planner「探索已停摆」的判定刻意不数 paused（只挂起
+// 的方向不该逼 planner 补新方向），只有收尾闸门需要把它当「在等」。
+func (s *ExplorationStore) HasPausedIntent() (bool, error) {
+	var exists bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM exploration_nodes
+WHERE exploration_id=$1 AND kind='intent' AND state='paused')`, s.expID).Scan(&exists)
+	return exists, err
+}
+
 // HasOpenGoal reports whether this exploration still has any goal in state 'open'.
 // false ⇒ 所有目标已 met/abandoned（或本任务无目标）⇒ 进入 goalless（人工直投）分支：
 // planner 停跑，任务是否结束改由 frontier 是否抽干决定。met 与 abandoned 都算"已了结"。

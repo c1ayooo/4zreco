@@ -203,6 +203,16 @@ func (e *Engine) maybePendingSettle(ctx context.Context, t *Task) bool {
 			log.Printf("[settle] task %s 挂起收尾(%s)等待在跑意图结束", t.ID, reason)
 			return false
 		}
+		// 上游 #1747 同源：暂停意图在等运营者裁决，不算「在跑」但收尾同样要
+		// 挂起——任务标终态后恢复入口关闭，暂停意图永远等不到人。
+		paused, perr := t.Store.HasPausedIntent()
+		if perr != nil {
+			return false
+		}
+		if paused {
+			log.Printf("[settle] task %s 挂起收尾(%s)等待暂停意图恢复", t.ID, reason)
+			return false
+		}
 	}
 	// goal_met 是 planner 基于「当时」的目标集下的判定，而新增目标先落库、再由
 	// NotifyGoal 追加内存触发，两者之间有窗口；按旧目标集收尾会把刚加的目标连同

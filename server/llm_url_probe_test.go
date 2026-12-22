@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,18 @@ import (
 )
 
 // TestLLMURLHintHandler 验证只读提示端点：归一 + 协议建议 + 备选地址。
+// 模型端点守卫（B3）默认拒绝回环目标：本地 httptest 的 host:port 逐个进白名单。
+func whitelistProbeTarget(t *testing.T, urls ...string) {
+	t.Helper()
+	var hosts []string
+	for _, u := range urls {
+		if pu, err := neturl.Parse(u); err == nil && pu.Host != "" {
+			hosts = append(hosts, pu.Host)
+		}
+	}
+	t.Setenv("ZRECO_LLM_PRIVATE_ENDPOINTS", strings.Join(hosts, ","))
+}
+
 func TestLLMURLHintHandler(t *testing.T) {
 	s := &Server{m: &Manager{}}
 	post := func(body map[string]any) map[string]any {
@@ -106,6 +119,7 @@ func TestLLMProbeLocal(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
+	whitelistProbeTarget(t, srv.URL)
 
 	oldChat := llmProbeChat
 	t.Cleanup(func() { llmProbeChat = oldChat })
@@ -129,8 +143,8 @@ func TestLLMProbeLocal(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	var out struct {
-		OK      bool `json:"ok"`
-		Best    struct {
+		OK   bool `json:"ok"`
+		Best struct {
 			Provider string `json:"provider"`
 			BaseURL  string `json:"base_url"`
 			Reply    string `json:"reply"`
@@ -179,6 +193,7 @@ func TestLLMProbeNoModelUsesModelsStage(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
+	whitelistProbeTarget(t, srv.URL)
 	oldChat := llmProbeChat
 	t.Cleanup(func() { llmProbeChat = oldChat })
 	llmProbeChat = func(ctx context.Context, cfg agent.Config) (time.Duration, string, error) {
@@ -209,6 +224,7 @@ func TestLLMProbeFailurePaths(t *testing.T) {
 		http.Error(w, "denied", http.StatusForbidden)
 	}))
 	defer srv.Close()
+	whitelistProbeTarget(t, srv.URL)
 	oldChat := llmProbeChat
 	t.Cleanup(func() { llmProbeChat = oldChat })
 	llmProbeChat = func(ctx context.Context, cfg agent.Config) (time.Duration, string, error) {
