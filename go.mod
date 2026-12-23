@@ -86,9 +86,11 @@ require (
 )
 
 // norma 为本项目核心 agent 基建，原上游 github.com/Autumn-27/norma 曾发生仓库删除。
-// 将解析重定向到维护者 fork（内容 = 上游 v0.4.4，fork 内 module 声明保持原路径），彻底解耦单点依赖。
-// 版本号里的旧名是上游已发布的 tag，不能跟着本项目改名（rename-compat）。
-replace github.com/Autumn-27/norma => github.com/chu0119/Norma v0.4.7-pojun.1 // rename-compat
+// 将解析重定向到自有 fork（c1ayooo/Norma 分支 4zreco，fork 内 module 声明保持
+// 原路径，下游 import 不变），彻底解耦单点依赖。内容 = 上游 v0.4.6 + 原生图片
+// 输入 + MCP instructions + DeepSeek 原生搜索补丁。tag 已被 Go 模块代理消费，
+// 不可改指、不可删。
+replace github.com/Autumn-27/norma => github.com/c1ayooo/Norma v0.4.7-4zreco.1
 
 // 4zrecon 自 v0.1.0 起发布为可拉取模块（此前 replace 指向本地兄弟目录 ../4zrecon，
 // CI/发版机器上不存在该目录，go build 必失败）。
