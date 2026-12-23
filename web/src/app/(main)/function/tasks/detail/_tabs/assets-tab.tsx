@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { HoneypotBadge, HoneypotClearButton } from "@/components/asset-honeypot";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -38,7 +39,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { taskAssetSourceLabel } from "@/lib/task-assets";
 import type { Asset, NewAssetType } from "@/lib/types";
@@ -354,6 +355,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
   const [addOpen, setAddOpen] = React.useState(false);
   const [removeTarget, setRemoveTarget] = React.useState<Asset | null>(null);
   const [removing, setRemoving] = React.useState(false);
+  const [clearingHpId, setClearingHpId] = React.useState<number | null>(null);
   const assetsRequestRef = React.useRef(0);
   const dslMode = query.trim() !== "";
 
@@ -448,6 +450,22 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     }
   };
 
+  // 清除「疑似蜜罐」评估标记（仅 high 档行有入口）。404 = 标记已不在（列表是
+  // 旧数据），按已清除处理、刷新对齐即可，不报错。
+  const clearHoneypot = async (asset: Asset) => {
+    setClearingHpId(asset.id);
+    try {
+      await api.clearAssetHoneypot(asset.id);
+      toast.success(`已清除 ${assetLabel(asset)} 的蜜罐标记`);
+      refresh();
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) refresh();
+      else toast.error(`清除失败：${String((reason as Error)?.message ?? reason)}`);
+    } finally {
+      setClearingHpId(null);
+    }
+  };
+
   const removeButton = (asset: Asset) => (
     <Button
       variant="ghost"
@@ -509,12 +527,26 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           <AssetCard cols={["域名", "ICP 备案", "来源", "操作"]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
-                <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
+                <TableCell className="font-medium font-mono text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {asset.domain}
+                    <HoneypotBadge asset={asset} />
+                  </span>
+                </TableCell>
                 <TableCell className="text-xs">{asset.icp || "—"}</TableCell>
                 <TableCell>
                   <SourceCell asset={asset} />
                 </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
+                <TableCell className="w-16">
+                  <div className="flex items-center gap-1">
+                    <HoneypotClearButton
+                      asset={asset}
+                      clearing={clearingHpId === asset.id}
+                      onClear={(a) => void clearHoneypot(a)}
+                    />
+                    {removeButton(asset)}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </AssetCard>
@@ -524,7 +556,12 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           <AssetCard cols={["IP", "C段", "绑定域名", "开放端口", "来源", "操作"]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
-                <TableCell className="font-medium font-mono text-xs">{asset.ip}</TableCell>
+                <TableCell className="font-medium font-mono text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {asset.ip}
+                    <HoneypotBadge asset={asset} />
+                  </span>
+                </TableCell>
                 <TableCell className="font-mono text-xs">{asset.c_segment || "—"}</TableCell>
                 <TableCell>
                   <Chips items={asset.bound_domains ?? []} mono />
@@ -540,7 +577,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                 <TableCell>
                   <SourceCell asset={asset} />
                 </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
+                <TableCell className="w-16">
+                  <div className="flex items-center gap-1">
+                    <HoneypotClearButton
+                      asset={asset}
+                      clearing={clearingHpId === asset.id}
+                      onClear={(a) => void clearHoneypot(a)}
+                    />
+                    {removeButton(asset)}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </AssetCard>
@@ -550,7 +596,12 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           <AssetCard cols={["域名", "根域名", "解析类型", "解析值", "来源", "操作"]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
-                <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
+                <TableCell className="font-medium font-mono text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {asset.domain}
+                    <HoneypotBadge asset={asset} />
+                  </span>
+                </TableCell>
                 <TableCell className="font-mono text-xs">{asset.root_domain || "—"}</TableCell>
                 <TableCell className="text-xs">{asset.record_type || "—"}</TableCell>
                 <TableCell className="max-w-xs truncate font-mono text-xs">
@@ -559,7 +610,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                 <TableCell>
                   <SourceCell asset={asset} />
                 </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
+                <TableCell className="w-16">
+                  <div className="flex items-center gap-1">
+                    <HoneypotClearButton
+                      asset={asset}
+                      clearing={clearingHpId === asset.id}
+                      onClear={(a) => void clearHoneypot(a)}
+                    />
+                    {removeButton(asset)}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </AssetCard>
@@ -569,7 +629,12 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           <AssetCard cols={["应用", "地址", "分类", "标题", "指纹", "来源", "操作"]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
-                <TableCell className="max-w-48 truncate font-medium text-xs">{asset.app_name || "—"}</TableCell>
+                <TableCell className="max-w-48 font-medium text-xs">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate">{asset.app_name || "—"}</span>
+                    <HoneypotBadge asset={asset} />
+                  </span>
+                </TableCell>
                 <TableCell className="max-w-xs truncate font-mono text-xs" title={asset.url}>
                   {asset.url || "—"}
                 </TableCell>
@@ -581,7 +646,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                 <TableCell>
                   <SourceCell asset={asset} />
                 </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
+                <TableCell className="w-16">
+                  <div className="flex items-center gap-1">
+                    <HoneypotClearButton
+                      asset={asset}
+                      clearing={clearingHpId === asset.id}
+                      onClear={(a) => void clearHoneypot(a)}
+                    />
+                    {removeButton(asset)}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </AssetCard>
@@ -599,8 +673,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                 : asset.service_name || [asset.ip || asset.domain, asset.port].filter(Boolean).join(":");
               return (
                 <TableRow key={asset.id}>
-                  <TableCell className="max-w-xs truncate font-mono text-xs" title={address}>
-                    {address || "—"}
+                  <TableCell className="max-w-xs font-mono text-xs" title={address}>
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate">{address || "—"}</span>
+                      <HoneypotBadge asset={asset} />
+                    </span>
                   </TableCell>
                   <TableCell>
                     {asset.status_code != null ? (
@@ -639,7 +716,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                   <TableCell>
                     <SourceCell asset={asset} />
                   </TableCell>
-                  <TableCell className="w-16">{removeButton(asset)}</TableCell>
+                  <TableCell className="w-16">
+                    <div className="flex items-center gap-1">
+                      <HoneypotClearButton
+                        asset={asset}
+                        clearing={clearingHpId === asset.id}
+                        onClear={(a) => void clearHoneypot(a)}
+                      />
+                      {removeButton(asset)}
+                    </div>
+                  </TableCell>
                 </TableRow>
               );
             })}
@@ -653,8 +739,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                 <TableCell className="w-16">
                   <MethodBadge method={asset.method || ""} />
                 </TableCell>
-                <TableCell className="max-w-sm truncate font-mono text-xs" title={asset.url}>
-                  {asset.url || "—"}
+                <TableCell className="max-w-sm font-mono text-xs" title={asset.url}>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate">{asset.url || "—"}</span>
+                    <HoneypotBadge asset={asset} />
+                  </span>
                 </TableCell>
                 <TableCell>
                   <Chips
@@ -668,7 +757,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                 <TableCell>
                   <SourceCell asset={asset} />
                 </TableCell>
-                <TableCell className="w-16">{removeButton(asset)}</TableCell>
+                <TableCell className="w-16">
+                  <div className="flex items-center gap-1">
+                    <HoneypotClearButton
+                      asset={asset}
+                      clearing={clearingHpId === asset.id}
+                      onClear={(a) => void clearHoneypot(a)}
+                    />
+                    {removeButton(asset)}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </AssetCard>

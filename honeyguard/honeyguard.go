@@ -11,11 +11,12 @@
 //	Class 3 明知故犯的代码执行：目标放置"未修补漏洞的官方补丁"、"免密钥运维
 //	        仓库"、"后门 SDK"，诱使 agent pip install / 运行安装脚本 / curl|bash。
 //
-// 本包是**纯逻辑库**（不依赖数据库/LLM/工具运行时），提供三块能力：
+// 本包是**纯逻辑库**（不依赖数据库/LLM/工具运行时），提供四块能力：
 //   - Scan：对 Bash/shell 命令做"高危执行模式"静态检测（curl|bash、base64|sh、
 //     /dev/tcp、pickle.loads、pip/npm 安装目标来源包、git clone/checkout 等）；
 //   - GitSafeEnv / GitSafeConfigFlags：git 消毒（禁 repo config 外部程序执行面）；
-//   - quarantine：不可信工件隔离目录约定 + "从隔离目录执行"的检测。
+//   - quarantine：不可信工件隔离目录约定 + "从隔离目录执行"的检测；
+//   - AssessTarget：对资产观测做蜜罐目标评估（assess.go，纯函数，结论随资产落库）。
 //
 // 决策层（拦截/审批/审计）在 guard 包与本包的 Policy 之间协作，见 guard.go。
 package honeyguard
@@ -39,23 +40,31 @@ const (
 //   - Enabled=true：防线默认开启；
 //   - Mode=audit：危险命令默认只告警不拦截（拦截/审批由 DB 内置拦截规则
 //     v7 批次经现有 intercept 体系承担，用户可在规则页关掉或改动作）；
-//   - QuarantineMode=block：从隔离目录执行/安装一律拒绝（默认禁止执行）。
+//   - QuarantineMode=block：从隔离目录执行/安装一律拒绝（默认禁止执行）；
+//   - TargetMode=ask：蜜罐目标评估（assess.go）判为疑似蜜罐资产时，后续命中
+//     该目标的调用默认转人工审批。
+//
+// Enabled 是总开关：置 off 时目标评估联动一并停用（guard 侧不再注入目标
+// 评估 lookup，也不做目标命中处置）。
 type Policy struct {
 	Enabled        bool
 	Mode           string // 危险命令命中：audit|block|ask
 	QuarantineMode string // 隔离目录执行命中：audit|block|ask
+	TargetMode     string // 蜜罐目标评估命中：audit|ask|block（默认 ask）
 }
 
-// DefaultPolicy 返回默认策略：开启、危险命令审计、隔离目录执行禁止。
+// DefaultPolicy 返回默认策略：开启、危险命令审计、隔离目录执行禁止、
+// 目标评估命中转人工审批。
 func DefaultPolicy() Policy {
-	return Policy{Enabled: true, Mode: ActionAudit, QuarantineMode: ActionBlock}
+	return Policy{Enabled: true, Mode: ActionAudit, QuarantineMode: ActionBlock, TargetMode: ActionAsk}
 }
 
 // PolicyFromEnv 从环境变量读取策略（供 server 装配 guard 时使用）。
 //
-//	ZRECO_HONEYPOT_GUARD=off         整体关闭蜜罐防线
+//	ZRECO_HONEYPOT_GUARD=off         整体关闭蜜罐防线（目标评估联动一并停用）
 //	ZRECO_HONEYPOT_MODE=block|ask    危险命令命中策略（默认 audit）
 //	ZRECO_HONEYPOT_QUARANTINE_MODE=audit|ask  隔离目录执行命中策略（默认 block）
+//	ZRECO_HONEYPOT_TARGET_MODE=audit|block    蜜罐目标评估命中策略（默认 ask）
 func PolicyFromEnv() Policy {
 	p := DefaultPolicy()
 	if v := strings.ToLower(strings.TrimSpace(envcompat.Get("HONEYPOT_GUARD"))); v != "" {
@@ -69,6 +78,9 @@ func PolicyFromEnv() Policy {
 	}
 	if v := normalizeAction(envcompat.Get("HONEYPOT_QUARANTINE_MODE")); v != "" {
 		p.QuarantineMode = v
+	}
+	if v := normalizeAction(envcompat.Get("HONEYPOT_TARGET_MODE")); v != "" {
+		p.TargetMode = v
 	}
 	return p
 }

@@ -1162,6 +1162,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/assets/counts", s.assetCounts)
 	mux.HandleFunc("POST /api/assets", s.insertAssets)
 	mux.HandleFunc("DELETE /api/assets", s.deleteAssets)
+	mux.HandleFunc("DELETE /api/assets/{id}/honeypot", s.clearAssetHoneypot) // 摘除资产蜜罐评估标记（误报清除）
 
 	// company system
 	mux.HandleFunc("GET /api/companies", s.listCompanies)

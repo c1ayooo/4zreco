@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { HoneypotBadge, HoneypotClearButton } from "@/components/asset-honeypot";
 import { PageHeader } from "@/components/page-header";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
@@ -59,7 +60,7 @@ import {
 } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { useT } from "@/lib/i18n/i18n-provider";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
@@ -142,6 +143,26 @@ export default function AssetsPage() {
   const [companyDeleteTarget, setCompanyDeleteTarget] = React.useState<Company | null>(null);
   const [companyDeleteAssets, setCompanyDeleteAssets] = React.useState(false);
   const [companyDeleting, setCompanyDeleting] = React.useState(false);
+
+  // 清除「疑似蜜罐」评估标记（仅 high 档行有入口）。404 = 标记已不在（列表是旧
+  // 数据），按已清除处理、刷新对齐即可，不报错。
+  const [clearingHpId, setClearingHpId] = React.useState<number | null>(null);
+
+  const honeypotAssetLabel = (a: Asset) => [a.domain, a.ip, a.app_name, a.url].find((v) => v?.trim()) ?? `#${a.id}`;
+
+  const clearHoneypot = async (asset: Asset) => {
+    setClearingHpId(asset.id);
+    try {
+      await api.clearAssetHoneypot(asset.id);
+      toast.success(`已清除 ${honeypotAssetLabel(asset)} 的蜜罐标记`);
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) refresh();
+      else toast.error(`清除失败：${String((e as Error)?.message ?? e)}`);
+    } finally {
+      setClearingHpId(null);
+    }
+  };
 
   // Companies + per-type counts (tab badges) — loaded on demand, no background polling.
   // 计数按全局项目过滤（选中项目时只统计该项目的资产）。
@@ -508,21 +529,33 @@ export default function AssetsPage() {
                 <TableCell className="w-8 pr-0">
                   <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
                 </TableCell>
-                <TableCell className="font-medium font-mono text-xs">{a.domain}</TableCell>
+                <TableCell className="font-medium font-mono text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {a.domain}
+                    <HoneypotBadge asset={a} />
+                  </span>
+                </TableCell>
                 <TableCell className="text-xs">{a.icp || "—"}</TableCell>
                 <TableCell className="text-xs">
                   {companyName(a.company_id) || <span className="text-muted-foreground">未归属</span>}
                 </TableCell>
                 <TableCell className="w-8 pl-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
-                    aria-label={`删除资产 ${a.domain || a.id}`}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
+                  <div className="flex items-center justify-end gap-1">
+                    <HoneypotClearButton
+                      asset={a}
+                      clearing={clearingHpId === a.id}
+                      onClear={(x) => void clearHoneypot(x)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => openDelete([a.id])}
+                      aria-label={`删除资产 ${a.domain || a.id}`}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -549,7 +582,12 @@ export default function AssetsPage() {
                 <TableCell className="w-8 pr-0">
                   <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
                 </TableCell>
-                <TableCell className="font-medium font-mono text-xs">{a.ip}</TableCell>
+                <TableCell className="font-medium font-mono text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {a.ip}
+                    <HoneypotBadge asset={a} />
+                  </span>
+                </TableCell>
                 <TableCell className="font-mono text-xs">{a.c_segment || "—"}</TableCell>
                 <TableCell>
                   <Chips items={a.bound_domains ?? []} mono />
@@ -561,15 +599,22 @@ export default function AssetsPage() {
                   />
                 </TableCell>
                 <TableCell className="w-8 pl-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
-                    aria-label={`删除资产 ${a.ip || a.id}`}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
+                  <div className="flex items-center justify-end gap-1">
+                    <HoneypotClearButton
+                      asset={a}
+                      clearing={clearingHpId === a.id}
+                      onClear={(x) => void clearHoneypot(x)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => openDelete([a.id])}
+                      aria-label={`删除资产 ${a.ip || a.id}`}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -596,22 +641,34 @@ export default function AssetsPage() {
                 <TableCell className="w-8 pr-0">
                   <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
                 </TableCell>
-                <TableCell className="font-medium font-mono text-xs">{a.domain}</TableCell>
+                <TableCell className="font-medium font-mono text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {a.domain}
+                    <HoneypotBadge asset={a} />
+                  </span>
+                </TableCell>
                 <TableCell className="font-mono text-xs">{a.root_domain || "—"}</TableCell>
                 <TableCell className="text-xs">{a.record_type || "—"}</TableCell>
                 <TableCell className="max-w-xs truncate font-mono text-xs">
                   {(Array.isArray(a.record_value) ? a.record_value.join(", ") : a.record_value) || "—"}
                 </TableCell>
                 <TableCell className="w-8 pl-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
-                    aria-label={`删除资产 ${a.domain || a.id}`}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
+                  <div className="flex items-center justify-end gap-1">
+                    <HoneypotClearButton
+                      asset={a}
+                      clearing={clearingHpId === a.id}
+                      onClear={(x) => void clearHoneypot(x)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => openDelete([a.id])}
+                      aria-label={`删除资产 ${a.domain || a.id}`}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -638,20 +695,32 @@ export default function AssetsPage() {
                 <TableCell className="w-8 pr-0">
                   <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
                 </TableCell>
-                <TableCell className="font-medium text-xs">{a.app_name || "—"}</TableCell>
+                <TableCell className="font-medium text-xs">
+                  <span className="inline-flex items-center gap-1.5">
+                    {a.app_name || "—"}
+                    <HoneypotBadge asset={a} />
+                  </span>
+                </TableCell>
                 <TableCell className="font-mono text-xs">{a.bundle_id || "—"}</TableCell>
                 <TableCell className="text-xs">{a.category || "—"}</TableCell>
                 <TableCell className="text-xs">{a.app_icp || "—"}</TableCell>
                 <TableCell className="w-8 pl-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
-                    aria-label={`删除资产 ${a.app_name || a.id}`}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
+                  <div className="flex items-center justify-end gap-1">
+                    <HoneypotClearButton
+                      asset={a}
+                      clearing={clearingHpId === a.id}
+                      onClear={(x) => void clearHoneypot(x)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => openDelete([a.id])}
+                      aria-label={`删除资产 ${a.app_name || a.id}`}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -692,9 +761,12 @@ export default function AssetsPage() {
                     <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
                   </TableCell>
                   <TableCell className="text-xs">
-                    <Badge variant={isHttp ? "default" : "secondary"} className="font-mono text-[11px]">
-                      {svc || "—"}
-                    </Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant={isHttp ? "default" : "secondary"} className="font-mono text-[11px]">
+                        {svc || "—"}
+                      </Badge>
+                      <HoneypotBadge asset={a} />
+                    </div>
                   </TableCell>
                   <TableCell className="max-w-[14rem] truncate font-mono text-xs" title={a.domain || a.url}>
                     {domainCell}
@@ -733,15 +805,22 @@ export default function AssetsPage() {
                     )}
                   </TableCell>
                   <TableCell className="w-8 pl-0">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7 text-muted-foreground hover:text-destructive"
-                      onClick={() => openDelete([a.id])}
-                      aria-label={`删除资产 ${a.url || a.id}`}
-                    >
-                      <Trash2Icon className="size-3.5" />
-                    </Button>
+                    <div className="flex items-center justify-end gap-1">
+                      <HoneypotClearButton
+                        asset={a}
+                        clearing={clearingHpId === a.id}
+                        onClear={(x) => void clearHoneypot(x)}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-muted-foreground hover:text-destructive"
+                        onClick={() => openDelete([a.id])}
+                        aria-label={`删除资产 ${a.url || a.id}`}
+                      >
+                        <Trash2Icon className="size-3.5" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               );
@@ -772,8 +851,11 @@ export default function AssetsPage() {
                 <TableCell className="w-16">
                   <MethodBadge method={a.method || ""} />
                 </TableCell>
-                <TableCell className="max-w-sm truncate font-mono text-xs" title={a.url}>
-                  {a.url || "—"}
+                <TableCell className="max-w-sm font-mono text-xs" title={a.url}>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate">{a.url || "—"}</span>
+                    <HoneypotBadge asset={a} />
+                  </span>
                 </TableCell>
                 <TableCell>
                   <Chips
@@ -785,15 +867,22 @@ export default function AssetsPage() {
                   />
                 </TableCell>
                 <TableCell className="w-8 pl-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
-                    aria-label={`删除资产 ${a.url || a.id}`}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
+                  <div className="flex items-center justify-end gap-1">
+                    <HoneypotClearButton
+                      asset={a}
+                      clearing={clearingHpId === a.id}
+                      onClear={(x) => void clearHoneypot(x)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => openDelete([a.id])}
+                      aria-label={`删除资产 ${a.url || a.id}`}
+                    >
+                      <Trash2Icon className="size-3.5" />
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

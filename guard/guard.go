@@ -48,6 +48,14 @@ type Guard struct {
 	// honeypot 是蜜罐反制防线策略（issue #118）。零值 = 未配置 → 用默认策略
 	// （开启；危险命令 audit；隔离目录执行 block）。
 	honeypot honeyguard.Policy
+	// 目标联动（第三段）：资产面蜜罐评估（extra.honeypot）的查询函数与
+	// 30s TTL 缓存。targetLookup=nil = 停用目标联动；查询失败即清缓存，
+	// 旧成功缓存不得在刷新失败后继续充当决策依据。状态由 target_risk.go
+	// 的 SetTargetRiskLookup / applyTargetRisk 读写。
+	targetMu      sync.Mutex
+	targetLookup  func() (map[string]honeyguard.TargetAssessment, error)
+	targetCache   map[string]honeyguard.TargetAssessment
+	targetCacheAt time.Time
 }
 
 // AttribSample 是一条 blocked/error 归因的最近样本（B6）：planner 只看计数时对不上
@@ -220,6 +228,12 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	if !g.targetOnly {
 		if hres := g.applyHoneypot(ctx, ev, cmd); hres.Decision == "block" {
 			return hres
+		}
+		// 蜜罐目标联动（第三段，上游同源实现的 target-risk 段）：本次调用的
+		// 目标命中资产面已落库的蜜罐评估时，按评估建议与 TargetMode 处置。
+		// 与蜜罐命令防线同一取舍：target-only guard 完全不跑这一段。
+		if tres := g.applyTargetRisk(ctx, ev, cmd); tres.Decision == "block" {
+			return tres
 		}
 	}
 	if rewritten != nil {

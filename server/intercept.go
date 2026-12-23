@@ -25,18 +25,24 @@ const judgeWorkerLane = "judge"
 
 // honeypotGuard returns a guard wired with the manager's interceptor plus the
 // honeypot countermeasure policy (issue #118), read from environment variables
-// (ZRECO_HONEYPOT_GUARD / ZRECO_HONEYPOT_MODE / ZRECO_HONEYPOT_QUARANTINE_MODE).
+// (ZRECO_HONEYPOT_GUARD / ZRECO_HONEYPOT_MODE / ZRECO_HONEYPOT_QUARANTINE_MODE /
+// ZRECO_HONEYPOT_TARGET_MODE). pg 非空时注入资产面蜜罐目标评估查询（extra.honeypot
+// 的回读，guard 侧 30s TTL 缓存；Enabled=false 时该联动在 guard 内整体停用）；
+// pg 为 nil（无 DB/单测环境）时不注入，目标联动段自然停用。
 // Used by both chat and task runtimes so every agent lane gets the same floor.
-func honeypotGuard(ic *intercept.Interceptor) *guard.Guard {
+func honeypotGuard(ic *intercept.Interceptor, pg *db.DB) *guard.Guard {
 	g := guard.NewWithInterceptor(ic)
 	g.SetHoneypotPolicy(honeyguard.PolicyFromEnv())
+	if pg != nil {
+		g.SetTargetRiskLookup(pg.TargetHoneypotAssessments)
+	}
 	return g
 }
 
 // chatGuard returns a guard wired with the manager's interceptor, used for chat
 // conversations. Called once per applyLLM so a new LLM config always gets a fresh guard.
 func (s *Server) chatGuard() *guard.Guard {
-	return honeypotGuard(s.m.interceptor)
+	return honeypotGuard(s.m.interceptor, s.m.PG())
 }
 
 // wireInterceptReviewer installs the LLM fallback judge into the interceptor. The
