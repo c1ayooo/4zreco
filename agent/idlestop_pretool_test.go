@@ -25,7 +25,7 @@ import (
 // steer_work 的纠偏机制正是挂在它上面生效的。空转判据必须搬到那里。
 func TestIdleStopFiresWhileWorkerKeepsCallingTools(t *testing.T) {
 	fw := &fakeWrites{}
-	hooks := wrapIdleStop(nil, fw.get, func(reason string) {})
+	hooks := wrapIdleStop(nil, fw.get, func(reason string) {}, nil, nil)
 	ageStopper(hooks.stop, time.Hour) // 越过起跑宽限期
 
 	// 模拟一个持续调工具的 worker：每一轮 PreToolUse 都过，工具也都执行了，
@@ -51,7 +51,7 @@ func TestIdleStopFiresWhileWorkerKeepsCallingTools(t *testing.T) {
 // 持续产出的 worker 绝不能被 PreToolUse 拦住——深度探索不受影响。
 func TestIdleStopDoesNotBlockProductiveWorker(t *testing.T) {
 	fw := &fakeWrites{}
-	hooks := wrapIdleStop(nil, fw.get, func(string) {})
+	hooks := wrapIdleStop(nil, fw.get, func(string) {}, nil, nil)
 	ageStopper(hooks.stop, time.Hour)
 
 	for round := 0; round < 10; round++ {
@@ -69,7 +69,7 @@ func TestIdleStopDoesNotBlockProductiveWorker(t *testing.T) {
 func TestIdleStopPreToolUseNudgesThenStops(t *testing.T) {
 	fw := &fakeWrites{}
 	stoppedReason := ""
-	hooks := wrapIdleStop(nil, fw.get, func(reason string) { stoppedReason = reason })
+	hooks := wrapIdleStop(nil, fw.get, func(reason string) { stoppedReason = reason }, nil, nil)
 	ageStopper(hooks.stop, time.Hour)
 
 	// 阈值是连续 idleStopRounds 轮无写回，所以前几轮都放行。
@@ -122,7 +122,7 @@ func TestIdleStopPreToolUseNudgesThenStops(t *testing.T) {
 func TestIdleStopPreToolUseStillCallsInner(t *testing.T) {
 	fw := &fakeWrites{}
 	inner := &recordingHookRunner{}
-	hooks := wrapIdleStop(inner, fw.get, func(string) {})
+	hooks := wrapIdleStop(inner, fw.get, func(string) {}, nil, nil)
 	ageStopper(hooks.stop, time.Hour)
 
 	// 零写回达到阈值 → 我们的判据要拦住。
@@ -163,7 +163,7 @@ var _ harness.HookRunner = (*recordingHookRunner)(nil)
 // 那比空转更糟——空转只是浪费时间，拦住写回是丢数据。
 func TestIdleStopNeverBlocksWriteBackTools(t *testing.T) {
 	fw := &fakeWrites{}
-	hooks := wrapIdleStop(nil, fw.get, func(string) {})
+	hooks := wrapIdleStop(nil, fw.get, func(string) {}, nil, nil)
 	ageStopper(hooks.stop, time.Hour)
 
 	// 先把计数推到阈值（连续零写回）。
@@ -186,7 +186,7 @@ func TestIdleStopNeverBlocksWriteBackTools(t *testing.T) {
 // 阈值从 3 轮缩到 1.5 轮。
 func TestIdleStopWriteBackDoesNotAdvanceCounter(t *testing.T) {
 	fw := &fakeWrites{}
-	hooks := wrapIdleStop(nil, fw.get, func(string) {})
+	hooks := wrapIdleStop(nil, fw.get, func(string) {}, nil, nil)
 	ageStopper(hooks.stop, time.Hour)
 
 	// 两轮探测工具（零写回）→ 计数 2。

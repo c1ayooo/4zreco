@@ -15,12 +15,12 @@ func TestValueScoreExtendsIdleThreshold(t *testing.T) {
 
 	// 4 轮无写回仍不应收场（阈值被价值分延到 5）。
 	for i := 0; i < 4; i++ {
-		s.advance()
+		s.advance(false)
 		if prevent, _ := s.peek(); prevent {
 			t.Fatalf("高价值方向第 %d 轮就被收场（应延到 %d 轮）", i+1, idleStopHighRounds)
 		}
 	}
-	s.advance()
+	s.advance(false)
 	if prevent, reason := s.peek(); !prevent {
 		t.Fatalf("到延长阈值 %d 轮应收场", idleStopHighRounds)
 	} else if !strings.Contains(reason, "价值分") {
@@ -35,7 +35,7 @@ func TestValueScoreHighExtendsToMax(t *testing.T) {
 		s.observeTool("report_finding", []byte(`{"severity":"critical","verification_strategy":"poc_replay"}`), false)
 	}
 	for i := 0; i < idleStopMaxRounds; i++ {
-		s.advance()
+		s.advance(false)
 	}
 	// 到 7 轮才收场；前面 6 轮不该提前。
 	s.mu.Lock()
@@ -55,11 +55,11 @@ func TestValueScoreFailuresShortenThreshold(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		s.observeTool("http_request", []byte(`{"url":"https://x"}`), true)
 	}
-	s.advance()
+	s.advance(false)
 	if prevent, _ := s.peek(); prevent {
 		t.Fatal("第 1 轮不该收场")
 	}
-	s.advance()
+	s.advance(false)
 	if prevent, reason := s.peek(); !prevent {
 		t.Fatalf("连续工具失败应把阈值缩到 2 轮: %q", reason)
 	}
@@ -94,7 +94,7 @@ func TestRepeatedScanDoesNotExtendForever(t *testing.T) {
 	ageStopper(s, time.Hour)
 	for i := 0; i < 3; i++ {
 		s.observeTool("Bash", []byte(`curl https://x/admin/api/list`), false)
-		s.advance()
+		s.advance(false)
 	}
 	// 3 轮后价值分仍低于延长阈值，应在基准阈值收场，而不是被关键词续命。
 	if prevent, reason := s.peek(); !prevent {

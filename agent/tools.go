@@ -48,6 +48,19 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64, tokens
 		if wm, ok := p["wall_ms"].(float64); ok && wm > 0 {
 			m["wall_ms"] = int64(wm)
 		}
+		// kalman（产出率估计器，kalman 模式才有）：后验均值与观测步数随意图行
+		// 下发，planner 直接看到「这条方向还在不在产出」，判断续派还是关闭不必
+		// 逐条 node_detail；node_detail 的完整 payload 里另有 alpha/beta 原始计数。
+		if ks, ok := p["kalman"].(map[string]any); ok {
+			if a, ok1 := ks["alpha"].(float64); ok1 {
+				if b, ok2 := ks["beta"].(float64); ok2 && a+b > 0 {
+					m["kalman_mean"] = a / (a + b)
+					if o, ok3 := ks["obs"].(float64); ok3 && o > 0 {
+						m["kalman_obs"] = int(o)
+					}
+				}
+			}
+		}
 		if n.Inherited {
 			m["source_task_id"] = n.SourceTaskID
 			m["inherited"] = true

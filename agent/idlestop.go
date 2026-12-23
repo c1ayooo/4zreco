@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/envcompat"
+	"github.com/c1ayooo/4zreco/kalman"
 )
 
 // 无增量自动收尾（idle-stop）：worker 连续若干轮没有写回任何东西时，
@@ -144,7 +148,13 @@ type idleStopper struct {
 	// reason 记录收场原因，落日志/落库用。
 	reason string
 	// value 是本 run 的价值分（v0.4.105）：决定空转阈值是延长还是缩短。
+	// kalman 模式下价值分不再参与收场判定，只保留计数器作为耐心下限与失败
+	// 断路器的输入（见 stopGateLocked / patienceLocked）。
 	value valueTracker
+	// est 是产出率估计器（kalman 模式，ZRECO_IDLESTOP_ESTIMATOR=kalman）：
+	// Beta 后验上界判定收场；nil = legacy 手工价值分阈值。状态随意图落库，
+	// 重派 Restore 续接不归零（见 intentEstimator）。
+	est *kalman.Filter
 }
 
 // valueTracker 把最近工具行为折算成一个带衰减的价值分。
@@ -163,6 +173,11 @@ type valueTracker struct {
 	failure       int
 	depthProgress int
 	highValueHits int
+	// recentDepth/recentHigh 是 kalman 模式耐心下限的输入：只数【自上次写回以来】
+	// 的深挖/高价值命中（refreshLocked 清零）。耐心=写回后的防抖，滤波器才是长期
+	// 记忆——累计值会把 run 前段的几次命中锁成整场的宽容（回放实测过这个缺陷）。
+	recentDepth int
+	recentHigh  int
 }
 
 func (v *valueTracker) observe(name string, input []byte, isErr bool) {
@@ -185,6 +200,7 @@ func (v *valueTracker) observe(name string, input []byte, isErr bool) {
 			if strings.Contains(low, "verification_strategy") {
 				v.score += 0.8
 				v.depthProgress++
+				v.recentDepth++
 			}
 		case "save_evidence":
 			v.score += 0.9
@@ -193,10 +209,12 @@ func (v *valueTracker) observe(name string, input []byte, isErr bool) {
 			if n := highValueAssetHits(input); n > 0 {
 				v.score += float64(n) * 0.4
 				v.highValueHits += n
+				v.recentHigh += n
 			}
 		case "audit_finding":
 			v.score += 2.5
 			v.depthProgress++
+			v.recentDepth++
 		case "search_experience":
 			v.score += 0.5
 		case "http_request", "session_login", "Bash", "WebFetch":
@@ -210,6 +228,7 @@ func (v *valueTracker) observe(name string, input []byte, isErr bool) {
 		if v.highValueHits < 5 && name != "insert_assets" && name != "report_finding" && inputHighValue(string(input)) {
 			v.score += 0.4
 			v.highValueHits++
+			v.recentHigh++
 		}
 	}
 	if v.score < 0 {
@@ -261,6 +280,75 @@ func newIdleStopper(writes func() WriteCounts) *idleStopper {
 	return &idleStopper{writes: writes, start: time.Now()}
 }
 
+// newIdleStopperEst kalman 模式：est 由调用方从意图 payload 恢复（重派不归零）。
+func newIdleStopperEst(writes func() WriteCounts, est *kalman.Filter) *idleStopper {
+	return &idleStopper{writes: writes, start: time.Now(), est: est}
+}
+
+// idleStopEstimatorEnabled 读产出率估计器选择（ZRECO_IDLESTOP_ESTIMATOR）。
+// legacy（默认）= 连续无写回轮数 + 手工价值分；kalman = Beta 后验上界。
+// 未设/非法值一律 legacy——灰度翻默认之前不存在隐式行为变化。
+func idleStopEstimatorEnabled() bool {
+	return strings.EqualFold(strings.TrimSpace(envcompat.Get("IDLESTOP_ESTIMATOR")), "kalman")
+}
+
+// kalmanStateFromPayload 从意图 payload 取产出率快照（payload.kalman）。缺失或
+// 形态损坏返回 nil——payload 是模型可写的自由 JSON，任何形态都不能让派发失败；
+// 损坏要可见，记日志的职责在调用方。
+func kalmanStateFromPayload(raw json.RawMessage) *kalman.State {
+	var p map[string]any
+	if json.Unmarshal(raw, &p) != nil {
+		return nil
+	}
+	ks, ok := p["kalman"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	b, err := json.Marshal(ks)
+	if err != nil {
+		return nil
+	}
+	var st kalman.State
+	if json.Unmarshal(b, &st) != nil {
+		return nil
+	}
+	return &st
+}
+
+// intentEstimator 构造本 run 的产出率估计器（kalman 模式；开关关闭返回 nil,nil）。
+// 从意图 payload.kalman 恢复上次快照——重派不归零，接续链第三次续派起跑时就带着
+// 「前两代都没产出」；快照缺失/损坏回先验（损坏记日志，不静默）。persist 返回的
+// 回调把终态写回意图 payload（MergeIntentPayload 顶层合并，不碰其余键）。
+func intentEstimator(ts *db.ExplorationStore, intent *db.Node) (*kalman.Filter, func(kalman.State)) {
+	if !idleStopEstimatorEnabled() {
+		return nil, nil
+	}
+	p := kalman.DefaultParams()
+	var f *kalman.Filter
+	if st := kalmanStateFromPayload(intent.Payload); st != nil {
+		restored, err := kalman.Restore(p, *st)
+		if err != nil {
+			log.Printf("[idlestop] intent #%d 的产出率快照无效(%v)，回先验", intent.ID, err)
+		} else {
+			f = restored
+		}
+	}
+	if f == nil {
+		var err error
+		if f, err = kalman.New(p); err != nil {
+			// DefaultParams 校验必过；防御兜底：装配失败退回 legacy 判据。
+			log.Printf("[idlestop] intent #%d 估计器装配失败(%v)，退回 legacy", intent.ID, err)
+			return nil, nil
+		}
+	}
+	persist := func(st kalman.State) {
+		if err := ts.MergeIntentPayload(intent.ID, map[string]any{"kalman": st}); err != nil {
+			log.Printf("[idlestop] intent #%d 产出率快照回写失败: %v", intent.ID, err)
+		}
+	}
+	return f, persist
+}
+
 // check 记录本轮情况，必要时返回 prevent=true 要求收场。
 //
 // messages 参数不使用——判据只看写回增量，不看模型说了什么。看文本会有两个
@@ -275,16 +363,23 @@ func (s *idleStopper) check() (prevent bool, reason string) {
 	defer s.mu.Unlock()
 	// 先看有没有新写回——有就清零（这一轮是产出的）。
 	if s.refreshLocked() {
+		if s.est != nil {
+			s.est.Observe(true)
+		}
 		return false, ""
 	}
 	// 这一轮过去了，计数 +1。
 	s.rounds++
-	s.value.decay()
+	if s.est != nil {
+		s.est.Observe(false)
+	} else {
+		s.value.decay()
+	}
 	// 起跑宽限期内不收场。
 	if time.Since(s.start) < idleStopMinElapsed {
 		return false, ""
 	}
-	if s.rounds < s.thresholdLocked() {
+	if !s.stopGateLocked() {
 		return false, ""
 	}
 	// 已经达过阈值：持续返回 prevent。
@@ -314,23 +409,38 @@ func (s *idleStopper) peek() (prevent bool, reason string) {
 	if time.Since(s.start) < idleStopMinElapsed {
 		return false, ""
 	}
-	if s.rounds < s.thresholdLocked() {
+	if !s.stopGateLocked() {
 		return false, ""
 	}
 	return true, s.reasonLocked()
 }
 
-// advance 记一轮过去（一次工具执行）。
+// advance 记一轮过去（一次工具执行）。censored = 本次工具执行失败：kalman 模式
+// 按删失处理（证据向先验回落、不折入「无产出」观测），连续失败由失败断路器收。
 //
 // 计数由 PostToolUse 推进——它是**每轮都调工具的 worker** 唯一会走的路径。
 // Stop 路径另有一次推进（见 check），两者互斥：一条回合要么调了工具
 // （PostToolUse 推进、Stop 不被调），要么没调（Stop 推进），不会重复计数。
-func (s *idleStopper) advance() {
+//
+// 写回工具不经过这里（PostToolUse 对它们提前返回），其产出在「下一次计数读取」
+// 处折入：advance/check 的 refresh 命中分支、以及 persistFinal——保证 run 结束前
+// 最后一次写回也进快照。
+func (s *idleStopper) advance(censored bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.refreshLocked() {
 		// 这一轮有产出 → refreshLocked 已清零，不再 +1。
+		if s.est != nil {
+			s.est.Observe(true)
+		}
 		return
+	}
+	if s.est != nil {
+		if censored {
+			s.est.Predict()
+			return
+		}
+		s.est.Observe(false)
 	}
 	s.rounds++
 }
@@ -341,6 +451,43 @@ func (s *idleStopper) observeTool(name string, input []byte, isErr bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.value.observe(name, input, isErr)
+}
+
+// stopGateLocked 判定「已到收场门槛」。legacy：连续干轮数达到动态阈值；
+// kalman：产出率后验上界压进地板（est.ShouldStop）且当前连续干轮数达到耐心
+// 下限，或失败断路器直接开门。调用方持有 s.mu。
+//
+// 双闸分工：滤波器的 Bound 带「跨 run 的履历」（重派续接），轮计数带「本次 run
+// 的冷静期」——深干方向一次写回只把上界从 0.10 抬到 0.21，仍低于地板 0.25，
+// 防抖必须靠轮计数，不能靠滤波器。
+func (s *idleStopper) stopGateLocked() bool {
+	if s.est == nil {
+		return s.rounds >= s.thresholdLocked()
+	}
+	// 失败断路器：失败的步在滤波器里是删失（不折入证据），全失败的 worker
+	// 结构上触发不了滤波器——必须在这里直接开门，否则坏环境烧穿预算。
+	if s.value.failure >= idleStopLowFailMin && s.value.failRatio() >= idleStopLowFailRatio {
+		return true
+	}
+	if !s.est.ShouldStop() {
+		return false
+	}
+	return s.rounds >= s.patienceLocked()
+}
+
+// patienceLocked kalman 模式的耐心下限（当前连续干轮数）：默认与 legacy 3 轮
+// 对齐；最近有深挖验证/高价值命中时抬高，映射 legacy 价值分 5/7 两档。只看
+// 自上次写回以来的命中（recent*，refreshLocked 清零）：耐心是写回后的防抖，
+// 长期履历归滤波器——累计计数会把 run 前段的关键词命中锁成整场宽容。
+func (s *idleStopper) patienceLocked() int {
+	switch {
+	case s.value.recentDepth >= 2 || s.value.recentHigh >= 3:
+		return idleStopMaxRounds // 7：正在收口的高价值链
+	case s.value.recentDepth >= 1 || s.value.recentHigh >= 2:
+		return idleStopHighRounds // 5：有深挖动作或多次高价值命中
+	default:
+		return idleStopRounds // 3
+	}
 }
 
 // thresholdLocked 根据价值分决定「连续多少轮无写回才进入 SOFT_WARN」。
@@ -361,16 +508,27 @@ func (s *idleStopper) thresholdLocked() int {
 	return th
 }
 
-// preventRoundsLocked 是「提示后仍无写回」的真收场轮。高价值方向延长后，
-// prevent 必须跟着后移（至少 nudge+2），否则 nudge 和终止会落在同一轮。
+// preventRoundsLocked 是「提示后仍无写回」的真收场轮。耐心延长后 prevent 必须
+// 跟着后移（至少 nudge+2），否则 nudge 和终止会落在同一轮。
 func (s *idleStopper) preventRoundsLocked() int {
-	if th := s.thresholdLocked(); th+2 > idleStopPreventRounds {
+	th := s.thresholdLocked()
+	if s.est != nil {
+		th = s.patienceLocked()
+	}
+	if th+2 > idleStopPreventRounds {
 		return th + 2
 	}
 	return idleStopPreventRounds
 }
 
 func (s *idleStopper) reasonLocked() string {
+	if s.est != nil {
+		// kalman 模式的可解释收场原因：planner 靠它判断该续派还是关闭方向，
+		// 不必翻 trace 重推。
+		return fmt.Sprintf("连续%d轮无写回（产出率后验 %.2f，上界 %.2f 已低于地板 %.2f，观测 %d 步；工具成功 %d/失败 %d，深挖 %d，高价值命中 %d）",
+			s.rounds, s.est.Mean(), s.est.Bound(), s.est.Floor(), s.est.ObsCount(),
+			s.value.success, s.value.failure, s.value.depthProgress, s.value.highValueHits)
+	}
 	return fmt.Sprintf("连续%d轮无写回（本轮写回 %d 条，产出率已归零；价值分 %.1f，工具成功 %d/失败 %d，深挖 %d，高价值命中 %d）",
 		s.rounds, s.totalLocked(), s.value.score, s.value.success, s.value.failure, s.value.depthProgress, s.value.highValueHits)
 }
@@ -385,6 +543,7 @@ func (s *idleStopper) refreshLocked() bool {
 		s.stopped = false
 		s.nudged = false
 		s.nudgedRound = 0
+		s.value.recentDepth, s.value.recentHigh = 0, 0
 		return true
 	}
 	return false
@@ -463,6 +622,9 @@ type idleStopHooks struct {
 	onStop func(reason string)
 	// nudged 记录是否已经给过 blocking 提示（给过之后才允许 prevent）。
 	nudged bool
+	// persist 是 kalman 模式的快照回调（run 结束时由 persistFinal 调用，把产出率
+	// 后验写回意图 payload）；legacy 模式为 nil。
+	persist func(kalman.State)
 	// mu 保护 nudged（Stop 可能被并发调用）。
 	mu sync.Mutex
 }
@@ -538,12 +700,12 @@ func (h *idleStopHooks) PostToolUse(ctx context.Context, name string, input, res
 	if idleStopWriteTools[name] {
 		return
 	}
-	// 一次工具执行 = 一轮，推进计数。
+	// 一次工具执行 = 一轮，推进计数。失败工具的 isErr 传给 kalman 模式做删失。
 	//
-	// 为什么由这里推进：PreToolUse 只做判断（peek），Stop 只在「该轮没调工具」
-	// 时才被调用。持续干活的 worker 走的正是「每轮都调工具」这条路——它的
+	// 为什么由这里推进：PreToolUse 只做判断（peek），Stop 只在「该轮没调工具」时
+	// 才被调用。持续干活的 worker 走的正是「每轮都调工具」这条路——它的
 	// 轮次计数只能由 PostToolUse 推进，否则计数永远停在 0，空转判据不成立。
-	h.stop.advance()
+	h.stop.advance(isErr)
 }
 
 func (h *idleStopHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []string, string) {
@@ -577,13 +739,34 @@ func (h *idleStopHooks) Stop(ctx context.Context, messages []llm.Message) (bool,
 	return true, nil, reason
 }
 
-// wrapIdleStop 把 idleStopper 套在已有 hook 链外层。
-func wrapIdleStop(inner harness.HookRunner, writes func() WriteCounts, onStop func(string), cancel ...func(error)) *idleStopHooks {
-	h := &idleStopHooks{inner: inner, stop: newIdleStopper(writes), onStop: onStop}
+// wrapIdleStop 把 idleStopper 套在已有 hook 链外层。est/persist 走 kalman 模式
+// （engine 按 ZRECO_IDLESTOP_ESTIMATOR 决定，见 intentEstimator）；都为 nil 时
+// 与 legacy 行为逐字一致。
+func wrapIdleStop(inner harness.HookRunner, writes func() WriteCounts, onStop func(string), est *kalman.Filter, persist func(kalman.State), cancel ...func(error)) *idleStopHooks {
+	stopper := newIdleStopper(writes)
+	if est != nil {
+		stopper = newIdleStopperEst(writes, est)
+	}
+	h := &idleStopHooks{inner: inner, stop: stopper, onStop: onStop, persist: persist}
 	if len(cancel) > 0 {
 		h.cancel = cancel[0]
 	}
 	return h
+}
+
+// persistFinal run 结束时把产出率后验写回意图 payload（kalman 模式，其余模式
+// 无操作）。先折入尚未观测到的新增写回——最后一次写回工具不会经过 advance
+// （PostToolUse 对写回工具提前返回），不补折的话快照会丢掉收官那步的产出。
+func (h *idleStopHooks) persistFinal() {
+	if h == nil || h.persist == nil || h.stop == nil || h.stop.est == nil {
+		return
+	}
+	h.stop.mu.Lock()
+	if h.stop.refreshLocked() {
+		h.stop.est.Observe(true)
+	}
+	h.stop.mu.Unlock()
+	h.persist(h.stop.est.State())
 }
 
 // idleStopWriteTools 是「写回类」工具：它们是**结束动作**而不是探测动作。

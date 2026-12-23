@@ -102,7 +102,7 @@ func TestIdleStopHasGracePeriod(t *testing.T) {
 func TestIdleStopNudgesBeforeStopping(t *testing.T) {
 	fw := &fakeWrites{}
 	inner := &spyHook{}
-	h := wrapIdleStop(inner, fw.get, nil)
+	h := wrapIdleStop(inner, fw.get, nil, nil, nil)
 	ageStopper(h.stop, time.Hour)
 
 	ctx := context.Background()
@@ -143,7 +143,7 @@ func TestIdleStopNudgesBeforeStopping(t *testing.T) {
 // 提示之后模型确实写回了 → 不该再收场（模型在正常收尾）。
 func TestIdleStopStopsNudgingAfterWrite(t *testing.T) {
 	fw := &fakeWrites{}
-	h := wrapIdleStop(nil, fw.get, nil)
+	h := wrapIdleStop(nil, fw.get, nil, nil, nil)
 	ageStopper(h.stop, time.Hour)
 
 	ctx := context.Background()
@@ -169,7 +169,7 @@ func TestIdleStopRespectsInnerStop(t *testing.T) {
 	// 喊停的 inner。
 	inner := &blockingHook{prevent: true, msg: "平台管控拦截"}
 	fw := &fakeWrites{}
-	h := wrapIdleStop(inner, fw.get, nil)
+	h := wrapIdleStop(inner, fw.get, nil, nil, nil)
 	ageStopper(h.stop, time.Hour)
 
 	prevent, _, msg := h.Stop(context.Background(), nil)
@@ -204,7 +204,7 @@ func (b *blockingHook) Stop(context.Context, []llm.Message) (bool, []string, str
 func TestIdleStopAppliesWhenInnerAllows(t *testing.T) {
 	inner := &spyHook{}
 	fw := &fakeWrites{}
-	h := wrapIdleStop(inner, fw.get, nil)
+	h := wrapIdleStop(inner, fw.get, nil, nil, nil)
 	ageStopper(h.stop, time.Hour)
 
 	ctx := context.Background()
@@ -225,7 +225,7 @@ func TestIdleStopAppliesWhenInnerAllows(t *testing.T) {
 func TestIdleStopForwardsToolHooks(t *testing.T) {
 	inner := &spyHook{}
 	fw := &fakeWrites{}
-	h := wrapIdleStop(inner, fw.get, nil)
+	h := wrapIdleStop(inner, fw.get, nil, nil, nil)
 	ctx := context.Background()
 
 	h.PreToolUse(ctx, "Bash", []byte(`{"command":"ls"}`))
@@ -296,7 +296,7 @@ func TestIdleStopCancelsRunAfterPreventRounds(t *testing.T) {
 	fw := &fakeWrites{}
 
 	var cancelled []error
-	h := wrapIdleStop(nil, fw.get, func(string) {}, func(err error) { cancelled = append(cancelled, err) })
+	h := wrapIdleStop(nil, fw.get, func(string) {}, nil, nil, func(err error) { cancelled = append(cancelled, err) })
 	ageStopper(h.stop, time.Hour) // 越过起跑宽限期（age 必须作用在 hooks 实际用的 stopper 上）
 
 	// 推进到 nudge 轮（rounds==idleStopRounds）：第一次 PreToolUse 应 block 并提示。
@@ -331,7 +331,7 @@ func TestIdleStopWriteAfterNudgeResets(t *testing.T) {
 	ageStopper(s, time.Hour)
 
 	var cancelled []error
-	h := wrapIdleStop(nil, fw.get, func(string) {}, func(err error) { cancelled = append(cancelled, err) })
+	h := wrapIdleStop(nil, fw.get, func(string) {}, nil, nil, func(err error) { cancelled = append(cancelled, err) })
 
 	for i := 0; i < idleStopRounds-1; i++ {
 		h.PostToolUse(context.Background(), "Bash", nil, nil, false)
