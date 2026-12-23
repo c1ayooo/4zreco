@@ -2,6 +2,21 @@
 
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.4.142] - 2026-12-24
+
+### 修复：install.sh 多字节变量展开崩溃 + 镜像构建原生双架构
+
+- **install.sh**：`$VAR` 后面直接跟中文标点的展开（如 `$TMP，`）在 macOS runner
+  的 locale 下会把多字节字符吞进变量名，触发 `TMP锘: unbound variable` 崩溃
+  （macos-install-smoke 首跑真机复现：下载失败走到兜底 die 文案时崩）——31 处
+  统一加花括号 `${VAR}`，三套 installer 测试电池（listen/legacy/resource）全绿。
+- **镜像构建去 QEMU**：单 job 双平台（QEMU 模拟 arm64）跑重量级镜像会把
+  hosted runner 整个打死（v0.4.141 两次复现：runner 死在 build-push 步骤、
+  日志 blob 都传不回来）。改为 amd64/arm64 各自原生 runner 构建（公共仓库
+  免费 arm runner）、push-by-digest，merge job 用 `buildx imagetools create`
+  合成多架构 manifest（版本 tag + latest）；Docker Hub 配置 secrets 时随
+  manifest 同步。
+
 ## [0.4.141] - 2026-12-23
 
 ### deps：norma 升级 v0.4.8-4zreco.1（并入上游 main）
