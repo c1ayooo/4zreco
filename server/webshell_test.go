@@ -23,6 +23,7 @@ func TestWebshellCreateExecAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	dir := t.TempDir()
 	vs, err := vault.Open(dir, dir, pg)
 	if err != nil {
@@ -78,6 +79,7 @@ func TestWebshellExecSelfSignedTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	dir := t.TempDir()
 	vs, err := vault.Open(dir, dir, pg)
 	if err != nil {
@@ -128,6 +130,7 @@ func TestWebshellAliveRequiresProbeMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	var expID, taskID int64
 	if err := pg.QueryRow(`INSERT INTO explorations(goal,status) VALUES('webshell alive test','open') RETURNING id`).Scan(&expID); err != nil {
 		t.Fatal(err)
@@ -196,6 +199,7 @@ func TestWebshellCreateGETURLTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	dir := t.TempDir()
 	vs, err := vault.Open(dir, dir, pg)
 	if err != nil {

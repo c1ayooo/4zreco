@@ -33,6 +33,7 @@ func TestResumeExtendsDeadlineByPausedDuration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	defer d.Close()
 
 	task, err := d.CreateTask("pause deadline test", "goal", nil, 600, 0)

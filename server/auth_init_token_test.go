@@ -24,6 +24,7 @@ func TestAuthInitRequiresSetupToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = d.Close() })
 	dataDir := t.TempDir()
 	// 共享测试库幂等：清掉上一轮残留的 initialized 标记，否则第二轮全量
