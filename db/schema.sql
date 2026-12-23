@@ -101,6 +101,9 @@ CREATE INDEX IF NOT EXISTS idx_av2_bound_domains ON assets USING GIN(bound_domai
 CREATE INDEX IF NOT EXISTS idx_av2_open_ports   ON assets USING GIN(open_ports)    WHERE type = 'ip';
 CREATE INDEX IF NOT EXISTS idx_av2_last_seen    ON assets(last_seen DESC);
 CREATE INDEX IF NOT EXISTS idx_av2_type_seen    ON assets(type, last_seen DESC);
+-- 蜜罐目标评估回读（extra.honeypot）：半覆盖索引只圈出带评估的资产行，
+-- 供 TargetHoneypotAssessments 的 `extra ? 'honeypot'` 查询走索引。
+CREATE INDEX IF NOT EXISTS idx_assets_honeypot ON assets (id) WHERE extra ? 'honeypot';
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS company_source TEXT;
 UPDATE assets SET company_source = 'explicit' WHERE company_source IS NULL;
 ALTER TABLE assets ALTER COLUMN company_source SET DEFAULT 'explicit';

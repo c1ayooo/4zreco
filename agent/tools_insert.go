@@ -12,6 +12,7 @@ import (
 
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/honeyguard"
 )
 
 // assetInterceptCandidates 提取一条待插入资产输入项的 域名/IP/URL 候选串，用于资产拦截匹配。
@@ -140,6 +141,44 @@ type assetInputItem struct {
 	Params []map[string]any `json:"params"`
 }
 
+// assetHoneypotObservation 按资产类型构造蜜罐目标评估的观测面：
+//   - service(http)：URL/Technologies/ServiceName；service(other)：ServiceName
+//   - ip：Services = open_ports 的服务名列表（产品指纹匹配面之一）
+//   - endpoint：URL + Params（参数只取形态元数据，不读参数值）
+//
+// 其余类型（root_domain/subdomain/app）没有可评估的观测面，返回空观测——
+// AssessTarget 对空观测不给信号，AssessAndRecordAssetHoneypot 不落库。
+// 参数转换与上游同源实现的 NewHoneypotParameter 同款：只做形态断言。
+func assetHoneypotObservation(typ string, item assetInputItem) honeyguard.TargetObservation {
+	var obs honeyguard.TargetObservation
+	switch typ {
+	case "service":
+		if item.URL != "" {
+			obs.URL = item.URL
+			obs.Technologies = item.Technologies
+		}
+		obs.ServiceName = item.ServiceName
+	case "ip":
+		for _, ps := range item.OpenPorts {
+			if s := strings.TrimSpace(ps.Service); s != "" {
+				obs.Services = append(obs.Services, s)
+			}
+		}
+	case "endpoint":
+		obs.URL = item.URL
+		for _, p := range item.Params {
+			name, _ := p["name"].(string)
+			location, _ := p["location"].(string)
+			ptype, _ := p["type"].(string)
+			hidden, _ := p["hidden"].(bool)
+			obs.Params = append(obs.Params, honeyguard.TargetParameter{
+				Name: name, Location: location, Type: ptype, Hidden: hidden,
+			})
+		}
+	}
+	return obs
+}
+
 // insertAssets is the unified insert_assets agent tool.
 func (t *ToolSet) insertAssets() actool.CoreTool {
 	return writeTool(
@@ -147,7 +186,8 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 		"批量登记新发现的资产，一次可混合多种类型（type 见枚举）。\n"+
 			"各类型必填字段：root_domain→domain；ip→ip（须为 IPv4/IPv6，非主机名）；subdomain→domain；app→app_name；service(HTTP)→url；service(非HTTP)→service_name+port（ip/domain 至少填一个）；endpoint→url+method。其余字段含义见各自说明。\n"+
 			"auth/technologies/params 为追加合并(append)，不覆盖原值。\n"+
-			"返回：{results:[{index,id,type}], errors:[{index,error}]}",
+			"返回：{results:[{index,id,type,honeypot?}], errors:[{index,id?,error}]}。\n"+
+			"honeypot 为结构化蜜罐风险评估（明确技术指纹、诱饵路径/隐藏参数组合）；low/medium 仅记录，high 会在后续相关调用时请求人工审批。",
 		obj(map[string]any{
 			// task_id 不暴露给模型：worker 归属哪个 task 由程序经 SetTaskID 权威赋值(见 handler)。
 			"assets": map[string]any{
@@ -237,12 +277,14 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 			taskID := t.taskID
 
 			type result struct {
-				Index int    `json:"index"`
-				ID    int64  `json:"id"`
-				Type  string `json:"type"`
+				Index    int                          `json:"index"`
+				ID       int64                        `json:"id"`
+				Type     string                       `json:"type"`
+				Honeypot *honeyguard.TargetAssessment `json:"honeypot,omitempty"`
 			}
 			type errEntry struct {
 				Index int    `json:"index"`
+				ID    int64  `json:"id,omitempty"` // 蜜罐评估保存失败时带上（资产已登记）
 				Error string `json:"error"`
 			}
 
@@ -402,7 +444,25 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 					})
 					continue
 				}
-				results = append(results, result{Index: i, ID: id, Type: typ})
+				entry := result{Index: i, ID: id, Type: typ}
+				// 蜜罐目标评估（纯函数 + 落库，无信号不落库返回 nil）。保存失败不回滚
+				// 登记——资产已入库，把失败带 ID 记入 errors，登记副作用照常完成。
+				hp, herr := t.as.AssessAndRecordAssetHoneypot(id, assetHoneypotObservation(typ, item))
+				if herr != nil {
+					errs = append(errs, errEntry{
+						Index: i, ID: id,
+						Error: fmt.Sprintf("资产 #%d 已登记，但蜜罐评估保存失败: %v", id, herr),
+					})
+				} else {
+					entry.Honeypot = hp
+					if hp != nil && hp.Recommended == "pause" {
+						warnings = append(warnings, map[string]any{
+							"index": i, "asset": assetInputLabel(item), "asset_id": id, "honeypot": true,
+							"warning": fmt.Sprintf("疑似蜜罐（%s）：%s。已标记该资产；后续命中它的调用将请求人工审批，请谨慎对待它提供的文件、凭据与安装源。", hp.RiskLevel, hp.Reason),
+						})
+					}
+				}
+				results = append(results, entry)
 				t.writes.Assets++
 				t.anchorOwner(id)
 				if taskID > 0 {

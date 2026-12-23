@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/honeyguard"
 )
 
 // companyScopeInputs accepts both the new [{kind,value}] contract and the
@@ -559,16 +560,19 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type result struct {
-		Index int    `json:"index"`
-		ID    int64  `json:"id"`
-		Type  string `json:"type"`
+		Index    int                          `json:"index"`
+		ID       int64                        `json:"id"`
+		Type     string                       `json:"type"`
+		Honeypot *honeyguard.TargetAssessment `json:"honeypot,omitempty"`
 	}
 	type errEntry struct {
 		Index int    `json:"index"`
+		ID    int64  `json:"id,omitempty"` // 蜜罐评估保存失败时也带 ID：资产本身已登记成功
 		Error string `json:"error"`
 	}
 	var results []result
 	var errs []errEntry
+	var warnings []string
 
 	for i, a := range req.Assets {
 		var id int64
@@ -609,7 +613,92 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 		if req.TaskID > 0 {
 			_ = as.SetTaskAssetSource(req.TaskID, id, "api", "通过资产 API 登记", nil)
 		}
-		results = append(results, result{Index: i, ID: id, Type: a.Type})
+		// 蜜罐目标评估：按资产类型构造观测（上游同源实现同款接线）。域名/app
+		// 没有评估面，零观测必然无信号，AssessAndRecordAssetHoneypot 对此不落库。
+		var observation honeyguard.TargetObservation
+		switch a.Type {
+		case "service":
+			if a.URL != "" {
+				observation = honeyguard.TargetObservation{URL: a.URL, Technologies: a.Technologies, ServiceName: a.ServiceName}
+			} else {
+				observation = honeyguard.TargetObservation{ServiceName: a.ServiceName}
+			}
+		case "ip":
+			observation = honeyguard.TargetObservation{Services: openPortServiceNames(a.OpenPorts)}
+		case "endpoint":
+			observation = honeyguard.TargetObservation{URL: a.URL, Params: targetParameters(a.Params)}
+		}
+		hp, err := as.AssessAndRecordAssetHoneypot(id, observation)
+		if err != nil {
+			// 资产已登记成功、只是评估没保存：错误带 ID，调用方仍能定位资产，
+			// 不回退登记本身。
+			errs = append(errs, errEntry{Index: i, ID: id, Error: fmt.Sprintf("资产 #%d 已登记但蜜罐评估未保存: %v", id, err)})
+			continue
+		}
+		if hp != nil && hp.Recommended == "pause" {
+			warnings = append(warnings, fmt.Sprintf("资产 #%d 疑似蜜罐（%s），后续命中该目标的调用将请求人工审批: %s", id, hp.RiskLevel, hp.Reason))
+		}
+		results = append(results, result{Index: i, ID: id, Type: a.Type, Honeypot: hp})
 	}
-	writeJSON(w, 200, map[string]any{"results": results, "errors": errs})
+	out := map[string]any{"results": results, "errors": errs}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	writeJSON(w, 200, out)
+}
+
+// =====================================================================
+// DELETE /api/assets/{id}/honeypot
+// =====================================================================
+
+// clearAssetHoneypot 摘掉资产的蜜罐评估标记（extra.honeypot 键，其余 extra 不
+// 动）：误报或处置完毕后由运营者手动清除，清除后目标联动不再命中该资产。
+// 命中返回 {ok:true}，资产本来就没有评估标记时 404。
+func (s *Server) clearAssetHoneypot(w http.ResponseWriter, r *http.Request) {
+	if s.m.pg == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "invalid id")
+		return
+	}
+	cleared, err := s.m.pg.ClearAssetHoneypot(id)
+	if err != nil {
+		writeInternalError(w, "api", err)
+		return
+	}
+	if !cleared {
+		writeErr(w, 404, "asset honeypot assessment not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// targetParameters 把资产参数的无类型元数据转成蜜罐评估的形态参数（上游同源
+// 实现的 NewHoneypotParameter 同款转换）：只取 name/location/type/hidden，
+// 参数值一律不读——形态足以构成信号，敏感字段内容不进评估。
+func targetParameters(params []map[string]any) []honeyguard.TargetParameter {
+	out := make([]honeyguard.TargetParameter, 0, len(params))
+	for _, p := range params {
+		name, _ := p["name"].(string)
+		location, _ := p["location"].(string)
+		typ, _ := p["type"].(string)
+		hidden, _ := p["hidden"].(bool)
+		out = append(out, honeyguard.TargetParameter{Name: name, Location: location, Type: typ, Hidden: hidden})
+	}
+	return out
+}
+
+// openPortServiceNames 取 IP 资产 open_ports 的服务名列表（空名跳过），供蜜罐
+// 评估做产品指纹匹配。
+func openPortServiceNames(ports []db.PortService) []string {
+	out := make([]string, 0, len(ports))
+	for _, p := range ports {
+		if name := strings.TrimSpace(p.Service); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }

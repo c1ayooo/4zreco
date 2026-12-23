@@ -4,6 +4,41 @@
 
 ## [Unreleased]
 
+### 安全：蜜罐目标评估（识别）
+
+- **登记即评估**：`insert_assets` 工具与 `POST /api/assets` 两个资产登记入口在登记
+  成功后按资产类型构造观测面（service→URL/技术栈/服务名；ip→open_ports 服务名；
+  endpoint→URL+参数形态元数据）过蜜罐目标评估，两个入口的返回 results 均带
+  `honeypot` 字段（结构化结论：risk_level/confidence/signals/recommended_action/
+  reason）。评估保存失败不回滚登记——资产已入库，错误带资产 ID 进 errors；high
+  （pause）结论另出 warnings 提示登记方。
+- **评估落 `assets.extra.honeypot`**：jsonb_set 只写 honeypot 键（extra 其余键不动），
+  无信号（info/allow）不落库；新半覆盖索引 `idx_assets_honeypot` 支撑回读查询。
+  落库 JSON 键（risk_level/…/observed_at）是 db 回读与前端徽标的跨文件契约。
+- **high 资产联动处置**：guard preToolUse 新增第三段（目标联动）——后续相关调用
+  命中的目标（URL host + 命令文本里的域名/IPv4，去重上限 8 个）在评估表中为
+  high 时按 `ZRECO_HONEYPOT_TARGET_MODE` 处置：**默认 ask 转人工审批（15 分钟
+  超时按拒绝收口）**，audit 只审计放行，block 直接拒绝。评估回读走 guard 侧
+  30s TTL 缓存，刷新失败即弃缓存并 fail-closed（不把「查不到」当「干净」）；
+  targetOnly guard（planner/主 Agent）刻意不接这段，`ZRECO_HONEYPOT_GUARD=off`
+  时目标联动随总开关一并停用。
+- **medium/low 只审计不拦截（相对上游 restrict 的刻意取舍）**：机制移植自上游
+  同源实现（权重/阈值沿用：产品指纹 0.8、凭据诱饵路径 0.55、源码管理路径 0.5、
+  备份产物路径 0.4、私有包路径 0.3、隐藏状态字段 0.3，求和封顶 1.0，≥0.65→high、
+  ≥0.4→medium、否则 low，critical 压回 high——目标证据绝不隔离整个任务），但
+  上游把 medium 判 restrict、low 判 allow，本仓库统一改 audit：诱饵路径正则是
+  词根形态匹配，`/website.zip` 这类正常文件名也会命中备份形态（0.4→medium），
+  弱信号默认拦截会打断正常渗透流程；改审计后弱信号在资产面可见、可清除，拦截
+  只留给有佐证的 high 并一律转人工拍板。
+- **清除入口与前端徽标**：新增 `DELETE /api/assets/{id}/honeypot`（摘 extra.honeypot
+  键，其余 extra 不动；没挂标记时 404）；资产页与任务资产详情 tab 显示「疑似
+  蜜罐」徽标（high 红/medium 琥珀/low 灰，悬浮看 reason），high 档带清除按钮
+  （`api.clearAssetHoneypot`，404 按「列表数据过期」刷新对齐不报错）。误报或
+  处置完毕后由运营者手动清除，清除后目标联动不再命中该资产。
+- 产品指纹表含 Cowrie/T-Pot/OpenCanary 等国际款与国内 HFish/KfTrap/DecoyMini，
+  整词匹配不做子串；机制说明、信号表与自测方法见
+  [docs/蜜罐反制防护.md §4](docs/蜜罐反制防护.md)。
+
 ### 安全与可靠性：遗留问题清零批（2026-12-21 复核修复 + 四路并行实施）
 
 **服务器安全**

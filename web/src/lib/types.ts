@@ -402,6 +402,26 @@ export interface Asset {
   task_source_node_id?: number;
 }
 
+// 疑似蜜罐目标评估（后端 honeyguard.TargetAssessment，落在 assets.extra.honeypot）。
+// JSON 键是前后端契约：db/guard 按同一组键回读做放行判定，改键必须同步改。
+export interface HoneypotSignal {
+  id: string;
+  title: string;
+  level: string;
+  weight: number;
+  evidence: string;
+}
+
+export interface HoneypotAssessment {
+  risk_level: string; // info | low | medium | high | critical
+  confidence: number;
+  signals: HoneypotSignal[];
+  recommended_action: string; // allow | audit | pause
+  reason: string;
+  policy_version: string;
+  observed_at: string;
+}
+
 export interface IntentAsset {
   intent_id: number | string;
   asset_id: number;

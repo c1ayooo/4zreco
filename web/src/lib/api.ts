@@ -810,6 +810,9 @@ export const api = {
   },
   deleteAssets: (ids: number[]) =>
     http<{ deleted: number }>("/assets", { method: "DELETE", body: JSON.stringify({ ids }) }),
+  // 清除单条资产的「疑似蜜罐」评估标记（extra.honeypot）。命中 200 {ok:true}；
+  // 资产没挂标记时 404 —— 调用方按「列表数据过期」刷新对齐即可，不必报错。
+  clearAssetHoneypot: (id: number) => del<{ ok: boolean }>(`/assets/${id}/honeypot`),
   // task-scoped view of the same endpoint — server-side paginated like `assets`
   taskAssets: (taskId: string, type = "", limit = 50, offset = 0) =>
     get<{ count: number; total: number; assets: Asset[] }>(

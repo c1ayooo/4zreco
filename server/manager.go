@@ -83,9 +83,9 @@ type Task struct {
 	// TargetGuard 是 planner 与主 Agent 对话用的精简 guard（ARTEX 对照下放计划
 	// P1）：只跑内置 deny 规则；用户规则、judge、ask 与蜜罐留在 Guard 上。
 	TargetGuard *guard.Guard `json:"-"`
-	notify               chan struct{}
-	lifecycleMu          sync.RWMutex
-	llmMu                sync.RWMutex
+	notify      chan struct{}
+	lifecycleMu sync.RWMutex
+	llmMu       sync.RWMutex
 
 	// pendingTriggers accumulates the concrete changes (worker done / finding) that
 	// fired planning rounds since the last one consumed them. The debounce coalesces
@@ -1748,9 +1748,23 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		TimeoutSeconds: pt.TimeoutSeconds, PlanHeartbeatSeconds: pt.PlanHeartbeatSeconds,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		Store: store, Guard: honeypotGuard(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1),
+		// taskFromPG 不持有 Manager，目标联动 lookup 由两个创建点经
+		// taskFromManagerPG 补挂；此处 pg 传 nil 时 honeypotGuard 不注入，
+		// 目标联动段在 guard 内自然停用（蜜罐命令防线不受影响）。
+		Store: store, Guard: honeypotGuard(ic, nil), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1),
 	}
 	t.autopilot.Store(pt.Autopilot)
+	return t
+}
+
+// taskFromManagerPG 构造 Task 并把资产面蜜罐目标评估 lookup（pg.TargetHoneypotAssessments，
+// guard 侧 30s TTL 缓存）接到完整 guard 上；targetOnly guard 刻意不接
+// （planner/主 Agent 不做目标判定）。pg 为 nil 时不注入，目标联动段停用。
+func (m *Manager) taskFromManagerPG(pt *pgdb.Task) *Task {
+	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+	if m.pg != nil {
+		t.Guard.SetTargetRiskLookup(m.pg.TargetHoneypotAssessments)
+	}
 	return t
 }
 
@@ -1801,7 +1815,7 @@ func (m *Manager) CreateTaskWithOptions(description, goal string, opts pgdb.Task
 	if err != nil {
 		return nil, err
 	}
-	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+	t := m.taskFromManagerPG(pt)
 	m.mu.Lock()
 	m.tasks[t.ID] = t
 	m.active = t.ID
@@ -2000,7 +2014,7 @@ func (m *Manager) LoadExisting() []*Task {
 		if _, ok := m.tasks[id]; ok {
 			continue
 		}
-		t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+		t := m.taskFromManagerPG(pt)
 		m.tasks[id] = t
 		loaded = append(loaded, t)
 	}
