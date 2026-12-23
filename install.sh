@@ -122,7 +122,7 @@ usage(){
   例: sudo ZRECO_MEM_MAX=24G ZRECO_CPU_QUOTA=600% ./install.sh --mode=binary
 
 Docker 形态专用:
-  --image=REF            镜像名（默认 $IMAGE）
+  --image=REF            镜像名（默认 ${IMAGE}）
 
 示例:
   sudo ./install.sh --mode=binary --with-tools
@@ -149,7 +149,7 @@ for arg in "$@"; do
     --no-installer)    WITH_INSTALLER=0 ;;
     -y|--yes)          ASSUME_YES=1 ;;
     -h|--help)         usage; exit 0 ;;
-    *) die "未知参数: $arg（用 --help 查看帮助）" ;;
+    *) die "未知参数: ${arg}（用 --help 查看帮助）" ;;
   esac
 done
 
@@ -172,7 +172,7 @@ if [ "$IS_MAC" = "1" ]; then
   case "$ARCH" in
     arm64)  PKG_ARCH="darwin-arm64" ;;
     x86_64) PKG_ARCH="darwin-amd64" ;;
-    *) die "不支持的 Mac 架构: $ARCH（支持 arm64/x86_64）" ;;
+    *) die "不支持的 Mac 架构: ${ARCH}（支持 arm64/x86_64）" ;;
   esac
   # /opt 在 macOS 需要特权；默认装到家目录，显式 --dir 优先
   if [ "$DIR_EXPLICIT" != "1" ]; then
@@ -184,7 +184,7 @@ else
   case "$ARCH" in
     x86_64)  PKG_ARCH="linux-amd64" ;;
     aarch64) PKG_ARCH="linux-arm64" ;;
-    *) die "不支持的架构: $ARCH（支持 x86_64/aarch64）" ;;
+    *) die "不支持的架构: ${ARCH}（支持 x86_64/aarch64）" ;;
   esac
 fi
 
@@ -326,7 +326,7 @@ configure_proxy(){
   if [ -n "$INSTALL_PROXY" ]; then
     INSTALL_PROXY="$(normalize_proxy "$INSTALL_PROXY")"
     if ! proxy_scheme_ok "$INSTALL_PROXY"; then
-      die "代理协议不支持: $INSTALL_PROXY（支持 http/https/socks5/socks5h）"
+      die "代理协议不支持: ${INSTALL_PROXY}（支持 http/https/socks5/socks5h）"
     fi
     if ! proxy_has_hostport "$INSTALL_PROXY"; then
       die "代理缺少 host:port: $INSTALL_PROXY"
@@ -604,7 +604,7 @@ preflight(){
   if [ "$gh_api_ok" = "1" ] && [ "$gh_web_ok" = "1" ]; then
     info "GitHub 直连: 可达"
   elif [ "$gh_api_ok" = "1" ] || [ "$gh_web_ok" = "1" ]; then
-    warn "GitHub 部分可达（API=$gh_api_ok 主页=$gh_web_ok）：弱网环境下下载会走镜像候选与断点续传兜底"
+    warn "GitHub 部分可达（API=$gh_api_ok 主页=${gh_web_ok}）：弱网环境下下载会走镜像候选与断点续传兜底"
   else
     warn "GitHub 直连不可达：下载将走内置镜像候选 + 断点续传；apt/pip 源建议用国内镜像（交互处会问）"
     warn "若机器本身有代理，现在 Ctrl+C 退出并用 --install-proxy=<代理> 重跑是最稳的选择"
@@ -867,10 +867,10 @@ normalize_listen(){
   case "$port" in
     ''|*[!0-9]*) die "监听端口不合法: '$port'（应为 1-65535）" ;;
   esac
-  [ "${#port}" -le 5 ] || die "监听端口越界: $port（应为 1-65535）"
+  [ "${#port}" -le 5 ] || die "监听端口越界: ${port}（应为 1-65535）"
   local pnum=$((10#$port))
   if [ "$pnum" -lt 1 ] || [ "$pnum" -gt 65535 ]; then
-    die "监听端口越界: $port（应为 1-65535）"
+    die "监听端口越界: ${port}（应为 1-65535）"
   fi
   port="$pnum"
 
@@ -895,8 +895,8 @@ normalize_listen(){
     # 主机名会让「绑定」与「探测」的解析结果不一致，直接拒绝。
     # 纯数字点号（如 1.2.3.400）是地址非法，而不是「不支持的主机名」。
     case "$host" in
-      *[!0-9.]*) die "不支持的主机名: $host（仅接受 IP、localhost 或空 host）" ;;
-      *)         die "非法的 IPv4 地址: $host（每段应为 0-255）" ;;
+      *[!0-9.]*) die "不支持的主机名: ${host}（仅接受 IP、localhost 或空 host）" ;;
+      *)         die "非法的 IPv4 地址: ${host}（每段应为 0-255）" ;;
     esac
   fi
 
@@ -923,12 +923,12 @@ normalize_listen(){
   LISTEN_PORT="$port"
 
   if [ "$MODE" = "docker" ] && [ "$bracket_v6" = "1" ]; then
-    die "Docker 发布不支持 IPv6 宿主地址（$LISTEN_ADDR）；请改用 IPv4 或空 host"
+    die "Docker 发布不支持 IPv6 宿主地址（${LISTEN_ADDR}）；请改用 IPv4 或空 host"
   fi
 
   if [ "$LISTEN_EXPLICIT" = "1" ]; then
     case "$host" in
-      ''|0.0.0.0|::) warn "绑定所有接口（$LISTEN_ADDR）；仅本机请用 127.0.0.1:${port}" ;;
+      ''|0.0.0.0|::) warn "绑定所有接口（${LISTEN_ADDR}）；仅本机请用 127.0.0.1:${port}" ;;
     esac
   fi
   if [ "$IS_MAC" = "1" ] && [ "$port" -lt 1024 ]; then
@@ -1211,13 +1211,13 @@ fetch_release(){
   # 下载失败必须在这里 die：原来不判就往下走，最后报「解压失败（需要 unzip）」
   # ——把网络问题误导成包损坏，用户会去查错方向。
   fetch_asset "$zip" \
-    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理、ZRECO_MIRROR 指定镜像；已下载的部分保留在 $TMP，重跑本脚本从断点继续）"
+    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理、ZRECO_MIRROR 指定镜像；已下载的部分保留在 ${TMP}，重跑本脚本从断点继续）"
 
   # SHA256SUMS 是供应链校验的凭据：取不到就**没有校验**，此时继续装等于
   # 接受未经校验的二进制。原来只 warn 然后跳过校验——那是硬伤。
   # 恒走官方源：镜像只加速大文件，校验清单不接受镜像路径。
   "${CURL[@]}" "https://github.com/$REPO/releases/download/$VERSION/SHA256SUMS" -o "$TMP/SHA256SUMS" \
-    || die "取不到 SHA256SUMS，无法校验 $zip（拒绝安装未经校验的二进制；可重试或用 --install-proxy 换出口）"
+    || die "取不到 SHA256SUMS，无法校验 ${zip}（拒绝安装未经校验的二进制；可重试或用 --install-proxy 换出口）"
   # tr -d '\r'：镜像/代理偶发把清单转成 CRLF（自建镜像实测踩过），会让 grep 的
   # 行尾锚匹配不上而误报校验失败；官方源恒为 LF，此管道对两种情况都成立。
   ( cd "$TMP" && grep " $zip\$" SHA256SUMS | tr -d '\r' | sha256sum -c - ) || die "SHA256 校验失败"
@@ -1268,7 +1268,7 @@ set_env_line(){
 migrate_legacy_layout(){
   legacy_layout_present || return 0
   local legacy="$LEGACY_DIR" moved=0
-  info "检测到改名前的安装（$legacy），迁移到 $INSTALL_DIR"
+  info "检测到改名前的安装（${legacy}），迁移到 $INSTALL_DIR"
   if [ "$IS_MAC" = "1" ]; then
     launchctl bootout "gui/$(id -u)/$LEGACY_PLIST_LABEL" 2>/dev/null || true
   else
@@ -1290,7 +1290,7 @@ migrate_legacy_layout(){
   fi
   if [ "$moved" = "1" ]; then
     ln -s "$INSTALL_DIR" "$legacy"
-    ok "目录已迁移：$legacy → $INSTALL_DIR（旧路径留了软链）"
+    ok "目录已迁移：$legacy → ${INSTALL_DIR}（旧路径留了软链）"
   fi
   # 旧名的二进制与换装残留：新包用新名，留着只会让人误跑旧程序。
   rm -f "$INSTALL_DIR/$LEGACY_SERVICE" "$INSTALL_DIR/$LEGACY_SERVICE-hostd" "$INSTALL_DIR/$LEGACY_SERVICE-maint" \
@@ -1341,7 +1341,7 @@ cleanup_legacy_units(){
     if [ -f "$UNIT_DIR/$u" ]; then rm -f "$UNIT_DIR/$u"; dropped=1; fi
   done
   if [ -d "$UNIT_DIR/$LEGACY_SERVICE.service.d" ]; then
-    warn "旧单元的 drop-in（$UNIT_DIR/$LEGACY_SERVICE.service.d）不会迁到 $SERVICE；需要的话重跑 scripts/apply-systemd-limits.sh"
+    warn "旧单元的 drop-in（$UNIT_DIR/$LEGACY_SERVICE.service.d）不会迁到 ${SERVICE}；需要的话重跑 scripts/apply-systemd-limits.sh"
   fi
   if [ "$dropped" = "1" ]; then
     systemctl daemon-reload
@@ -1692,7 +1692,7 @@ JSON
 </plist>
 PLIST
   launchctl bootout "gui/$(id -u)/$PLIST_LABEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchd 注册失败（$PLIST）"
+  launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchd 注册失败（${PLIST}）"
   ok "launchd 服务已注册（开机自启，崩溃自动拉起）"
   cleanup_legacy_units
 
@@ -2061,7 +2061,7 @@ install_catalog_tools(){
 # 下载失败只告警——不影响 Word 导出。
 install_fonts(){
   local dir="/usr/share/fonts/gongwen"
-  mkdir -p "$dir" || { warn "无法创建 $dir，跳过公文字体"; return 0; }
+  mkdir -p "$dir" || { warn "无法创建 ${dir}，跳过公文字体"; return 0; }
   local base="https://raw.githubusercontent.com/${REPO}/main/report/fonts"
   local f
   for f in fangsong_gb2312.ttf kaiti_gb2312.ttf fzxiaobiaosong_gbk.ttf; do
@@ -2070,7 +2070,7 @@ install_fonts(){
     fi
   done
   command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$dir" >/dev/null 2>&1 || true
-  ok "公文字体就位（$dir）"
+  ok "公文字体就位（${dir}）"
 }
 
 # ── GitHub Release 单文件工具 ───────────────────
@@ -2149,7 +2149,7 @@ c1ayooo/4zreco|killwxapkg_linux_{arch}|killwxapkg|
     tmpd="$TMP/ghtool"
     rm -rf "$tmpd"; mkdir -p "$tmpd"
     if ! "${CURL[@]}" "$url" -o "$file"; then
-      warn "  $bin 下载失败（$url，可加 --install-proxy 走代理）"
+      warn "  $bin 下载失败（${url}，可加 --install-proxy 走代理）"
       rm -rf "$file" "$tmpd"
       continue
     fi
@@ -2173,7 +2173,7 @@ c1ayooo/4zreco|killwxapkg_linux_{arch}|killwxapkg|
       mv "$extracted" "$GOBIN_DIR/$bin" && chmod +x "$GOBIN_DIR/$bin"
       ok "  $bin $tag → $GOBIN_DIR/$bin"
     else
-      warn "  $bin 解压后找不到二进制（资产名可能变了：$url）"
+      warn "  $bin 解压后找不到二进制（资产名可能变了：${url}）"
     fi
     rm -rf "$file" "$tmpd"
   done

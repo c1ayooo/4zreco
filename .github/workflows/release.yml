@@ -212,57 +212,87 @@ jobs:
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
 
-  docker:
+  # 多架构镜像：amd64/arm64 各自在原生 runner 构建后由 merge job 合成 manifest。
+  # 不再单 job + QEMU：重量级镜像（LibreOffice/chromium/nuclei/工具全家桶）在
+  # 模拟层里跑 apt/npm 会把 hosted runner 整个打死（v0.4.141 两次复现，runner
+  # 死在 build-push 步骤、日志都传不回来）。
+  docker-amd64:
     needs: [binaries, docker-cred-check]
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v5 # 取 Dockerfile 与 skills/
       - uses: actions/download-artifact@v4
         with:
           name: bin-linux-amd64
           path: dist/amd64
-      - uses: actions/download-artifact@v4
-        with:
-          name: bin-linux-arm64
-          path: dist/arm64
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      # GHCR 登录：公开仓库内置 GITHUB_TOKEN 即可，无需任何配置
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Docker Hub 登录：仅在配置了 secrets 时执行
+      - uses: docker/build-push-action@v6
+        id: push
+        with:
+          context: .
+          platforms: linux/amd64
+          outputs: type=image,name=ghcr.io/c1ayooo/4zreco,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
+  docker-arm64:
+    needs: [binaries, docker-cred-check]
+    runs-on: ubuntu-24.04-arm # 公共仓库免费 arm runner：原生构建，零 QEMU
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-linux-arm64
+          path: dist/arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        id: push
+        with:
+          context: .
+          platforms: linux/arm64
+          outputs: type=image,name=ghcr.io/c1ayooo/4zreco,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,mode=max,scope=arm64
+  docker-merge:
+    needs: [docker-amd64, docker-arm64, docker-cred-check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/login-action@v3
         if: needs.docker-cred-check.outputs.ok == 'true'
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: 组装镜像名列表
-        id: images
+      - name: 合成多架构 manifest（版本 tag + latest）
         env:
           DOCKERHUB_OK: ${{ needs.docker-cred-check.outputs.ok }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          GHCR_DIGESTS: ghcr.io/c1ayooo/4zreco@sha256:${{ needs.docker-amd64.outputs.digest }} ghcr.io/c1ayooo/4zreco@sha256:${{ needs.docker-arm64.outputs.digest }}
         run: |
-          imgs="ghcr.io/c1ayooo/4zreco"
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          # ghcr：两架构 digest 合成一个 manifest list，版本 tag 与 latest 一起发
+          docker buildx imagetools create -t "ghcr.io/c1ayooo/4zreco:${tag}" -t "ghcr.io/c1ayooo/4zreco:latest" $GHCR_DIGESTS
+          # Docker Hub：配置了 secrets 才同步（digest 需指向本仓 blob，跨仓合成
+          # 不可靠，故 per-arch job 在 ok=true 时也要各推一份 dockerhub digest）
           if [ "$DOCKERHUB_OK" = "true" ] && [ -n "$DOCKERHUB_USERNAME" ]; then
-            imgs="$imgs,${DOCKERHUB_USERNAME}/4zreco"
+            docker buildx imagetools create -t "$DOCKERHUB_USERNAME/4zreco:${tag}" -t "$DOCKERHUB_USERNAME/4zreco:latest" $GHCR_DIGESTS || \
+              echo "::warning::Docker Hub manifest 合成失败，GHCR 不受影响"
           fi
-          echo "images=$imgs" >> "$GITHUB_OUTPUT"
-      - uses: docker/metadata-action@v5
-        id: meta
-        with:
-          images: ${{ steps.images.outputs.images }}
-          tags: |
-            type=ref,event=tag
-            type=raw,value=latest
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
