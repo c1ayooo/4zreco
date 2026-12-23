@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+### CI：门禁修复（main 既有三个红点的清障）
+
+- **frontend 品牌门禁断言对齐现资产契约**：`out/favicon.ico` 断言从「必须存在且为
+  MS icon 形态」反转为「不得存在」——本仓库线的品牌资产早已是中性 icon.svg +
+  模块导入的 zrcin-wordmark 哈希副本（web/src/assets/），favicon.ico 无源文件，
+  原 断言自基线起不可满足（main 的 ci 因此连红 5 次）；media 命名断言 logo→
+  wordmark。品牌中性检查本体（HTML 品牌词 grep、/logo.png 引用、icon.svg 尺寸）
+  全部保留。
+- **backend 测试 PG 连接上限提到 300**：server 包测试夹具的并发连接量贴着 PG
+  默认 100 上限——main 树（无本批改动）在默认配置容器上同样 53300 连接耗尽，
+  只是 main 的 ci 此前一直死在更早的模块下载阶段（4zrecon 私有锁死，现已公开
+  解除）从未跑到 Test。Actions 的 services 不支持传容器启动参数，改为按 AGENTS.md
+  本地配方显式起容器并 `-c max_connections=300`。连接泄漏的根治另开任务。
+- **govulncheck 清零**：工具链 1.26.11→1.26.12（GO-2026-7051/7052 stdlib 修复位）、
+  golang.org/x/net v0.63→v0.64、go.opentelemetry.io/otlp* v1.35→v1.45
+  （GO-2026-6505/4985，otel sdk/core 随升 1.47）。
+
 ### agent：空转收场产出率估计器（kalman，实验性）
 
 - **新包 `kalman`（纯逻辑库）**：二值产出率的 Beta-Bernoulli 后验估计——卡尔曼
