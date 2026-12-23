@@ -16,6 +16,7 @@ func TestResourceAPIRequiresExplicitEnablePG(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 
 	keys := []string{
 		settingResourceAutoTune, settingResourceMode, settingResourceHigh,

@@ -75,6 +75,7 @@ func TestProfilePromptChatResolution(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	t.Cleanup(func() { m.Close() })
 	s := newTestServer(t, context.Background(), m, "../skills", t.TempDir(), t.TempDir())
 	t.Cleanup(func() { s.Close() })
@@ -111,6 +112,7 @@ func TestAgentPromptChainHandler(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	t.Cleanup(func() { m.Close() })
 	s := newTestServer(t, context.Background(), m, "../skills", t.TempDir(), t.TempDir())
 	t.Cleanup(func() { s.Close() })
@@ -225,6 +227,7 @@ func TestAgentPromptChainInactiveProfileExposesText(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	t.Cleanup(func() { m.Close() })
 	s := newTestServer(t, context.Background(), m, "../skills", t.TempDir(), t.TempDir())
 	t.Cleanup(func() { s.Close() })
@@ -341,6 +344,7 @@ func TestProfilePromptForTaskRole(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	t.Cleanup(func() { m.Close() })
 	s := newTestServer(t, context.Background(), m, "../skills", t.TempDir(), t.TempDir())
 	t.Cleanup(func() { s.Close() })
@@ -429,6 +433,7 @@ func TestSaveProfilePromptThreeState(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	t.Cleanup(func() { m.Close() })
 	s := newTestServer(t, context.Background(), m, "../skills", t.TempDir(), t.TempDir())
 	t.Cleanup(func() { s.Close() })

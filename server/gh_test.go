@@ -22,6 +22,7 @@ func ghTestHarness(t *testing.T, searchPayloads [][]map[string]any) (*Server, *h
 	if err != nil {
 		t.Skipf("database unavailable (%v) — skipping", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	if m.pg == nil {
 		t.Skip("postgres unavailable — skipping")
 	}
