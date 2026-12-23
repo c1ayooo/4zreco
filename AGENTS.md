@@ -26,7 +26,10 @@ cd web && NEXT_EXPORT=1 npx next build
 # 固定名 fixture 的唯一键，产生假失败）
 docker run -d --name 4zreco-audit-pg -e POSTGRES_PASSWORD=zrecotest -e POSTGRES_USER=zreco \
   -e POSTGRES_DB=zreco -p 15432:5432 postgres:16-alpine
-docker exec 4zreco-audit-pg psql -U zreco -d postgres -c "DROP DATABASE IF EXISTS zreco_ci; CREATE DATABASE zreco_ci OWNER zreco"
+# 注意：DROP/CREATE 必须拆成两条 -c。psql 单条 -c 的多语句会被 PG 当成一个隐式
+# 事务块，DROP DATABASE 在事务块里跑会报 cannot run inside a transaction block
+docker exec 4zreco-audit-pg psql -v ON_ERROR_STOP=1 -U zreco -d postgres \
+  -c "DROP DATABASE IF EXISTS zreco_ci" -c "CREATE DATABASE zreco_ci OWNER zreco"
 ZRECO_PG_DSN="postgres://zreco:zrecotest@127.0.0.1:15432/zreco_ci?sslmode=disable" go test -p 1 ./... -count=1
 
 # 发版构建（本机交叉编译验证用；正式发版靠 CI）
