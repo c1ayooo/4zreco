@@ -8,8 +8,8 @@ github.com/boombuler/barcode v1.1.1 h1:L7a025eARYfC7mcb3RblJnqeyWsYBuOEMWP3Cauuq
 github.com/boombuler/barcode v1.1.1/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=
 github.com/c1ayooo/4zrecon v0.1.0 h1:9/hmM9GT0OW0I7hnNpixkkcaTLmqg+yvu8LF2lbzXGQ=
 github.com/c1ayooo/4zrecon v0.1.0/go.mod h1:FtkPgl7LzkgAGt7OfxxbWwirSQJveFi4Dqs+uRqWFKk=
-github.com/c1ayooo/Norma v0.4.7-4zreco.1 h1:rzk2YYm6yIxtkzFqcuaQsIqmD73C4caSY1TMn8TXmFg=
-github.com/c1ayooo/Norma v0.4.7-4zreco.1/go.mod h1:BudWrf7iHl96FgHqFr/HwN3mKYmGjJDt+xL2ZHXfFZw=
+github.com/c1ayooo/Norma v0.4.8-4zreco.1 h1:vu/C6JAHDUDt2rw2qzwCMInuJ5PB3oN96ezgPff2YO8=
+github.com/c1ayooo/Norma v0.4.8-4zreco.1/go.mod h1:BudWrf7iHl96FgHqFr/HwN3mKYmGjJDt+xL2ZHXfFZw=
 github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1xcsSM=
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
