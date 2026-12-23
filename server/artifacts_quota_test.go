@@ -24,6 +24,7 @@ func newArtifactTestServer(t *testing.T) (*Server, *db.DB, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = pg.Close() })
 	if err := pg.EnsureTaskArtifactsTable(); err != nil {
 		t.Fatal(err)

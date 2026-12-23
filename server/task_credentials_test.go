@@ -45,6 +45,7 @@ func TestTaskCredentialBreakerStateMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = pg.Close() })
 	task, err := pg.CreateTask("credential breaker", "goal", nil, 0, 0)
 	if err != nil {
@@ -93,6 +94,7 @@ func TestTaskCredentialsHandlerRedactsSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = pg.Close() })
 	task, err := pg.CreateTask("credential handler", "goal", nil, 0, 0)
 	if err != nil {

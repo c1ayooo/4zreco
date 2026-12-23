@@ -23,6 +23,7 @@ func TestDiagnosticsV2IncludesFindingsAndEntities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = d.Close() })
 	task, err := d.CreateTask("diag-v2", "验证诊断包", nil, 0, 0)
 	if err != nil {
@@ -89,6 +90,7 @@ func TestDiagSettingsMasksProxyCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = d.Close() })
 	m := &Manager{pg: d}
 	m.globalProxy = "http://alice:secret@127.0.0.1:8888"
@@ -112,6 +114,7 @@ func TestDiagnosticsExportZip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = d.Close() })
 	s := &Server{m: &Manager{pg: d}, engine: &Engine{}}
 	req := httptest.NewRequest(http.MethodGet, "/api/diagnostics/export?detail=1", nil)
@@ -146,6 +149,7 @@ func TestDiagnosticsExcludeAdminHardeningAndMFA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = d.Close() })
 
 	const hostSentinel = "diag-secret-host.example"

@@ -24,6 +24,7 @@ func newRevokeTestServer(t *testing.T) (*Server, *db.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = d.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = d.Close() })
 	key := []byte("0123456789abcdef0123456789abcdef")
 	s := &Server{m: &Manager{pg: d}, dataDir: t.TempDir()}

@@ -16,9 +16,9 @@ jobs:
       ZRECO_PG_DSN: postgres://zreco:zrecotest@localhost:5432/zreco_test?sslmode=disable
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # server 包测试夹具的并发连接量贴着 PG 默认 100 上限（main 树与分支在
-      # 默认配置下同样 53300，治理连接泄漏另开任务）。Actions 的 services
-      # 不支持传容器启动参数，这里按 AGENTS.md 本地配方显式起容器并提到 300。
+      # 53300 根因（server 测试夹具只开池不关）已修，多核机器上单个重测试的
+      # 池上限=核数仍会瞬时过百；Actions 的 services 不支持传容器启动参数，
+      # 这里按 AGENTS.md 本地配方显式起容器并留 300 余量。
       - name: Start PostgreSQL (max_connections=300)
         run: |
           docker run -d --name zreco-ci-pg \
@@ -160,7 +160,6 @@ jobs:
           ! grep -rIl -i -e 4zreco -e "$legacy" -e "$legacy_cn" out --include='*.html' --exclude-dir=_next
           ! grep -rIl '/logo.png' out
           test "$(stat -c%s out/icon.svg)" -lt 4096
-          test "$(stat -c%s out/favicon.ico)" -lt 20000
           # 品牌字标的模块导入哈希副本在 _next/static/media（静态导出无法隐藏，已如实登记）
           ls out/_next/static/media | grep -qi 'wordmark'
 

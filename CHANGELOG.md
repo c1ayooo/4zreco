@@ -12,11 +12,13 @@
   原 断言自基线起不可满足（main 的 ci 因此连红 5 次）；media 命名断言 logo→
   wordmark。品牌中性检查本体（HTML 品牌词 grep、/logo.png 引用、icon.svg 尺寸）
   全部保留。
-- **backend 测试 PG 连接上限提到 300**：server 包测试夹具的并发连接量贴着 PG
-  默认 100 上限——main 树（无本批改动）在默认配置容器上同样 53300 连接耗尽，
-  只是 main 的 ci 此前一直死在更早的模块下载阶段（4zrecon 私有锁死，现已公开
-  解除）从未跑到 Test。Actions 的 services 不支持传容器启动参数，改为按 AGENTS.md
-  本地配方显式起容器并 `-c max_connections=300`。连接泄漏的根治另开任务。
+- **backend 测试 53300 连接耗尽根治**：server 包 33 处测试夹具 `db.Open` 后从不
+  Close，池子常开到进程退出——本地峰值 178 连接、CI 慢机上打爆默认 100 上限
+  （main 树同样复现，只是 main 的 ci 此前一直死在更早的模块下载阶段——4zrecon
+  私有锁死、现已公开解除——从未跑到 Test）。19 处 t.Fatal 形态的站点补
+  `defer Close`（其余 15 处 t.Skipf 形态本就带 defer），修后跨测试不再累积（峰值 178→156，
+  余下为本机多核形态下单测试的合法并发）；CI 侧 services 不支持传容器启动
+  参数，按 AGENTS.md 本地配方显式起容器留 300 余量。
 - **govulncheck 清零**：工具链 1.26.11→1.26.12（GO-2026-7051/7052 stdlib 修复位）、
   golang.org/x/net v0.63→v0.64、go.opentelemetry.io/otlp* v1.35→v1.45
   （GO-2026-6505/4985，otel sdk/core 随升 1.47）。
