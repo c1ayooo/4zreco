@@ -9,7 +9,11 @@
 - **install.sh**：`$VAR` 后面直接跟中文标点的展开（如 `$TMP，`）在 macOS runner
   的 locale 下会把多字节字符吞进变量名，触发 `TMP锘: unbound variable` 崩溃
   （macos-install-smoke 首跑真机复现：下载失败走到兜底 die 文案时崩）——31 处
-  统一加花括号 `${VAR}`，三套 installer 测试电池（listen/legacy/resource）全绿。
+  统一加花括号 `${VAR}`，三套 installer 测试电池（listen/legacy/resource）全绿；
+  smoke 安装步加 3 次有界重试（hosted runner 上 release 资产下载偶发三镜像全挂）。
+- **server 测试 53300 的完整根因**：除 33 处 `db.Open` 外，还有 72 处 `NewManager`
+  测试夹具不关池（每池上限=核数，CI 4 核 × 72 ≈ 288，恰好打满 300）——全部补
+  `t.Cleanup` 关池，覆盖率复核 79/79。
 - **镜像构建去 QEMU**：单 job 双平台（QEMU 模拟 arm64）跑重量级镜像会把
   hosted runner 整个打死（v0.4.141 两次复现：runner 死在 build-push 步骤、
   日志 blob 都传不回来）。改为 amd64/arm64 各自原生 runner 构建（公共仓库

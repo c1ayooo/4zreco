@@ -21,6 +21,7 @@ func TestTerminalRevivalResetsDeadline(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 	defer restoreConcurrencySetting(t, m)()
 	// 关掉并发限制：复活直接启动，不进 FIFO（本测试只关心时钟/闸门重置）。

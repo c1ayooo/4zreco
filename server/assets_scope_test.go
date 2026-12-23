@@ -39,6 +39,7 @@ func TestCreateCompanyRejectsNormalizedDuplicateWithoutChangingScope(t *testing.
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 
 	stamp := time.Now().UnixNano()
@@ -79,6 +80,7 @@ func TestDeleteCompanyRefreshesLiveTaskCompanyIDs(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 
 	companyID, _, err := m.pg.Companies().UpsertCompany(
@@ -120,6 +122,7 @@ func TestCompanyScopeHTTPErrorClassificationAndBounds(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 	s := &Server{m: m}
 
@@ -194,6 +197,7 @@ func TestListAssetsClassifiesValidationAndDatabaseErrors(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 	s := &Server{m: m}
 
@@ -220,6 +224,7 @@ func TestDeleteCompanyRejectsBadJSONAndReportsMissing(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 	s := &Server{m: m}
 
@@ -259,6 +264,7 @@ func TestCompanyScopeSystemFailureIsHTTP500(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 	s := &Server{m: m}
 	if err := m.pg.Close(); err != nil {

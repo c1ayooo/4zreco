@@ -144,6 +144,7 @@ func newSideHTTPFixture(t *testing.T) *sideHTTPFixture {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, chatBusy: map[string]bool{}}
 	s.jwtKey.Store([]byte("btw-test-signing-key-only"))

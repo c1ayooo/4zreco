@@ -73,6 +73,7 @@ func TestMaybePendingSettleRechecksGoalsBeforeGoalMet(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 
 	task, err := m.CreateTask("settle recheck", "goal", nil, 0, 0)
@@ -107,6 +108,7 @@ func TestMaybePendingSettleSettlesGoalMetWhenAllGoalsMet(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v)", err)
 	}
+	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 
 	task, err := m.CreateTask("settle all met", "goal", nil, 0, 0)
