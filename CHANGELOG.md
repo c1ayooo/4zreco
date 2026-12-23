@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### deps：norma 升级 v0.4.8-4zreco.1（并入上游 main）
+
+- fork 的 4zreco 分支已并入上游 main（`96a7088`）：Bash 超时改杀整个进程组、
+  任务进程树 RSS 内存守护、Anthropic adaptive thinking（5.5 代模型）、Keenable
+  搜索后端（keyless/keyed 双端点 + 429 Retry-After 透传）、doStream 测试补
+  HTTPClient。冲突解决：`tool/websearch.go` 保留本 fork 的 DeepSeek 原生搜索
+  直连实现（POST /v1/tools/search，生产在用），吸收上游 keenable 后端；上游
+  基于模型调用的 deepseek 后端被直连实现取代。
+- 上游新增的 web_search 后端对 4zreco 均为可选配置（`WebSearchBackend` 新增
+  `keenable` 档），行为默认不变。
+
 ### CI：门禁修复（main 既有三个红点的清障）
 
 - **frontend 品牌门禁断言对齐现资产契约**：`out/favicon.ico` 断言从「必须存在且为
