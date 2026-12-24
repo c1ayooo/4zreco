@@ -51,8 +51,36 @@ export const CHANNEL_FIELDS: Record<string, FieldDef[]> = {
       label: "Webhook 地址",
       kind: "text",
       placeholder: "https://open.feishu.cn/open-apis/bot/v2/hook/...",
+      help: "群自定义机器人方式。两种方式二选一：填了 Webhook 走群机器人，留空则用下方应用凭据（应用机器人）",
     },
-    { key: "secret", label: "签名校验密钥", kind: "password", help: "机器人开启「签名校验」时填写，否则留空" },
+    { key: "secret", label: "签名校验密钥", kind: "password", help: "仅 Webhook 方式：机器人开启「签名校验」时填写，否则留空" },
+    { key: "app_id", label: "App ID", kind: "text", placeholder: "cli_xxxxxxxxxxxxxxxx", help: "应用机器人方式：开放平台应用的 App ID" },
+    { key: "app_secret", label: "App Secret", kind: "password", help: "应用机器人方式：与 App ID 配套的应用密钥" },
+    {
+      key: "receive_id",
+      label: "接收者 ID",
+      kind: "text",
+      help: "应用机器人方式：消息发往的群 chat_id（或按下方类型填 open_id/user_id）。机器人需已被加入目标群",
+    },
+    {
+      key: "receive_id_type",
+      label: "接收者类型",
+      kind: "select",
+      options: [
+        { value: "chat_id", label: "chat_id（群聊）" },
+        { value: "open_id", label: "open_id（用户）" },
+        { value: "user_id", label: "user_id（用户）" },
+        { value: "union_id", label: "union_id（用户）" },
+      ],
+      help: "留空默认 chat_id（群聊）",
+    },
+    {
+      key: "base_url",
+      label: "API 地址",
+      kind: "text",
+      placeholder: "https://open.feishu.cn",
+      help: "仅应用方式。留空用飞书官方地址；Lark 填 https://open.larksuite.com",
+    },
   ],
   wecom: [
     {

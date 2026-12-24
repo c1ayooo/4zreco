@@ -388,7 +388,7 @@ function ToolBlock({
     : (use?.summary ?? "");
   const cmd = toolInputText(toolName, rawCmd);
   // status only — the full result lives behind the expand (【输出】), not previewed inline
-  const statusText = running ? "执行中…" : ok ? "✓" : "✕ 失败";
+  const statusTitle = running ? "执行中" : ok ? "成功" : "失败";
 
   // key over the seqs we'd load; changes when the result (or command) arrives.
   const detailKey = `${use?.seq ?? ""}:${result?.seq ?? ""}`;
@@ -397,7 +397,7 @@ function ToolBlock({
     let live = true;
     const segs: { label: string; seq: number }[] = [];
     if (use) segs.push({ label: "命令", seq: use.seq });
-    if (result) segs.push({ label: `输出${result.is_error ? " ✕" : " ✓"}`, seq: result.seq });
+    if (result) segs.push({ label: result.is_error ? "输出（失败）" : "输出", seq: result.seq });
     void Promise.all(
       segs.map((x) =>
         getDetail(x.seq)
@@ -478,7 +478,21 @@ function ToolBlock({
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
         <span className="shrink-0 font-medium text-info">{toolName}</span>
         {cmd && <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{cmd}</span>}
-        <span className={`ml-auto shrink-0 font-medium ${statusTone}`}>{statusText}</span>
+        <span
+          className={`ml-auto inline-flex shrink-0 items-center gap-0.5 font-medium ${statusTone}`}
+          title={statusTitle}
+        >
+          {running ? (
+            "执行中…"
+          ) : ok ? (
+            <CheckIcon className="size-3.5" aria-label="成功" />
+          ) : (
+            <>
+              <XIcon className="size-3.5" aria-hidden="true" />
+              失败
+            </>
+          )}
+        </span>
       </button>
       {open && (
         <pre className="mb-1 ml-7 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">

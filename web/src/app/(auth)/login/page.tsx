@@ -20,14 +20,16 @@ import { useT } from "@/lib/i18n/i18n-provider";
 // 认证页防指纹约定（公网部署场景）：
 //   1. 文案与结构不出现产品名、不引用 /logo.png（图片哈希最容易被测绘）；
 //      顶部几何标记是内联 SVG，随主题变化、无独立资源。
-//   2. v0.4.43 视觉升级：双层动画光晕背景 + 玻璃拟态卡片 + 入场动画 +
-//      微交互（输入聚焦光晕、按钮渐变），全部纯 CSS 不引入外部资源。
+//   2. 视觉走全站统一卡面（bg-card + hairline 混合边 + shadow-sm），入场与
+//      密码→TOTP 两阶段切换均为纯 CSS 动画，不引入外部资源。
 export default function LoginPage() {
   const { t, tf } = useT();
   const router = useRouter();
   const [password, setPassword] = useState("");
   // 第二因子阶段：密码只在 React state 里，切换阶段即清空。
+  // stageDir 决定切换动画方向：前进（→TOTP）从右滑入，回退（→密码）从左滑入。
   const [stage, setStage] = useState<"password" | "totp">("password");
+  const [stageDir, setStageDir] = useState<"forward" | "back">("forward");
   const [code, setCode] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const [recoveryMode, setRecoveryMode] = useState(false);
@@ -37,7 +39,6 @@ export default function LoginPage() {
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
-  const [focused, setFocused] = useState(false);
   const termsBodyRef = useRef<HTMLDivElement>(null);
 
   function handleTermsScroll() {
@@ -67,7 +68,7 @@ export default function LoginPage() {
       })
       .catch(() => setError(t("auth.login.connFailed")))
       .finally(() => setChecking(false));
-  }, [router]);
+  }, [router, t]);
 
   function finishLogin(token: string, mustChange?: boolean) {
     auth.setToken(token);
@@ -107,6 +108,7 @@ export default function LoginPage() {
         const r = await api.login("4ZRECO", password);
         if (r.mfa_required) {
           setPassword("");
+          setStageDir("forward");
           setStage("totp");
           return;
         }
@@ -156,61 +158,29 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden p-6">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center bg-background p-6">
       <div className="absolute top-4 right-4 z-10">
         <LanguageSwitcher />
       </div>
-      {/* 背景：双层动画光晕 + 细网格 + 底部渐隐 */}
-      <div aria-hidden className="pointer-events-none absolute inset-0">
-        <div className="absolute inset-0 bg-background" />
-        <div
-          className="absolute inset-0 opacity-[0.18]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, hsl(var(--border)) 1px, transparent 1px), linear-gradient(to bottom, hsl(var(--border)) 1px, transparent 1px)",
-            backgroundSize: "48px 48px",
-            maskImage: "radial-gradient(ellipse 75% 65% at 50% 40%, black 20%, transparent 78%)",
-            WebkitMaskImage: "radial-gradient(ellipse 75% 65% at 50% 40%, black 20%, transparent 78%)",
-          }}
-        />
-        <div
-          className="absolute -top-[30%] left-1/2 h-[60vh] w-[80vw] -translate-x-1/2 rounded-full opacity-[0.07]"
-          style={{ background: "radial-gradient(ellipse, hsl(35 90% 55%) 0%, transparent 70%)" }}
-        />
-        <div
-          className="absolute -bottom-[20%] left-1/2 h-[50vh] w-[70vw] -translate-x-1/2 rounded-full opacity-[0.05]"
-          style={{ background: "radial-gradient(ellipse, hsl(210 80% 50%) 0%, transparent 70%)" }}
-        />
-        <div
-          className="absolute top-1/2 left-1/2 h-[80vh] w-[60vw] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-[0.04]"
-          style={{ background: "radial-gradient(ellipse, hsl(var(--primary)) 0%, transparent 70%)" }}
-        />
-      </div>
 
-      <div className="fade-in slide-in-from-bottom-6 relative w-full max-w-sm animate-in duration-500">
-        <div className="rounded-2xl border bg-card/80 p-8 shadow-xl backdrop-blur-md">
+      <div className="fade-in relative w-full max-w-sm animate-in duration-500">
+        <div className="rounded-lg border border-[color-mix(in_oklab,var(--border)_63%,var(--hairline))] bg-card p-8 shadow-sm">
           <div className="mb-8 flex flex-col items-center gap-4 text-center">
-            <div className="relative">
-              <div
-                aria-hidden
-                className="absolute -inset-2 rounded-2xl bg-primary/5 blur-md"
-                style={{ animation: "pulse 4s cubic-bezier(0.4,0,0.6,1) infinite" }}
-              />
-              <svg
-                aria-hidden
-                viewBox="0 0 48 48"
-                className="relative size-14 text-primary"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="9" y="20" width="30" height="22" rx="4" />
-                <path d="M17 20v-6a7 7 0 0 1 14 0v6" />
-                <circle cx="24" cy="31" r="2.5" fill="currentColor" stroke="none" />
-              </svg>
-            </div>
+            {/* biome-ignore lint/a11y/noSvgWithoutTitle: 装饰性几何锁标记，aria-hidden 有意省略可读文本（防指纹：不加语义标签） */}
+            <svg
+              aria-hidden
+              viewBox="0 0 48 48"
+              className="size-14 text-primary"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="9" y="20" width="30" height="22" rx="4" />
+              <path d="M17 20v-6a7 7 0 0 1 14 0v6" />
+              <circle cx="24" cy="31" r="2.5" fill="currentColor" stroke="none" />
+            </svg>
             <div>
               <h1 className="font-semibold text-2xl tracking-tight">{t("auth.login.consoleTitle")}</h1>
               <p className="mt-1.5 text-muted-foreground text-sm">
@@ -220,24 +190,30 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-            {stage === "password" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="username" className="text-muted-foreground text-xs">
-                    {t("auth.login.username")}
-                  </Label>
-                  <Input
-                    id="username"
-                    value="4ZRECO"
-                    readOnly
-                    className="border-border/60 bg-muted/50 font-mono text-muted-foreground"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="password" className="text-muted-foreground text-xs">
-                    {t("auth.login.password")}
-                  </Label>
-                  <div className="relative">
+            {/* 两阶段内容整体换 key 重挂载，滑入方向由 stageDir 决定 */}
+            <div
+              key={stage}
+              className={`fade-in-0 flex animate-in flex-col gap-5 duration-200 ${
+                stageDir === "back" ? "slide-in-from-left-3" : "slide-in-from-right-3"
+              }`}
+            >
+              {stage === "password" ? (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="username" className="text-muted-foreground text-xs">
+                      {t("auth.login.username")}
+                    </Label>
+                    <Input
+                      id="username"
+                      value="4ZRECO"
+                      readOnly
+                      className="border-border/60 bg-muted/50 font-mono text-muted-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="password" className="text-muted-foreground text-xs">
+                      {t("auth.login.password")}
+                    </Label>
                     <Input
                       id="password"
                       type="password"
@@ -246,119 +222,108 @@ export default function LoginPage() {
                       placeholder="••••••••"
                       autoFocus
                       autoComplete="current-password"
-                      onFocus={() => setFocused(true)}
-                      onBlur={() => setFocused(false)}
-                      className="border-border/60 pr-10 transition-shadow duration-200"
-                    />
-                    <div
-                      aria-hidden
-                      className={`absolute -bottom-px left-1/2 h-px -translate-x-1/2 bg-primary transition-[width,opacity] duration-300 ${
-                        focused ? "w-full opacity-100" : "w-0 opacity-0"
-                      }`}
+                      className="border-border/60"
                     />
                   </div>
-                </div>
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    id="agree-terms"
-                    checked={agreed}
-                    onCheckedChange={(v) => setAgreed(v === true)}
-                    className="mt-0.5"
-                  />
-                  <Label htmlFor="agree-terms" className="font-normal text-muted-foreground text-sm leading-relaxed">
-                    {t("auth.login.agree")}
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id="agree-terms"
+                      checked={agreed}
+                      onCheckedChange={(v) => setAgreed(v === true)}
+                      className="mt-0.5"
+                    />
+                    <Label htmlFor="agree-terms" className="font-normal text-muted-foreground text-sm leading-relaxed">
+                      {t("auth.login.agree")}
+                      <button
+                        type="button"
+                        onClick={() => setTermsOpen(true)}
+                        className="mx-0.5 font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        {t("auth.login.termsLink")}
+                      </button>
+                    </Label>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="totp-code" className="text-muted-foreground text-xs">
+                      {recoveryMode ? t("auth.login.recoveryCode") : t("auth.login.totp")}
+                    </Label>
+                    {recoveryMode ? (
+                      <Input
+                        id="totp-code"
+                        value={recoveryCode}
+                        onChange={(e) => setRecoveryCode(e.target.value)}
+                        placeholder="XXXX-XXXX-XXXX-XXXX-…"
+                        autoFocus
+                        autoComplete="one-time-code"
+                        className="border-border/60 font-mono"
+                      />
+                    ) : (
+                      <Input
+                        id="totp-code"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="000000"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        autoFocus
+                        className="border-border/60 text-center font-mono text-lg tracking-[0.5em]"
+                      />
+                    )}
+                    <p className="text-muted-foreground text-xs">
+                      {recoveryMode ? t("auth.login.recoveryHint") : t("auth.login.totpHint")}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
                     <button
                       type="button"
-                      onClick={() => setTermsOpen(true)}
-                      className="mx-0.5 font-medium text-primary underline-offset-4 hover:underline"
+                      onClick={() => {
+                        setRecoveryMode(!recoveryMode);
+                        setError("");
+                      }}
+                      className="font-medium text-primary underline-offset-4 hover:underline"
                     >
-                      {t("auth.login.termsLink")}
+                      {recoveryMode ? t("auth.login.useAuthenticator") : t("auth.login.useRecovery")}
                     </button>
-                  </Label>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="totp-code" className="text-muted-foreground text-xs">
-                    {recoveryMode ? t("auth.login.recoveryCode") : t("auth.login.totp")}
-                  </Label>
-                  {recoveryMode ? (
-                    <Input
-                      id="totp-code"
-                      value={recoveryCode}
-                      onChange={(e) => setRecoveryCode(e.target.value)}
-                      placeholder="XXXX-XXXX-XXXX-XXXX-…"
-                      autoFocus
-                      autoComplete="one-time-code"
-                      className="border-border/60 font-mono"
-                    />
-                  ) : (
-                    <Input
-                      id="totp-code"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                      placeholder="000000"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      autoFocus
-                      className="border-border/60 text-center font-mono text-lg tracking-[0.5em]"
-                    />
-                  )}
-                  <p className="text-muted-foreground text-xs">
-                    {recoveryMode ? t("auth.login.recoveryHint") : t("auth.login.totpHint")}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecoveryMode(!recoveryMode);
-                      setError("");
-                    }}
-                    className="font-medium text-primary underline-offset-4 hover:underline"
-                  >
-                    {recoveryMode ? t("auth.login.useAuthenticator") : t("auth.login.useRecovery")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStage("password");
-                      setCode("");
-                      setRecoveryCode("");
-                      setError("");
-                    }}
-                    className="text-muted-foreground underline-offset-4 hover:underline"
-                  >
-                    {t("auth.login.backToPassword")}
-                  </button>
-                </div>
-              </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStageDir("back");
+                        setStage("password");
+                        setCode("");
+                        setRecoveryCode("");
+                        setError("");
+                      }}
+                      className="text-muted-foreground underline-offset-4 hover:underline"
+                    >
+                      {t("auth.login.backToPassword")}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+            {error && (
+              <p role="alert" className="fade-in slide-in-from-top-1 animate-in text-destructive text-sm">
+                {error}
+              </p>
             )}
-            {error && <p className="fade-in slide-in-from-top-1 animate-in text-destructive text-sm">{error}</p>}
             <Button
               type="submit"
-              className="h-10 w-full font-medium tracking-wide transition-shadow duration-200 hover:shadow-md"
+              className="h-10 w-full font-medium tracking-wide"
+              loading={loading}
+              loadingLabel={stage === "totp" ? t("auth.login.verifying") : t("auth.login.signingIn")}
               disabled={
-                loading ||
-                (stage === "password"
+                stage === "password"
                   ? !password || !agreed
                   : recoveryMode
                     ? !recoveryCode.trim()
-                    : !/^\d{6}$/.test(code))
+                    : !/^\d{6}$/.test(code)
               }
             >
-              {loading ? (
-                <span className="flex items-center gap-2">
-                  <span className="inline-block size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />
-                  {stage === "totp" ? t("auth.login.verifying") : t("auth.login.signingIn")}
-                </span>
-              ) : stage === "totp" ? (
-                t("auth.login.verifyBtn")
-              ) : (
-                t("auth.login.submit")
-              )}
+              {stage === "totp" ? t("auth.login.verifyBtn") : t("auth.login.submit")}
             </Button>
           </form>
         </div>

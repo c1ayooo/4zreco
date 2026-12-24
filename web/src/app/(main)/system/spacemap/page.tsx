@@ -2,9 +2,10 @@
 
 import * as React from "react";
 
-import { Loader2Icon, SaveIcon, SearchIcon } from "lucide-react";
+import { SaveIcon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -140,8 +141,13 @@ function SearchConsole({ config }: { config: SpacemapConfig }) {
             className="w-20"
             aria-label="返回条数"
           />
-          <Button onClick={() => void run()} disabled={running || !query.trim()}>
-            {running ? <Loader2Icon className="motion-safe:animate-spin" /> : <SearchIcon />} 检索
+          <Button
+            onClick={() => void run()}
+            disabled={running || !query.trim()}
+            loading={running}
+            loadingLabel="检索中…"
+          >
+            <SearchIcon /> 检索
           </Button>
         </div>
 
@@ -306,7 +312,7 @@ function EngineCard({
                 placeholder="留空 = 保持现有值"
               />
             </div>
-            {engine.needs_email ? (
+            <Reveal open={!!engine.needs_email}>
               <div className="grid gap-1.5">
                 <Label htmlFor={`se-${engine.id}`}>邮箱</Label>
                 <Input
@@ -317,7 +323,7 @@ function EngineCard({
                   placeholder="留空 = 保持现有值"
                 />
               </div>
-            ) : null}
+            </Reveal>
             <div className="grid gap-1.5">
               <Label htmlFor={`sb-${engine.id}`}>中转地址（可选）</Label>
               <Input
@@ -328,7 +334,13 @@ function EngineCard({
               />
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => void save(false)} disabled={saving}>
+              <Button
+                size="sm"
+                onClick={() => void save(false)}
+                disabled={saving}
+                loading={saving}
+                loadingLabel="保存中…"
+              >
                 <SaveIcon /> 保存
               </Button>
               {engine.key_set ? (
@@ -346,8 +358,14 @@ function EngineCard({
             <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
               配置密钥
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => void test()} disabled={testing || !engine.key_set}>
-              {testing ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 测试连通
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void test()}
+              disabled={testing || !engine.key_set}
+              loading={testing}
+            >
+              测试连通
             </Button>
           </div>
         )}

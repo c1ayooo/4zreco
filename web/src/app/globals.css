@@ -121,9 +121,9 @@
   --console-rail: 4.375rem;
   --console-topbar: 3rem;
 
-  /* 全站一套字面（4zrcin 同款）：JetBrains Mono 负责拉丁与数字，
-     打包的 Noto Sans SC Variable 负责中文；离线与内网同一字形。 */
-  --font-sans: "JetBrains Mono", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC",
+  /* 全站一套字面：Geist 负责拉丁（无衬线），打包的 Noto Sans SC Variable 负责中文；
+     数字在数值语境用 --font-mono（JetBrains Mono）+ tabular-nums；离线与内网同一字形。 */
+  --font-sans: var(--font-geist), "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC",
     "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC",
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;

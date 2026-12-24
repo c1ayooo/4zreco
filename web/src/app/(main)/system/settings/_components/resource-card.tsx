@@ -2,9 +2,11 @@
 
 import * as React from "react";
 
-import { ActivityIcon, Loader2Icon, RefreshCwIcon, ServerIcon, TriangleAlertIcon } from "lucide-react";
+import { ActivityIcon, RefreshCwIcon, ServerIcon, TriangleAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { ValidatedField } from "@/components/forms/validated-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -76,41 +78,38 @@ export function ResourceCard({ className }: { className?: string }) {
     load();
   }, [load]);
 
-  const save = () => {
+  const save = async () => {
     const highN = Number(high);
     const criticalN = Number(critical);
     const err = validateResourceThresholds(highN, criticalN);
-    if (err) {
-      toast.error(err);
-      return;
-    }
+    if (err) throw new Error(err);
     const { manual, error } = normalizeResourceManual({
       workers: manualWorkers,
       max_jobs: manualMaxJobs,
       scanner_scale: manualScale,
       gomemlimit_mb: manualGoMem,
     });
-    if (error) {
-      toast.error(error);
-      return;
-    }
+    if (error) throw new Error(error);
     setBusy("save");
-    api
-      .updateResource({
+    try {
+      const r = await api.updateResource({
         auto_tune: autoTune,
         mode,
         threshold_high: highN,
         threshold_critical: criticalN,
         auto_pause_scans: autoPause,
         manual,
-      })
-      .then((r) => {
-        applyStatus(r);
-        toast.success("已保存资源设置并重新应用计划");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setBusy(null));
+      });
+      applyStatus(r);
+      toast.success("已保存资源设置并重新应用计划");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    } finally {
+      setBusy(null);
+    }
   };
+  const saveAction = useSaveAction(save);
 
   const retune = () => {
     setBusy("retune");
@@ -143,24 +142,31 @@ export function ResourceCard({ className }: { className?: string }) {
   const capacity = status?.capacity;
   const effective = status?.effective;
   const disabled = loading || busy !== null;
+  // 与 save 同源的实时校验：渲染期算出错误，内联展示。
+  const thresholdError = validateResourceThresholds(Number(high), Number(critical));
+  const manualError = normalizeResourceManual({
+    workers: manualWorkers,
+    max_jobs: manualMaxJobs,
+    scanner_scale: manualScale,
+    gomemlimit_mb: manualGoMem,
+  }).error;
 
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ServerIcon className="size-4" />
+        <CardTitle className="flex items-center gap-2">
+          <ServerIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           资源自适应
           {plan ? (
             <span className="ml-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-normal text-muted-foreground text-xs">
-              <ActivityIcon className="size-3" />
+              <ActivityIcon className="size-3" aria-hidden="true" />
               {planBadgeLabel(plan)}
             </span>
           ) : null}
         </CardTitle>
         <CardDescription>
-          启动时探测宿主与容器配额（容器内以 cgroup 限额为准），据此推导 worker 数、后台作业并发、扫描速率、 破解负载与
-          Go 堆上限。<b>默认关闭</b>：不开启时 worker 仍为现有设置/默认 3，不限制作业、不缩放扫描。 已有显式 workers
-          配置永远优先于计划。
+          探测宿主与容器配额（容器内以 cgroup 限额为准），推导 worker 数、作业并发、扫描速率与 Go 堆上限。默认关闭；显式
+          workers 配置永远优先于计划。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
@@ -176,7 +182,7 @@ export function ResourceCard({ className }: { className?: string }) {
 
         {capacity && plan ? (
           <>
-            <div className="rounded-lg border bg-muted/30 p-3 text-sm">
+            <div className="rounded-md bg-surface-2/50 p-3 text-sm">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="font-medium">CPU {capacity.cpu_cores} 核</span>
                 <span className="text-muted-foreground">内存 {formatResourceBytes(capacity.mem_total)}</span>
@@ -278,92 +284,96 @@ export function ResourceCard({ className }: { className?: string }) {
             </div>
 
             <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label htmlFor="resource-high" className="flex flex-col gap-1 text-sm">
-                  <span>节流阈值（%）</span>
-                  <Input
-                    id="resource-high"
-                    type="number"
-                    min={50}
-                    max={95}
-                    className="w-full font-mono text-sm"
-                    value={high}
-                    disabled={disabled}
-                    onChange={(e) => setHigh(e.target.value)}
-                  />
-                </label>
-                <label htmlFor="resource-critical" className="flex flex-col gap-1 text-sm">
-                  <span>暂停阈值（%）</span>
-                  <Input
-                    id="resource-critical"
-                    type="number"
-                    min={60}
-                    max={99}
-                    className="w-full font-mono text-sm"
-                    value={critical}
-                    disabled={disabled}
-                    onChange={(e) => setCritical(e.target.value)}
-                  />
-                </label>
-              </div>
-              <div className="space-y-2 border-t pt-3">
-                <p className="font-medium text-muted-foreground text-xs">手动覆盖（留空 = 跟随自动计划）</p>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <label htmlFor="resource-manual-workers" className="flex flex-col gap-1 text-sm">
-                    <span>worker 覆盖</span>
+              <ValidatedField error={thresholdError}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label htmlFor="resource-high" className="flex flex-col gap-1 text-sm">
+                    <span>节流阈值（%）</span>
                     <Input
-                      id="resource-manual-workers"
+                      id="resource-high"
                       type="number"
-                      min={1}
+                      min={50}
+                      max={95}
                       className="w-full font-mono text-sm"
-                      placeholder={String(plan.workers)}
-                      value={manualWorkers}
+                      value={high}
                       disabled={disabled}
-                      onChange={(e) => setManualWorkers(e.target.value)}
+                      onChange={(e) => setHigh(e.target.value)}
                     />
                   </label>
-                  <label htmlFor="resource-manual-maxjobs" className="flex flex-col gap-1 text-sm">
-                    <span>作业上限覆盖</span>
+                  <label htmlFor="resource-critical" className="flex flex-col gap-1 text-sm">
+                    <span>暂停阈值（%）</span>
                     <Input
-                      id="resource-manual-maxjobs"
+                      id="resource-critical"
                       type="number"
-                      min={1}
+                      min={60}
+                      max={99}
                       className="w-full font-mono text-sm"
-                      placeholder={String(plan.max_jobs || 1)}
-                      value={manualMaxJobs}
+                      value={critical}
                       disabled={disabled}
-                      onChange={(e) => setManualMaxJobs(e.target.value)}
-                    />
-                  </label>
-                  <label htmlFor="resource-manual-scale" className="flex flex-col gap-1 text-sm">
-                    <span>扫描缩放覆盖</span>
-                    <Input
-                      id="resource-manual-scale"
-                      type="number"
-                      min={0.1}
-                      max={1}
-                      step={0.05}
-                      className="w-full font-mono text-sm"
-                      placeholder={plan.scanner_scale.toFixed(2)}
-                      value={manualScale}
-                      disabled={disabled}
-                      onChange={(e) => setManualScale(e.target.value)}
-                    />
-                  </label>
-                  <label htmlFor="resource-manual-gomem" className="flex flex-col gap-1 text-sm">
-                    <span>GOMEMLIMIT（MB）</span>
-                    <Input
-                      id="resource-manual-gomem"
-                      type="number"
-                      min={256}
-                      className="w-full font-mono text-sm"
-                      placeholder={String(plan.gomemlimit_mb || 512)}
-                      value={manualGoMem}
-                      disabled={disabled}
-                      onChange={(e) => setManualGoMem(e.target.value)}
+                      onChange={(e) => setCritical(e.target.value)}
                     />
                   </label>
                 </div>
+              </ValidatedField>
+              <div className="space-y-2 border-hairline border-t pt-3">
+                <p className="font-medium text-muted-foreground text-xs">手动覆盖（留空 = 跟随自动计划）</p>
+                <ValidatedField error={manualError}>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <label htmlFor="resource-manual-workers" className="flex flex-col gap-1 text-sm">
+                      <span>worker 覆盖</span>
+                      <Input
+                        id="resource-manual-workers"
+                        type="number"
+                        min={1}
+                        className="w-full font-mono text-sm"
+                        placeholder={String(plan.workers)}
+                        value={manualWorkers}
+                        disabled={disabled}
+                        onChange={(e) => setManualWorkers(e.target.value)}
+                      />
+                    </label>
+                    <label htmlFor="resource-manual-maxjobs" className="flex flex-col gap-1 text-sm">
+                      <span>作业上限覆盖</span>
+                      <Input
+                        id="resource-manual-maxjobs"
+                        type="number"
+                        min={1}
+                        className="w-full font-mono text-sm"
+                        placeholder={String(plan.max_jobs || 1)}
+                        value={manualMaxJobs}
+                        disabled={disabled}
+                        onChange={(e) => setManualMaxJobs(e.target.value)}
+                      />
+                    </label>
+                    <label htmlFor="resource-manual-scale" className="flex flex-col gap-1 text-sm">
+                      <span>扫描缩放覆盖</span>
+                      <Input
+                        id="resource-manual-scale"
+                        type="number"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        className="w-full font-mono text-sm"
+                        placeholder={plan.scanner_scale.toFixed(2)}
+                        value={manualScale}
+                        disabled={disabled}
+                        onChange={(e) => setManualScale(e.target.value)}
+                      />
+                    </label>
+                    <label htmlFor="resource-manual-gomem" className="flex flex-col gap-1 text-sm">
+                      <span>GOMEMLIMIT（MB）</span>
+                      <Input
+                        id="resource-manual-gomem"
+                        type="number"
+                        min={256}
+                        className="w-full font-mono text-sm"
+                        placeholder={String(plan.gomemlimit_mb || 512)}
+                        value={manualGoMem}
+                        disabled={disabled}
+                        onChange={(e) => setManualGoMem(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </ValidatedField>
                 <p className="text-muted-foreground text-xs">
                   手动填写 worker 会同时写入「工作并发」设置（显式配置优先于计划）；其他覆盖只影响计划。
                   阈值与「临界暂停」当前仅保存，不会主动暂停作业。
@@ -372,23 +382,22 @@ export function ResourceCard({ className }: { className?: string }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={save} disabled={disabled}>
-                {busy === "save" ? <Loader2Icon className="size-4 motion-safe:animate-spin" /> : null}
-                保存并应用
-              </Button>
-              <Button variant="outline" onClick={retune} disabled={disabled}>
-                {busy === "retune" ? (
-                  <Loader2Icon className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <RefreshCwIcon className="size-4" />
-                )}
+              <SaveButton action={saveAction} label="保存并应用" loadingLabel="保存中…" disabled={disabled} />
+              <Button
+                variant="outline"
+                loading={busy === "retune"}
+                loadingLabel="探测中…"
+                onClick={retune}
+                disabled={disabled}
+              >
+                <RefreshCwIcon aria-hidden="true" />
                 重新探测
               </Button>
               <Button variant="outline" onClick={applyTaskConcurrency} disabled={disabled || !plan.task_concurrency}>
                 应用推荐任务并发（{plan.task_concurrency}）
               </Button>
               <span className="text-muted-foreground text-xs">
-                worker/任务并发对之后启动的任务生效；运行中的作业不受影响，计划每小时自动重算一次。
+                worker / 任务并发对之后启动的任务生效；运行中的作业不受影响，计划每小时自动重算一次。
               </span>
             </div>
           </>

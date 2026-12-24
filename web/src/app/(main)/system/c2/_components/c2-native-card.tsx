@@ -19,9 +19,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -65,6 +69,7 @@ const sessionBadgeVariant = (s: string) =>
 
 export function C2NativeCard() {
   const { t, tf } = useT();
+  const confirm = useConfirm();
   const [listeners, setListeners] = React.useState<C2NativeListener[]>([]);
   const [sessions, setSessions] = React.useState<C2NativeSession[]>([]);
   const [selectedListener, setSelectedListener] = React.useState<number | null>(null);
@@ -83,6 +88,8 @@ export function C2NativeCard() {
   const [requireApproval, setRequireApproval] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   const [approving, setApproving] = React.useState<number | null>(null);
+  // 「新建监听器」对话框的必填校验 attempt 标记。
+  const createAttempt = useAttempt();
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -130,13 +137,21 @@ export function C2NativeCard() {
     return () => window.clearInterval(t);
   }, [selectedSession, loadTasks]);
 
+  // 「新建监听器」表单校验：任务 ID/端口/基地址必填；端口须为 1024-65535 的整数
+  // （低端口绑定为特权操作）。缺省错误内联展示。
+  const createTaskIdError = Number(form.task_id) > 0 ? null : "必填";
+  const createPortError = (() => {
+    if (form.port.trim() === "") return "必填";
+    const p = Number(form.port);
+    return Number.isInteger(p) && p >= 1024 && p <= 65535 ? null : "需为 1024-65535 的整数";
+  })();
+  const createBaseUrlError = form.base_url.trim() ? null : "必填";
+
   const create = async () => {
+    createAttempt.markAttempted();
+    if (hasFieldErrors({ task: createTaskIdError, port: createPortError, baseUrl: createBaseUrlError })) return;
     const taskId = Number(form.task_id);
     const port = Number(form.port);
-    if (!taskId || !port || !form.base_url.trim()) {
-      toast.error("任务 ID、端口、回连基地址必填");
-      return;
-    }
     setCreating(true);
     try {
       await api.c2NativeCreateListener({
@@ -169,7 +184,13 @@ export function C2NativeCard() {
   };
 
   const remove = async (l: C2NativeListener) => {
-    if (!window.confirm(`删除监听器「${l.name}」？已上线会话与任务历史会一并删除。`)) return;
+    const ok = await confirm({
+      title: `删除监听器「${l.name}」？`,
+      description: "已上线会话与任务历史会一并删除。",
+      confirmText: "删除",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.c2NativeDelete(l.id);
       if (selectedListener === l.id) setSelectedListener(null);
@@ -250,13 +271,15 @@ export function C2NativeCard() {
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <div>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <TerminalIcon className="size-4" /> {t("c2n.title")}
+          <CardTitle className="flex items-center gap-2">
+            <TerminalIcon aria-hidden="true" className="size-4 text-muted-foreground" /> {t("c2n.title")}
           </CardTitle>
           <p className="mt-1 text-muted-foreground text-xs">
-            HTTP Beacon 监听器 + 脚本植入体（PowerShell 7 / Python）。植入体注册后
-            <b>必须人工审批</b>才会上线；拒绝为终态。base_url 需目标可达，公网端口自行放行。
+            HTTP Beacon 监听器 + 脚本植入体（PowerShell 7 / Python）。植入体注册后必须人工审批才会上线；拒绝为终态。
           </p>
+          <Note className="mt-1.5">
+            <p>base_url 是植入体实际回连的地址（反代/TLS 终止后的地址），需目标可达；公网端口自行放行。</p>
+          </Note>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading}>
@@ -438,7 +461,7 @@ export function C2NativeCard() {
                 </p>
               )}
               {[...tasks].reverse().map((t) => (
-                <div key={t.id} className="rounded border bg-muted/20 p-2 text-xs">
+                <div key={t.id} className="rounded-md bg-surface-2/40 p-2 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge variant="outline" className="font-mono">
                       #{t.id}
@@ -459,9 +482,11 @@ export function C2NativeCard() {
                         <Button
                           size="sm"
                           className="h-6 px-2"
-                          onClick={() =>
-                            void api.c2NativeApprove(t.id, true).then(() => loadTasks(selectedSession!.id))
-                          }
+                          onClick={() => {
+                            const sid = selectedSession?.id;
+                            if (sid == null) return;
+                            void api.c2NativeApprove(t.id, true).then(() => loadTasks(sid));
+                          }}
                         >
                           批准
                         </Button>
@@ -469,9 +494,11 @@ export function C2NativeCard() {
                           size="sm"
                           variant="outline"
                           className="h-6 px-2"
-                          onClick={() =>
-                            void api.c2NativeApprove(t.id, false).then(() => loadTasks(selectedSession!.id))
-                          }
+                          onClick={() => {
+                            const sid = selectedSession?.id;
+                            if (sid == null) return;
+                            void api.c2NativeApprove(t.id, false).then(() => loadTasks(sid));
+                          }}
                         >
                           拒绝
                         </Button>
@@ -509,14 +536,16 @@ export function C2NativeCard() {
                   <SendIcon className="size-4" /> {t("c2n.dispatch")}
                 </Button>
               </div>
-              <label className="mt-1 flex items-center gap-2 text-muted-foreground text-xs">
-                <input
-                  type="checkbox"
+              <div className="mt-1 flex items-center gap-2 text-muted-foreground text-xs">
+                <Checkbox
+                  id="c2n-require-approval"
                   checked={requireApproval}
-                  onChange={(e) => setRequireApproval(e.target.checked)}
+                  onCheckedChange={(v) => setRequireApproval(v === true)}
                 />
-                {t("c2n.approveFirst")}
-              </label>
+                <Label htmlFor="c2n-require-approval" className="font-normal text-muted-foreground text-xs">
+                  {t("c2n.approveFirst")}
+                </Label>
+              </div>
             </div>
           </div>
         </div>
@@ -549,55 +578,58 @@ export function C2NativeCard() {
               监听器在本机端口启动；base_url 是植入体实际回连的地址（反代/TLS 终止后的地址）。植入体上线后需人工审批。
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>任务 ID</Label>
+          <AttemptProvider attempted={createAttempt.attempted}>
+            <div className="grid gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <ValidatedField label="任务 ID" error={createTaskIdError} className="space-y-1.5">
+                  <Input
+                    value={form.task_id}
+                    onChange={(e) => setForm({ ...form, task_id: e.target.value })}
+                    placeholder="必填"
+                    aria-invalid={createTaskIdError ? true : undefined}
+                  />
+                </ValidatedField>
+                <div className="space-y-1.5">
+                  <Label>名称</Label>
+                  <Input
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="可空"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>绑定地址</Label>
+                  <Input value={form.bind_host} onChange={(e) => setForm({ ...form, bind_host: e.target.value })} />
+                </div>
+                <ValidatedField label="端口" error={createPortError} className="space-y-1.5">
+                  <Input
+                    value={form.port}
+                    onChange={(e) => setForm({ ...form, port: e.target.value })}
+                    placeholder="1024-65535"
+                    inputMode="numeric"
+                    aria-invalid={createPortError ? true : undefined}
+                  />
+                </ValidatedField>
+              </div>
+              <ValidatedField label="回连基地址（base_url）" error={createBaseUrlError} className="space-y-1.5">
                 <Input
-                  value={form.task_id}
-                  onChange={(e) => setForm({ ...form, task_id: e.target.value })}
-                  placeholder="必填"
+                  value={form.base_url}
+                  onChange={(e) => setForm({ ...form, base_url: e.target.value })}
+                  placeholder="https://c2.example.com:8443"
+                  className="font-mono text-xs"
+                  aria-invalid={createBaseUrlError ? true : undefined}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label>名称</Label>
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="可空"
-                />
-              </div>
+              </ValidatedField>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>绑定地址</Label>
-                <Input value={form.bind_host} onChange={(e) => setForm({ ...form, bind_host: e.target.value })} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>端口</Label>
-                <Input
-                  value={form.port}
-                  onChange={(e) => setForm({ ...form, port: e.target.value })}
-                  placeholder="1024-65535"
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>回连基地址（base_url）</Label>
-              <Input
-                value={form.base_url}
-                onChange={(e) => setForm({ ...form, base_url: e.target.value })}
-                placeholder="https://c2.example.com:8443"
-                className="font-mono text-xs"
-              />
-            </div>
-          </div>
+          </AttemptProvider>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
               取消
             </Button>
-            <Button onClick={() => void create()} disabled={creating}>
-              {creating ? "创建中…" : "创建并启动"}
+            <Button onClick={() => void create()} disabled={creating} loading={creating} loadingLabel="创建中…">
+              创建并启动
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -649,8 +681,8 @@ export function C2NativeCard() {
                 onChange={(e) => setPayloadForm({ ...payloadForm, ttl: e.target.value })}
               />
             </div>
-            <Button onClick={() => void generate()} disabled={payloadBusy}>
-              {payloadBusy ? "生成中…" : "生成"}
+            <Button onClick={() => void generate()} disabled={payloadBusy} loading={payloadBusy} loadingLabel="生成中…">
+              生成
             </Button>
           </div>
           {script && (

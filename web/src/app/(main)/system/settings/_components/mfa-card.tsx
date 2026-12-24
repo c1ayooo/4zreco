@@ -5,6 +5,7 @@ import * as React from "react";
 import { DownloadIcon, KeyRoundIcon, Loader2Icon, RefreshCwIcon, ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -145,16 +146,16 @@ export function MFACard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <KeyRoundIcon className="size-4" />
+        <CardTitle className="flex items-center gap-2">
+          <KeyRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           两步验证（TOTP）
           {status ? (
             <Badge variant={status.enabled ? "default" : "secondary"}>{status.enabled ? "已启用" : "未启用"}</Badge>
           ) : null}
         </CardTitle>
         <CardDescription>
-          启用后，仅凭密码无法登录：还需输入身份验证器中的 6 位验证码或一枚一次性恢复码。 种子与恢复码哈希存于服务端
-          data/mfa（0600），不会进入设置回显或诊断包。
+          启用后需密码 + 验证器 6 位验证码（或一枚一次性恢复码）才能登录。种子与恢复码哈希存于服务端
+          data/mfa（0600），不进设置回显与诊断包。
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -173,14 +174,14 @@ export function MFACard() {
         ) : (
           <>
             {status?.enabled ? (
-              <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-muted-foreground text-xs">
-                已启用{status.bound_at ? `（绑定于 ${new Date(status.bound_at).toLocaleString()}）` : ""}； 剩余恢复码{" "}
+              <div className="rounded-md bg-surface-2/50 p-3 text-muted-foreground text-xs">
+                已启用{status.bound_at ? `（绑定于 ${new Date(status.bound_at).toLocaleString()}）` : ""}；剩余恢复码{" "}
                 <span className="font-medium text-foreground">{status.recovery_codes_remaining}</span> 个。
                 {status.recovery_codes_remaining <= 3 ? " 建议尽快重新生成。" : ""}
               </div>
             ) : (
-              <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-muted-foreground text-xs">
-                未启用。绑定需要当前密码 + 一次身份验证器验证码；启用后当前会话会续签，其他已登录会话立即失效。
+              <div className="rounded-md bg-surface-2/50 p-3 text-muted-foreground text-xs">
+                未启用。绑定需要当前密码 + 一次验证器验证码；启用后当前会话续签，其他已登录会话立即失效。
               </div>
             )}
 
@@ -202,7 +203,7 @@ export function MFACard() {
             ) : null}
 
             {setup ? (
-              <div className="space-y-3 rounded-md border border-border/60 p-3">
+              <div className="space-y-3 rounded-md bg-surface-2/50 p-3">
                 <div className="font-medium text-sm">扫描二维码并输入当前验证码完成绑定</div>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -230,8 +231,12 @@ export function MFACard() {
                       />
                     </div>
                     <div className="flex gap-2">
-                      <Button onClick={() => void enable()} disabled={busy !== null || !/^\d{6}$/.test(code.trim())}>
-                        {busy === "enable" ? <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" /> : null}
+                      <Button
+                        onClick={() => void enable()}
+                        loading={busy === "enable"}
+                        loadingLabel="绑定中…"
+                        disabled={busy !== null || !/^\d{6}$/.test(code.trim())}
+                      >
                         完成绑定
                       </Button>
                       <Button variant="ghost" onClick={() => setSetup(null)} disabled={busy !== null}>
@@ -302,47 +307,60 @@ export function MFACard() {
                   />
                 </div>
 
-                <div className="flex flex-wrap gap-2 border-t pt-3">
+                <div className="flex flex-wrap gap-2 border-hairline border-t pt-3">
                   {status?.enabled ? (
                     <>
-                      <Button variant="outline" onClick={() => void startSetup()} disabled={busy !== null}>
-                        {busy === "setup" ? (
-                          <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                        ) : (
-                          <RefreshCwIcon className="mr-1 size-4" />
-                        )}
+                      <Button
+                        variant="outline"
+                        loading={busy === "setup"}
+                        loadingLabel="生成中…"
+                        onClick={() => void startSetup()}
+                        disabled={busy !== null}
+                      >
+                        <RefreshCwIcon aria-hidden="true" />
                         重新绑定
                       </Button>
-                      <Button variant="outline" onClick={() => void regenerate()} disabled={busy !== null}>
-                        {busy === "regenerate" ? (
-                          <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                        ) : (
-                          <DownloadIcon className="mr-1 size-4" />
-                        )}
+                      <Button
+                        variant="outline"
+                        loading={busy === "regenerate"}
+                        loadingLabel="生成中…"
+                        onClick={() => void regenerate()}
+                        disabled={busy !== null}
+                      >
+                        <DownloadIcon aria-hidden="true" />
                         重新生成恢复码
                       </Button>
-                      <Button variant="outline" onClick={() => void disable()} disabled={busy !== null}>
-                        {busy === "disable" ? (
-                          <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                        ) : (
-                          <ShieldOffIcon className="mr-1 size-4" />
-                        )}
+                      <Button
+                        variant="outline"
+                        loading={busy === "disable"}
+                        loadingLabel="关闭中…"
+                        onClick={() => void disable()}
+                        disabled={busy !== null}
+                      >
+                        <ShieldOffIcon aria-hidden="true" />
                         关闭两步验证
                       </Button>
                     </>
                   ) : (
-                    <Button onClick={() => void startSetup()} disabled={busy !== null || !password.trim()}>
-                      {busy === "setup" ? (
-                        <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                      ) : (
-                        <ShieldCheckIcon className="mr-1 size-4" />
-                      )}
+                    <Button
+                      loading={busy === "setup"}
+                      loadingLabel="生成中…"
+                      onClick={() => void startSetup()}
+                      disabled={busy !== null || !password.trim()}
+                    >
+                      <ShieldCheckIcon aria-hidden="true" />
                       生成绑定二维码
                     </Button>
                   )}
                 </div>
               </div>
             )}
+            <Note>
+              <p>
+                恢复码只显示一次，请离线保存；丢失设备且恢复码用尽时，只能在本机运行 4zreco-maint reset-admin-mfa 破窗。
+              </p>
+              <p>启用 / 关闭 / 重绑都会续签当前会话 token。</p>
+            </Note>
           </>
         )}
       </CardContent>

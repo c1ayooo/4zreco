@@ -3,26 +3,46 @@
 import * as React from "react";
 
 import {
+  BanIcon,
+  BotIcon,
   CpuIcon,
   DatabaseIcon,
   FlaskConicalIcon,
   GaugeIcon,
+  GlobeIcon,
   KeyboardIcon,
+  KeyRoundIcon,
   RadioTowerIcon,
   SearchIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
+  SparklesIcon,
   TimerResetIcon,
+  UserIcon,
   WalletIcon,
+  ZapIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
+import { OptionCards, Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { StepPanel, StepperNav, useStepper } from "@/components/forms/stepper";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+} from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSendMode } from "@/lib/chat-send-mode";
@@ -49,6 +69,74 @@ const SETTING_SECTIONS = [
   { id: "maintenance", title: "settings.section.maintenance" },
 ];
 
+// ---- 校验规则（与后端约束一致，页面内实时反馈；保存仍以服务端为准）----
+type FieldRule = (value: string) => string | null;
+
+const ruleIntIn =
+  (label: string, min: number, max: number, note?: string): FieldRule =>
+  (v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n)) return `${label}必须是整数`;
+    if (n < min || n > max) return `${label}必须在 ${min}–${max} 之间${note ? `（${note}）` : ""}`;
+    return null;
+  };
+
+const rulePositiveInt =
+  (label: string): FieldRule =>
+  (v) => {
+    const n = Number(v);
+    if (v.trim() === "") return null;
+    if (!Number.isInteger(n) || n <= 0) return `${label}必须是大于 0 的整数，留空恢复默认`;
+    return null;
+  };
+
+const ruleNonNegativeInt =
+  (label: string, note?: string): FieldRule =>
+  (v) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0) return `${label}必须是不小于 0 的整数${note ? `（${note}）` : ""}`;
+    return null;
+  };
+
+const ruleOptionalProxy =
+  (label: string): FieldRule =>
+  (v) => {
+    const s = v.trim();
+    if (s === "") return null;
+    if (!/^(https?|socks5):\/\/\S+$/i.test(s)) return `${label}支持 http / https / socks5 地址，留空为直连`;
+    return null;
+  };
+
+// 分区容器：两列栅格 + 分区标题（标题是网格外的行，天然在新区块行首）。
+function SettingsSection({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  return (
+    <section id={id} className="scroll-mt-24 space-y-4">
+      <h2 className="flex items-center gap-3 font-medium text-muted-foreground text-xs uppercase tracking-wider">
+        {title}
+        <span aria-hidden="true" className="h-px flex-1 bg-hairline" />
+      </h2>
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function CardTitleWithIcon({
+  icon: Icon,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+}) {
+  return (
+    <CardTitle className="flex items-center gap-2">
+      <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+      {children}
+    </CardTitle>
+  );
+}
+
 export default function SystemSettingsPage() {
   const { t, tf } = useT();
   // A2 分区化：默认只显示日常设置项；开关打开后追加高级卡（约束注入/预算/压缩/实验等）。
@@ -63,7 +151,6 @@ export default function SystemSettingsPage() {
     llmKeepDays: 0,
     llmMaxRows: 0,
   });
-  const [savingRetention, setSavingRetention] = React.useState(false);
   const [agentTrafficBinding, setAgentTrafficBinding] = React.useState(false);
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("ddgs");
@@ -75,25 +162,18 @@ export default function SystemSettingsPage() {
   const [braveKeyInput, setBraveKeyInput] = React.useState("");
   const [tavilyKeySet, setTavilyKeySet] = React.useState(false);
   const [tavilyKeyInput, setTavilyKeyInput] = React.useState("");
-  const [savingTavilyKey, setSavingTavilyKey] = React.useState(false);
   const [proxyInput, setProxyInput] = React.useState("");
-  const [savingProxy, setSavingProxy] = React.useState(false);
   const [globalProxyInput, setGlobalProxyInput] = React.useState("");
   const [savedGlobalProxy, setSavedGlobalProxy] = React.useState(""); // #33：状态提示跟已保存值，不跟草稿
   const [artMaxCount, setArtMaxCount] = React.useState("");
   const [artMaxBytes, setArtMaxBytes] = React.useState("");
-  const [savingArtifactQuota, setSavingArtifactQuota] = React.useState(false);
-  const [savingGlobalProxy, setSavingGlobalProxy] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   // 诊断包导出
   const [diagDetail, setDiagDetail] = React.useState(false);
-  const [exportingDiag, setExportingDiag] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-  const [savingKey, setSavingKey] = React.useState(false);
   const [pyInterp, setPyInterp] = React.useState("");
   const [workers, setWorkers] = React.useState("3");
-  const [savingWorkers, setSavingWorkers] = React.useState(false);
   // 任务自动收尾（v0.5.0）。
   const [autoFinishEnabled, setAutoFinishEnabled] = React.useState(true);
   const [autoFinishIdle, setAutoFinishIdle] = React.useState("3");
@@ -104,19 +184,15 @@ export default function SystemSettingsPage() {
   const [intentBudgetTokens, setIntentBudgetTokens] = React.useState("3000000");
   const [intentBudgetMinutes, setIntentBudgetMinutes] = React.useState("0");
   const [intentBudgetMode, setIntentBudgetMode] = React.useState("soft");
-  const [savingIntentBudget, setSavingIntentBudget] = React.useState(false);
   // 任务级预算（v0.4.101）：0=不限；达到 warn_pct 提醒，100% 收尾。
   const [taskBudgetTokens, setTaskBudgetTokens] = React.useState("0");
   const [taskBudgetUSD, setTaskBudgetUSD] = React.useState("0");
   const [taskBudgetMinutes, setTaskBudgetMinutes] = React.useState("0");
   const [taskBudgetWarnPct, setTaskBudgetWarnPct] = React.useState("80");
-  const [savingTaskBudget, setSavingTaskBudget] = React.useState(false);
-  const [savingAutoFinish, setSavingAutoFinish] = React.useState(false);
   // 冷节点压缩的输出预算与墙钟上限。0=用默认值(65536 token / 20 分钟)。
   const [compactionTokens, setCompactionTokens] = React.useState("0");
   const [compactionTimeout, setCompactionTimeout] = React.useState("0");
   const [compactionMembers, setCompactionMembers] = React.useState("0");
-  const [savingCompaction, setSavingCompaction] = React.useState(false);
   // B10:压缩器钉住的 LLM 配置。"0"=跟随规划器(历史行为)。选项来自 LLM 配置列表,
   // 加载失败时不挡页面,只显示「跟随规划器」一项。
   const [compactorProfile, setCompactorProfile] = React.useState("0");
@@ -128,6 +204,8 @@ export default function SystemSettingsPage() {
   const [noaCompaction, setNoaCompaction] = React.useState(false);
   // 纯前端偏好：不走 /api/settings，直接读写 localStorage。
   const sendMode = useChatSendMode();
+  // 实时校验：保存尝试后未触碰的字段错误也显示。
+  const attempt = useAttempt();
 
   const apply = React.useCallback((s: Settings) => {
     setTrafficCapture(!!s.traffic_capture);
@@ -175,180 +253,6 @@ export default function SystemSettingsPage() {
     setTaskBudgetWarnPct(String(s.task_budget_warn_pct ?? 80));
   }, []);
 
-  const saveWorkers = () => {
-    const n = Number(workers);
-    if (!Number.isInteger(n) || n <= 0) {
-      toast.error("并发数必须是大于 0 的整数");
-      return;
-    }
-    setSavingWorkers(true);
-    api
-      .setSettings({ workers: n })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存并发工作 agent 数（对之后启动的任务生效）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingWorkers(false));
-  };
-
-  const saveAutoFinish = () => {
-    const idle = Number(autoFinishIdle);
-    const min = Number(autoFinishMin);
-    const cov = Number(autoFinishCoverage);
-    const max = Number(autoFinishMax);
-    if (!Number.isInteger(idle) || idle < 2 || idle > 20) {
-      toast.error("连续无新增轮数必须在 2–20 之间");
-      return;
-    }
-    if (!Number.isInteger(min) || min < 1 || min > 50) {
-      toast.error("最少规划轮数必须在 1–50 之间");
-      return;
-    }
-    if (!Number.isInteger(cov) || cov < 0 || cov > 100) {
-      toast.error("覆盖率阈值必须在 0–100 之间（0 = 关闭）");
-      return;
-    }
-    if (!Number.isInteger(max) || max < 0 || max > 500) {
-      toast.error("最大规划轮数必须在 0–500 之间（0 = 不限）");
-      return;
-    }
-    setSavingAutoFinish(true);
-    api
-      .setSettings({
-        auto_finish_enabled: autoFinishEnabled,
-        auto_finish_idle_rounds: idle,
-        auto_finish_min_rounds: min,
-        auto_finish_coverage_pct: cov,
-        auto_finish_max_rounds: max,
-      })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存自动收尾设置（下一轮规划生效）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingAutoFinish(false));
-  };
-
-  const saveIntentBudget = () => {
-    const tokens = Number(intentBudgetTokens);
-    if (!Number.isInteger(tokens) || tokens < 500000 || tokens > 20000000) {
-      toast.error("意图 token 预算必须在 500000–20000000 之间");
-      return;
-    }
-    const mins = Number(intentBudgetMinutes);
-    if (!Number.isInteger(mins) || mins < 0 || mins > 240) {
-      toast.error("墙钟预算必须在 0–240 分钟（0=关）");
-      return;
-    }
-    if (intentBudgetMode !== "soft" && intentBudgetMode !== "hard") {
-      toast.error("预算模式仅支持 soft / hard");
-      return;
-    }
-    setSavingIntentBudget(true);
-    api
-      .setSettings({
-        intent_budget_enabled: intentBudgetEnabled,
-        intent_budget_tokens: tokens,
-        intent_budget_minutes: mins,
-        intent_budget_mode: intentBudgetMode,
-      })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存意图预算（对之后启动的意图生效）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingIntentBudget(false));
-  };
-
-  const saveTaskBudget = () => {
-    const tokens = Number(taskBudgetTokens);
-    if (!Number.isInteger(tokens) || (tokens !== 0 && (tokens < 100000 || tokens > 2000000000))) {
-      toast.error("任务 token 预算必须为 0（不限）或 100000–2000000000");
-      return;
-    }
-    const usd = Number(taskBudgetUSD);
-    if (!Number.isFinite(usd) || usd < 0 || usd > 1000000) {
-      toast.error("任务 USD 预算必须在 0–1000000（0=不限）");
-      return;
-    }
-    const mins = Number(taskBudgetMinutes);
-    if (!Number.isInteger(mins) || mins < 0 || mins > 10080) {
-      toast.error("任务墙钟预算必须在 0–10080 分钟（0=不限）");
-      return;
-    }
-    const warn = Number(taskBudgetWarnPct);
-    if (!Number.isInteger(warn) || warn < 50 || warn > 95) {
-      toast.error("预警阈值必须在 50–95（%）");
-      return;
-    }
-    setSavingTaskBudget(true);
-    api
-      .setSettings({
-        task_budget_tokens: tokens,
-        task_budget_usd: usd,
-        task_budget_minutes: mins,
-        task_budget_warn_pct: warn,
-      })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存任务级预算（每一轮规划前检查）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingTaskBudget(false));
-  };
-
-  const saveCompaction = () => {
-    const t = Number(compactionTokens);
-    const to = Number(compactionTimeout);
-    const m = Number(compactionMembers);
-    if (!Number.isInteger(t) || t < 0) {
-      toast.error("输出预算必须是不小于 0 的整数（0 = 默认）");
-      return;
-    }
-    if (!Number.isInteger(to) || to < 0) {
-      toast.error("超时必须是不小于 0 的整数秒（0 = 默认）");
-      return;
-    }
-    if (!Number.isInteger(m) || m < 0) {
-      toast.error("单块节点数必须是不小于 0 的整数（0 = 默认）");
-      return;
-    }
-    setSavingCompaction(true);
-    api
-      .setSettings({
-        compaction_max_tokens: t,
-        compaction_timeout_seconds: to,
-        compaction_max_members: m,
-      })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存压缩参数（对之后启动的任务生效）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingCompaction(false));
-  };
-
-  const savePython = () => {
-    setSaving(true);
-    api
-      .setSettings({ python_interpreter: pyInterp.trim() })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存 Python 解释器配置");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSaving(false));
-  };
-  const detectPython = () => {
-    setSaving(true);
-    api
-      .detectPython()
-      .then((r) => setPyInterp(r.python_interpreter))
-      .catch(() => undefined)
-      .finally(() => setSaving(false));
-  };
-
   React.useEffect(() => {
     api
       .settings()
@@ -361,6 +265,183 @@ export default function SystemSettingsPage() {
       .then((ps) => setLlmProfileOpts(ps.map((p) => ({ id: p.id, name: p.name }))))
       .catch(() => setLlmProfileOpts([]));
   }, [apply]);
+
+  // ---- 实时校验错误表（渲染期计算，保存入口复用同一份）----
+  const workersError = (() => {
+    const n = Number(workers);
+    if (!Number.isInteger(n) || n <= 0) return "并发数必须是大于 0 的整数";
+    return null;
+  })();
+  const autoFinishErrors = {
+    idle: ruleIntIn("连续无新增轮数", 2, 20)(autoFinishIdle),
+    min: ruleIntIn("最少规划轮数", 1, 50)(autoFinishMin),
+    coverage: ruleIntIn("覆盖率阈值 %", 0, 100, "0 = 关闭")(autoFinishCoverage),
+    max: ruleIntIn("最大规划轮数", 0, 500, "0 = 不限")(autoFinishMax),
+  };
+  const intentBudgetErrors = {
+    tokens: ruleIntIn("单意图 token 预算", 500000, 20000000)(intentBudgetTokens),
+    minutes: ruleIntIn("墙钟预算（分钟）", 0, 240, "0 = 关")(intentBudgetMinutes),
+  };
+  const taskBudgetErrors = {
+    tokens:
+      Number(taskBudgetTokens) === 0
+        ? null
+        : ruleIntIn("任务 token 上限", 100000, 2000000000, "0 = 不限")(taskBudgetTokens),
+    usd: (() => {
+      const n = Number(taskBudgetUSD);
+      if (!Number.isFinite(n) || n < 0 || n > 1000000) return "USD 上限必须在 0–1000000 之间（0 = 不限）";
+      return null;
+    })(),
+    minutes: ruleIntIn("任务墙钟上限（分钟）", 0, 10080, "0 = 不限")(taskBudgetMinutes),
+    warnPct: ruleIntIn("预警阈值 %", 50, 95)(taskBudgetWarnPct),
+  };
+  const compactionErrors = {
+    tokens: ruleNonNegativeInt("输出预算 (token)", "0 = 默认")(compactionTokens),
+    timeout: ruleNonNegativeInt("单次超时 (秒)", "0 = 默认")(compactionTimeout),
+    members: ruleNonNegativeInt("单块节点数上限", "0 = 默认")(compactionMembers),
+  };
+  const retentionErrors = {
+    hours: ruleIntIn("证据模式保留（小时）", 0, 8760, "0 = 不按时间清理")(String(retentionCfg.evidenceHours)),
+    gb: ruleIntIn("证据模式容量上限（GB）", 0, 4096, "0 = 不限")(String(retentionCfg.evidenceMaxGB)),
+    days: ruleIntIn("LLM 审计保留（天）", 0, 3650, "0 = 关闭")(String(retentionCfg.llmKeepDays)),
+    rows: ruleIntIn("LLM 审计行数上限", 0, 10000000, "0 = 不限")(String(retentionCfg.llmMaxRows)),
+  };
+  const artifactErrors = {
+    count: rulePositiveInt("证据附件件数")(artMaxCount),
+    mb: rulePositiveInt("证据附件总量 (MB)")(artMaxBytes),
+  };
+  const searchProxyError = ruleOptionalProxy("搜索出口代理")(proxyInput);
+  const globalProxyError = ruleOptionalProxy("全局代理")(globalProxyInput);
+  const dsBaseUrlError = (() => {
+    const s = dsBaseUrl.trim();
+    if (s === "") return null;
+    if (s.includes("://") && !/^https?:\/\//i.test(s)) return "Base URL 支持 http / https 地址";
+    return null;
+  })();
+
+  // 校验失败：标记 attempt（错误浮现）并抛出哨兵，SaveButton 不进入成功态。
+  class InvalidForm extends Error {}
+
+  const saveWorkers = async () => {
+    if (workersError) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({ workers: Number(workers) });
+      apply(s);
+      toast.success("已保存并发工作 Agent 数（对之后启动的任务生效）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  };
+  const workersAction = useSaveAction(saveWorkers);
+
+  const saveAutoFinish = async () => {
+    if (hasFieldErrors(autoFinishErrors)) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({
+        auto_finish_enabled: autoFinishEnabled,
+        auto_finish_idle_rounds: Number(autoFinishIdle),
+        auto_finish_min_rounds: Number(autoFinishMin),
+        auto_finish_coverage_pct: Number(autoFinishCoverage),
+        auto_finish_max_rounds: Number(autoFinishMax),
+      });
+      apply(s);
+      toast.success("已保存自动收尾设置（下一轮规划生效）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  };
+  const autoFinishAction = useSaveAction(saveAutoFinish);
+
+  const saveIntentBudget = async () => {
+    if (hasFieldErrors(intentBudgetErrors)) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({
+        intent_budget_enabled: intentBudgetEnabled,
+        intent_budget_tokens: Number(intentBudgetTokens),
+        intent_budget_minutes: Number(intentBudgetMinutes),
+        intent_budget_mode: intentBudgetMode,
+      });
+      apply(s);
+      toast.success("已保存意图预算（对之后启动的意图生效）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  };
+  const intentBudgetAction = useSaveAction(saveIntentBudget);
+
+  const saveTaskBudget = async () => {
+    if (hasFieldErrors(taskBudgetErrors)) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({
+        task_budget_tokens: Number(taskBudgetTokens),
+        task_budget_usd: Number(taskBudgetUSD),
+        task_budget_minutes: Number(taskBudgetMinutes),
+        task_budget_warn_pct: Number(taskBudgetWarnPct),
+      });
+      apply(s);
+      toast.success("已保存任务级预算（每一轮规划前检查）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  };
+  const taskBudgetAction = useSaveAction(saveTaskBudget);
+
+  const saveCompaction = async () => {
+    if (hasFieldErrors(compactionErrors)) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({
+        compaction_max_tokens: Number(compactionTokens),
+        compaction_timeout_seconds: Number(compactionTimeout),
+        compaction_max_members: Number(compactionMembers),
+      });
+      apply(s);
+      toast.success("已保存压缩参数（对之后启动的任务生效）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  };
+  const compactionAction = useSaveAction(saveCompaction);
+
+  const savePython = async () => {
+    try {
+      const s = await api.setSettings({ python_interpreter: pyInterp.trim() });
+      apply(s);
+      toast.success("已保存 Python 解释器配置");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  };
+  const pythonAction = useSaveAction(savePython);
+
+  const detectPython = () => {
+    setSaving(true);
+    api
+      .detectPython()
+      .then((r) => setPyInterp(r.python_interpreter))
+      .catch(() => undefined)
+      .finally(() => setSaving(false));
+  };
 
   const changeTrafficMode = (mode: "off" | "evidence" | "full") => {
     const prev = trafficMode;
@@ -377,39 +458,26 @@ export default function SystemSettingsPage() {
       .finally(() => setSaving(false));
   };
 
-  const saveRetention = () => {
-    const c = retentionCfg;
-    if (!Number.isInteger(c.evidenceHours) || c.evidenceHours < 0 || c.evidenceHours > 8760) {
-      toast.error("证据模式保留窗口必须在 0–8760 小时之间（0=不按时间清理）");
-      return;
+  const saveRetention = async () => {
+    if (hasFieldErrors(retentionErrors)) {
+      attempt.markAttempted();
+      throw new InvalidForm();
     }
-    if (!Number.isInteger(c.evidenceMaxGB) || c.evidenceMaxGB < 0 || c.evidenceMaxGB > 4096) {
-      toast.error("证据模式容量上限必须在 0–4096 GB 之间（0=不限）");
-      return;
+    try {
+      const s = await api.setSettings({
+        traffic_evidence_window_hours: retentionCfg.evidenceHours,
+        traffic_evidence_max_gb: retentionCfg.evidenceMaxGB,
+        storage_llm_keep_days: retentionCfg.llmKeepDays,
+        storage_llm_max_rows: retentionCfg.llmMaxRows,
+      });
+      apply(s);
+      toast.success("已保存留存策略（由后台巡检执行，不会立即删除）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
     }
-    if (!Number.isInteger(c.llmKeepDays) || c.llmKeepDays < 0 || c.llmKeepDays > 3650) {
-      toast.error("LLM 审计保留必须在 0–3650 天之间（0=关闭）");
-      return;
-    }
-    if (!Number.isInteger(c.llmMaxRows) || c.llmMaxRows < 0 || c.llmMaxRows > 10000000) {
-      toast.error("LLM 审计行数上限必须在 0–10000000 之间（0=不限）");
-      return;
-    }
-    setSavingRetention(true);
-    api
-      .setSettings({
-        traffic_evidence_window_hours: c.evidenceHours,
-        traffic_evidence_max_gb: c.evidenceMaxGB,
-        storage_llm_keep_days: c.llmKeepDays,
-        storage_llm_max_rows: c.llmMaxRows,
-      })
-      .then((s) => {
-        apply(s);
-        toast.success("已保存留存策略（由后台巡检执行，不会立即删除）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingRetention(false));
   };
+  const retentionAction = useSaveAction(saveRetention);
 
   const toggleInjectPlanner = (v: boolean) => {
     setInjectPlanner(v); // optimistic
@@ -505,7 +573,7 @@ export default function SystemSettingsPage() {
             ? "Agent 范围申请将全部自动批准（危险范围校验仍生效）"
             : v === "covered"
               ? "命中已批准归属的范围才自动批准"
-              : "已切换为人工审批：Agent 申请落 pending，任务页逐条批准",
+              : "已切换为人工审批：Agent 申请落待审，任务页逐条批准",
         );
       })
       .catch((e) => {
@@ -516,26 +584,28 @@ export default function SystemSettingsPage() {
 
   // DeepSeek 独立搜索凭据（原生 /v1/tools/search 接口）：与 brave/tavily 同款
   // 「留空不变，填了覆盖」。base_url 做与后端一致的归一预览后再保存。
-  const saveDsCreds = () => {
+  const saveDsCreds = async () => {
+    if (dsBaseUrlError) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
     const patch: Partial<Settings> = { web_search_base_url: dsBaseUrl.trim() };
     if (dsKeyInput.trim() !== "") patch.web_search_api_key = dsKeyInput.trim();
-    setSaving(true);
-    api
-      .setSettings(patch)
-      .then((s) => {
-        apply(s);
-        setDsKeyInput("");
-        toast.success("已保存 DeepSeek 搜索凭据");
-      })
-      .catch((e) => {
-        toast.error(`保存失败：${(e as Error).message}`);
-        api
-          .settings()
-          .then(apply)
-          .catch(() => undefined);
-      })
-      .finally(() => setSaving(false));
+    try {
+      const s = await api.setSettings(patch);
+      apply(s);
+      setDsKeyInput("");
+      toast.success("已保存 DeepSeek 搜索凭据");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      api
+        .settings()
+        .then(apply)
+        .catch(() => undefined);
+      throw e;
+    }
   };
+  const dsCredsAction = useSaveAction(saveDsCreds);
 
   // 与后端 parseDeepSeekBase 同一规则：裸域名补 https；根地址 / /v1 / 完整端点 / 旧
   // anthropic 地址都归一成最终请求端点展示。
@@ -552,73 +622,85 @@ export default function SystemSettingsPage() {
     return `${b}/v1/tools/search`;
   })();
 
-  const saveBraveKey = () => {
-    setSavingKey(true);
-    api
-      .setSettings({ brave_search_api_key: braveKeyInput })
-      .then((s) => {
-        apply(s);
-        setBraveKeyInput("");
-        toast.success("已保存 Brave API Key");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingKey(false));
+  const saveBraveKey = async () => {
+    try {
+      const s = await api.setSettings({ brave_search_api_key: braveKeyInput });
+      apply(s);
+      setBraveKeyInput("");
+      toast.success("已保存 Brave API Key");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
   };
+  const braveKeyAction = useSaveAction(saveBraveKey);
 
-  const saveTavilyKey = () => {
-    setSavingTavilyKey(true);
-    api
-      .setSettings({ tavily_search_api_key: tavilyKeyInput })
-      .then((s) => {
-        apply(s);
-        setTavilyKeyInput("");
-        toast.success("已保存 Tavily API Key");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingTavilyKey(false));
+  const saveTavilyKey = async () => {
+    try {
+      const s = await api.setSettings({ tavily_search_api_key: tavilyKeyInput });
+      apply(s);
+      setTavilyKeyInput("");
+      toast.success("已保存 Tavily API Key");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
   };
+  const tavilyKeyAction = useSaveAction(saveTavilyKey);
 
-  const saveProxy = () => {
-    setSavingProxy(true);
-    api
-      .setSettings({ web_search_proxy: proxyInput.trim() })
-      .then((s) => {
-        apply(s);
-        toast.success(proxyInput.trim() ? "已保存出口代理" : "已清除出口代理（改为直连）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingProxy(false));
+  const saveSearchProxy = async () => {
+    if (searchProxyError) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({ web_search_proxy: proxyInput.trim() });
+      apply(s);
+      toast.success(proxyInput.trim() ? "已保存出口代理" : "已清除出口代理（改为直连）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
   };
+  const searchProxyAction = useSaveAction(saveSearchProxy);
 
-  const saveGlobalProxy = () => {
-    setSavingGlobalProxy(true);
-    api
-      .setSettings({ global_proxy: globalProxyInput.trim() })
-      .then((s) => {
-        apply(s);
-        toast.success(globalProxyInput.trim() ? "已保存全局代理" : "已清除全局代理（改为直连）");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingGlobalProxy(false));
+  const saveGlobalProxy = async () => {
+    if (globalProxyError) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
+    try {
+      const s = await api.setSettings({ global_proxy: globalProxyInput.trim() });
+      apply(s);
+      toast.success(globalProxyInput.trim() ? "已保存全局代理" : "已清除全局代理（改为直连）");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
   };
+  const globalProxyAction = useSaveAction(saveGlobalProxy);
 
   // #45/#50：证据附件限额（空值=恢复默认 300 件 / 500MB）。
-  const saveArtifactQuota = () => {
+  const saveArtifactQuota = async () => {
+    if (hasFieldErrors(artifactErrors)) {
+      attempt.markAttempted();
+      throw new InvalidForm();
+    }
     const cnt = parseInt(artMaxCount, 10);
     const mb = parseInt(artMaxBytes, 10);
-    setSavingArtifactQuota(true);
-    api
-      .setSettings({
+    try {
+      const s = await api.setSettings({
         artifact_max_count: Number.isFinite(cnt) && cnt > 0 ? cnt : 0,
         artifact_max_bytes: Number.isFinite(mb) && mb > 0 ? mb * 1024 * 1024 : 0,
-      })
-      .then((st) => {
-        apply(st);
-        toast.success("已保存证据附件限额");
-      })
-      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
-      .finally(() => setSavingArtifactQuota(false));
+      });
+      apply(s);
+      toast.success("已保存证据附件限额");
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
   };
+  const artifactQuotaAction = useSaveAction(saveArtifactQuota);
 
   // Run a real "test" search ("test") against the CURRENT form values (backend +
   // proxy + entered key), falling back to saved values server-side. Toasts result.
@@ -644,548 +726,488 @@ export default function SystemSettingsPage() {
   // brave-free selected but no key stored and none being entered → tool stays off.
   const braveNeedsKey = webSearch && backend === "brave-free" && !braveKeySet;
 
-  async function exportDiagnostics() {
-    if (exportingDiag) return;
-    setExportingDiag(true);
+  const exportDiagnostics = async () => {
     try {
       await api.exportDiagnostics({ detail: diagDetail });
       toast.success("诊断包已开始下载");
     } catch (e) {
       toast.error(`导出失败：${(e as Error).message}`);
-    } finally {
-      setExportingDiag(false);
+      throw e;
     }
-  }
+  };
+  const diagnosticsAction = useSaveAction(exportDiagnostics);
+
+  // 网络搜索卡的三步导航：启用与来源 → 凭据 → 代理与测试。
+  const SEARCH_STEPS = [
+    { id: "enable", title: "启用与来源" },
+    { id: "credentials", title: "凭据" },
+    { id: "egress", title: "代理与测试" },
+  ] as const;
+  const searchStepper = useStepper(SEARCH_STEPS);
+
+  const compactorIDs = React.useMemo(() => ["0", ...llmProfileOpts.map((p) => p.id)], [llmProfileOpts]);
+  const compactorLabel = React.useCallback(
+    (id: string) => {
+      if (id === "0") return "跟随规划器";
+      return llmProfileOpts.find((p) => p.id === id)?.name ?? `配置 #${id}`;
+    },
+    [llmProfileOpts],
+  );
 
   return (
-    <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <PageHeader eyebrow={t("settings.eyebrow")} title={t("settings.title")} />
+    <AttemptProvider attempted={attempt.attempted}>
+      <div className="flex flex-1 flex-col gap-4 md:gap-6">
+        <PageHeader eyebrow={t("settings.eyebrow")} title={t("settings.title")} />
 
-      {/* 两列网格 + 分区标题（参考内部版）：卡片按语义分组、同行等高；
-          分区标题本身是 col-span-2 的网格项，因此总在新区块行首。 */}
-      {/* A2 分区化：吸顶工具行（高级设置开关 + 分区锚点导航）；分区语义对齐内部版，卡片全量保留。 */}
-      <div className="sticky top-(--statusbar-h) z-20 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background/95 px-2 py-2 backdrop-blur">
-        <div className="flex items-center gap-2">
-          <Switch id="show-advanced" checked={showAdvanced} onCheckedChange={setShowAdvanced} />
-          <Label htmlFor="show-advanced" className="font-normal text-muted-foreground text-sm">
-            {t("settings.showAdvanced")}
-          </Label>
+        {/* A2 分区化：吸顶工具行（高级设置开关 + 分区锚点导航）。实心底 + hairline，不用 blur。 */}
+        <div className="sticky top-(--statusbar-h) z-20 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-hairline border-b bg-background px-2 py-2">
+          <div className="flex items-center gap-2">
+            <Switch id="show-advanced" checked={showAdvanced} onCheckedChange={setShowAdvanced} />
+            <Label htmlFor="show-advanced" className="font-normal text-muted-foreground text-sm">
+              {t("settings.showAdvanced")}
+            </Label>
+          </div>
+          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+            {SETTING_SECTIONS.map((sec) => (
+              <a
+                key={sec.id}
+                href={`#${sec.id}`}
+                className="whitespace-nowrap rounded-md px-2 py-1 text-muted-foreground text-xs hover:bg-surface-2 hover:text-foreground"
+              >
+                {t(sec.title)}
+              </a>
+            ))}
+          </nav>
         </div>
-        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {SETTING_SECTIONS.map((sec) => (
-            <a
-              key={sec.id}
-              href={`#${sec.id}`}
-              className="whitespace-nowrap rounded-md px-2 py-1 text-muted-foreground text-xs hover:bg-muted hover:text-foreground"
-            >
-              {t(sec.title)}
-            </a>
-          ))}
-        </nav>
-      </div>
-      <div className="space-y-10">
-        <section id="version" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.version")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <div className="order-2 lg:col-span-2 [&_[data-slot=card]]:h-full">
+
+        <div className="space-y-8">
+          <SettingsSection id="version" title={t("settings.section.version")}>
+            <div className="lg:col-span-2">
               <UpdateCard />
             </div>
-          </div>
-        </section>
-        <section id="uilang" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.uilang")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <div className="order-13 lg:col-span-2 [&_[data-slot=card]]:h-full">
+          </SettingsSection>
+
+          <SettingsSection id="uilang" title={t("settings.section.uilang")}>
+            <div className="lg:col-span-2">
               <LanguageCard />
             </div>
-          </div>
-        </section>
-        <section id="network" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.network")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <Card className="order-13">
+          </SettingsSection>
+
+          <SettingsSection id="network" title={t("settings.section.network")}>
+            <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <RadioTowerIcon className="size-4" />
-                  流量捕获
-                </CardTitle>
-                <CardDescription>
-                  三段式：<b>完全关闭</b>不记录、不注入代理；<b>仅证据相关</b>（默认）正常抓取，但只长期保留已绑定到
-                  漏洞/证据的流量，其余按短窗口自动清理；<b>全量保存</b>按“系统维护 → 流量保留”的天数保存。
-                  切换后即时重建 Agent 生效。
-                </CardDescription>
+                <CardTitleWithIcon icon={RadioTowerIcon}>流量捕获</CardTitleWithIcon>
+                <CardDescription>Agent 目标流量的抓取模式，切换即时生效。</CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-wrap items-center justify-between gap-4">
-                <Label htmlFor="traffic-mode" className="font-normal text-muted-foreground text-sm">
-                  {trafficMode === "off"
-                    ? "已关闭 · 不记录、不注入代理"
-                    : trafficMode === "evidence"
-                      ? "仅证据相关 · 未绑定证据的流量按短窗口清理"
-                      : "全量保存 · 按保留策略清理"}
-                </Label>
-                <Select
+              <CardContent className="flex flex-1 flex-col gap-3">
+                <OptionCards
                   value={trafficMode}
                   onValueChange={(v) => changeTrafficMode(v as "off" | "evidence" | "full")}
                   disabled={!loaded || saving}
-                >
-                  <SelectTrigger id="traffic-mode" className="w-44">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="off">完全关闭</SelectItem>
-                    <SelectItem value="evidence">仅证据相关</SelectItem>
-                    <SelectItem value="full">全量保存</SelectItem>
-                  </SelectContent>
-                </Select>
-              </CardContent>
-            </Card>
-            <Card className="order-14">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <RadioTowerIcon className="size-4" />
-                  Agent 自动绑定流量
-                </CardTitle>
-                <CardDescription id="agent-traffic-binding-description">
-                  默认关闭。开启后，漏洞入库时触发的报告 Agent 会核对已有 HTTP 请求/响应，关联对应流量后再编写报告。
-                  <b>查阅数据包及额外的工具调用会增加 Token 消耗。</b>
-                  <br />
-                  TCP、未抓包或没有匹配流量时仍可正常上报。此开关不影响流量捕获、人工绑定及已保存证据的查看。 对下一轮
-                  Agent 生效；关闭后会立即拒绝新的自动绑定。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <Label htmlFor="agent-traffic-binding" className="font-normal text-muted-foreground text-sm">
-                  {agentTrafficBinding ? "已开启 · 会增加 Token 消耗" : "已关闭 · 可继续人工绑定"}
-                </Label>
-                <Switch
-                  id="agent-traffic-binding"
-                  aria-describedby="agent-traffic-binding-description"
-                  checked={agentTrafficBinding}
-                  disabled={!loaded || saving}
-                  onCheckedChange={toggleAgentTrafficBinding}
+                  columns={3}
+                  options={[
+                    { value: "off", icon: BanIcon, title: "完全关闭", description: "不记录、不注入代理" },
+                    {
+                      value: "evidence",
+                      icon: ShieldCheckIcon,
+                      title: "仅证据相关",
+                      description: "默认。只长期保留绑定到漏洞 / 证据的流量",
+                    },
+                    { value: "full", icon: DatabaseIcon, title: "全量保存", description: "按留存策略清理" },
+                  ]}
                 />
+                <Note>
+                  <p>仅证据模式下，未绑定证据的流量按短窗口自动清理；绑定到漏洞 / 证据的记录始终保留。</p>
+                  <p>切换后即时重建 Agent 生效；全量保存的保留天数在「系统维护 → 留存治理」调整。</p>
+                </Note>
               </CardContent>
             </Card>
-            <Card className="order-15">
+            <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <RadioTowerIcon className="size-4" />
-                  全局代理
-                </CardTitle>
+                <CardTitleWithIcon icon={RadioTowerIcon}>Agent 自动绑定流量</CardTitleWithIcon>
                 <CardDescription>
-                  所有 Agent 的<b>目标流量</b>经此代理出网（隐藏源 IP / 走跳板）。支持 <b>http / https / socks5</b>
-                  ，可带 <code>user:pass</code> 认证。留空=直连。
-                  <br />
-                  开启<b>流量捕获</b>时，它作为记录代理的<b>上游</b>
-                  （流量仍全量落库，再经此代理出网）；关闭捕获时，直接注入 Agent 的 bash / WebFetch
-                  出网。与网络搜索代理、LLM 代理相互独立。
-                  检查和下载程序更新优先使用宿主环境中的「装机代理」，未配置时才使用全局代理。
-                  <br />
-                  <b>提示</b>：socks5 在<b>关闭捕获</b>时依赖各命令行工具对 <code>ALL_PROXY</code> 的支持（curl
-                  可用，部分工具可能忽略）； 若主要用 socks5，建议开启流量捕获——此路径由 MITM
-                  亲自拨号，工具无感知、稳定生效。
+                  漏洞入库时，报告 Agent 自动核对已有 HTTP 流量并关联后再写报告。会增加 Token 消耗；对下一轮 Agent
+                  生效。
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-2">
-                <Label htmlFor="global-proxy" className="font-normal text-muted-foreground text-sm">
-                  代理地址
-                </Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="global-proxy"
-                    autoComplete="off"
-                    placeholder="socks5://user:pass@host:1080 或 http://host:port（留空=直连）"
-                    value={globalProxyInput}
-                    disabled={!loaded || savingGlobalProxy}
-                    onChange={(e) => setGlobalProxyInput(e.target.value)}
+              <CardContent className="flex flex-1 flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-4">
+                  <Label htmlFor="agent-traffic-binding" className="font-normal text-muted-foreground text-sm">
+                    {agentTrafficBinding ? "已开启 · 会增加 Token 消耗" : "已关闭 · 可继续人工绑定"}
+                  </Label>
+                  <Switch
+                    id="agent-traffic-binding"
+                    aria-describedby="agent-traffic-binding-description"
+                    checked={agentTrafficBinding}
+                    disabled={!loaded || saving}
+                    onCheckedChange={toggleAgentTrafficBinding}
                   />
-                  <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
-                    保存
-                  </Button>
                 </div>
+                <Note>
+                  <p>TCP、未抓包或无匹配流量时仍可正常上报。</p>
+                  <p>不影响流量捕获、人工绑定及已保存证据的查看；关闭后立即拒绝新的自动绑定。</p>
+                </Note>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitleWithIcon icon={GlobeIcon}>全局代理</CardTitleWithIcon>
+                <CardDescription>
+                  所有 Agent 的目标流量经此代理出网，支持 http / https / socks5（可带 <code>user:pass</code>
+                  ）。留空直连。
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col gap-3">
+                <ValidatedField label="代理地址" htmlFor="global-proxy" error={globalProxyError}>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="global-proxy"
+                      autoComplete="off"
+                      className="font-mono text-sm"
+                      placeholder="socks5://user:pass@host:1080 或 http://host:port"
+                      value={globalProxyInput}
+                      aria-invalid={!!globalProxyError || undefined}
+                      disabled={!loaded}
+                      onChange={(e) => setGlobalProxyInput(e.target.value)}
+                    />
+                    <SaveButton action={globalProxyAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
+                  </div>
+                </ValidatedField>
                 <p className="text-muted-foreground text-xs">
                   {savedGlobalProxy.trim() ? "已配置 · 所有目标流量经此代理出网" : "未配置 · 目标流量直连出网"}
                   {globalProxyInput.trim() !== savedGlobalProxy.trim() && (
-                    <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-warning">
-                      有未保存的更改 · 保存后生效
-                    </span>
+                    <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-warning">未保存 · 保存后生效</span>
                   )}
                 </p>
+                <Note>
+                  <p>
+                    开启流量捕获时作为记录代理的上游（流量先全量落库再出网）；关闭捕获时直接注入 bash / WebFetch 出网。
+                  </p>
+                  <p>与网络搜索代理、LLM 代理相互独立。检查和下载程序更新优先使用「装机代理」。</p>
+                  <p>
+                    socks5 在关闭捕获时依赖各工具对 ALL_PROXY 的支持；若主要用 socks5，建议开启流量捕获（MITM
+                    亲自拨号，稳定生效）。
+                  </p>
+                </Note>
               </CardContent>
             </Card>
             {showAdvanced && (
-              <Card className="order-16">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <DatabaseIcon className="size-4" />
-                    留存治理
-                  </CardTitle>
+                  <CardTitleWithIcon icon={DatabaseIcon}>留存治理</CardTitleWithIcon>
                   <CardDescription>
-                    证据模式只清理<b>未绑定证据</b>的流量；绑定到漏洞/证据的记录始终保留。LLM
-                    审计按天数/行数上限分批清理， 0=关闭。策略由后台巡检执行（每 6 小时），保存后不会立即删除。
+                    流量与 LLM 审计的保留窗口和容量上限，由后台巡检执行（每 6 小时），保存后不会立即删除。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>证据模式保留（小时）</span>
+                <CardContent className="flex flex-1 flex-col gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <ValidatedField label="证据模式保留（小时）" error={retentionErrors.hours}>
                       <Input
                         type="number"
                         min={0}
                         max={8760}
                         className="font-mono text-sm"
                         value={retentionCfg.evidenceHours}
-                        disabled={!loaded || savingRetention}
+                        aria-invalid={!!retentionErrors.hours || undefined}
+                        disabled={!loaded}
                         onChange={(e) => setRetentionCfg({ ...retentionCfg, evidenceHours: Number(e.target.value) })}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>证据模式上限（GB，0=不限）</span>
+                    </ValidatedField>
+                    <ValidatedField label="证据模式上限（GB）" error={retentionErrors.gb}>
                       <Input
                         type="number"
                         min={0}
                         max={4096}
                         className="font-mono text-sm"
                         value={retentionCfg.evidenceMaxGB}
-                        disabled={!loaded || savingRetention}
+                        aria-invalid={!!retentionErrors.gb || undefined}
+                        disabled={!loaded}
                         onChange={(e) => setRetentionCfg({ ...retentionCfg, evidenceMaxGB: Number(e.target.value) })}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>LLM 审计保留（天，0=关）</span>
+                    </ValidatedField>
+                    <ValidatedField label="LLM 审计保留（天）" error={retentionErrors.days}>
                       <Input
                         type="number"
                         min={0}
                         max={3650}
                         className="font-mono text-sm"
                         value={retentionCfg.llmKeepDays}
-                        disabled={!loaded || savingRetention}
+                        aria-invalid={!!retentionErrors.days || undefined}
+                        disabled={!loaded}
                         onChange={(e) => setRetentionCfg({ ...retentionCfg, llmKeepDays: Number(e.target.value) })}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>LLM 审计行数上限（0=不限）</span>
+                    </ValidatedField>
+                    <ValidatedField label="LLM 审计行数上限" error={retentionErrors.rows}>
                       <Input
                         type="number"
                         min={0}
                         max={10000000}
                         className="font-mono text-sm"
                         value={retentionCfg.llmMaxRows}
-                        disabled={!loaded || savingRetention}
+                        aria-invalid={!!retentionErrors.rows || undefined}
+                        disabled={!loaded}
                         onChange={(e) => setRetentionCfg({ ...retentionCfg, llmMaxRows: Number(e.target.value) })}
                       />
-                    </label>
+                    </ValidatedField>
                   </div>
+                  <p className="text-muted-foreground text-xs">数值填 0 = 不限 / 关闭。</p>
                   <div>
-                    <Button size="sm" onClick={saveRetention} disabled={!loaded || savingRetention}>
-                      {savingRetention ? "保存中…" : "保存留存策略"}
-                    </Button>
+                    <SaveButton
+                      action={retentionAction}
+                      label="保存留存策略"
+                      loadingLabel="保存中…"
+                      disabled={!loaded}
+                    />
                   </div>
                 </CardContent>
               </Card>
             )}
             {/* HTTPS 与证书：与「网络与流量」同区，跨两列。 */}
-            <div className="order-17 lg:col-span-2">
+            <div className="lg:col-span-2">
               <TLSCard />
             </div>
-          </div>
-        </section>
-        <section id="security" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.security")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <div className="order-13b lg:col-span-2 [&_[data-slot=card]]:h-full">
+          </SettingsSection>
+
+          <SettingsSection id="security" title={t("settings.section.security")}>
+            <div className="lg:col-span-2">
               <MFACard />
             </div>
-            <div className="order-14 lg:col-span-2 [&_[data-slot=card]]:h-full">
+            <div className="lg:col-span-2">
               <HostAllowlistCard />
             </div>
-            {/* 一张卡一个网格单元：本网格给每张卡 h-full，两张卡同放一个单元会各自撑满
-            整个单元高度——第一张底部留白，第二张被顶到单元外、压在下一区卡片下面
-            （范围自动审批的三个单选项因此点不到）。 */}
-            <div className="order-15 lg:col-span-2 [&_[data-slot=card]]:h-full">
+            <div className="lg:col-span-2">
               <PathPrefixCard />
             </div>
-            <div className="order-15 lg:col-span-2">
+            <div className="lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <ShieldCheckIcon className="size-4" />
-                    Agent 范围申请自动审批
-                  </CardTitle>
+                  <CardTitleWithIcon icon={ShieldCheckIcon}>Agent 范围申请自动审批</CardTitleWithIcon>
                   <CardDescription>
-                    Agent 用 add_task_scope 申请扩大授权范围时的批准口径。危险范围校验始终生效：
-                    公共后缀、过宽网段（0.0.0.0/0 等）、疑似任务目标拼写变体的申请一律拒绝； Agent 可用
-                    remove_task_scope 撤回<b>自己添加</b>的范围，运营者/导入/系统自动行受保护。
+                    Agent 用 add_task_scope
+                    扩大授权范围时的批准口径。公共后缀、过宽网段、目标拼写变体等危险范围始终拒绝。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <div className="flex flex-col gap-2">
-                    {[
-                      [
-                        "all",
-                        "Agent 自主审批（全部自动批准，默认）",
-                        "申请即 approved；适合 SRC/众测等 Agent 自主推进场景",
-                      ],
-                      [
-                        "covered",
-                        "命中已批准归属才自动批准",
-                        "候选已被任务/企业已批准范围覆盖、或企业资产已登记时才批准，其余落 pending",
-                      ],
-                      [
-                        "off",
-                        "人工审批（逐条批准）",
-                        "Agent 申请落 pending，任务页「测试范围」卡逐条批准/拒绝；批准前不放行连接",
-                      ],
-                    ].map(([v, label, desc]) => (
-                      <label
-                        key={v}
-                        className="flex cursor-pointer items-start gap-3 rounded-md border border-border/60 p-3 text-sm"
-                        data-checked={scopeAutoApprove === v}
-                      >
-                        <input
-                          type="radio"
-                          name="scope-auto-approve"
-                          className="mt-0.5"
-                          checked={scopeAutoApprove === v}
-                          disabled={!loaded || saving}
-                          onChange={() => saveScopeAutoApprove(v)}
-                        />
-                        <span>
-                          <span className="font-medium">{label}</span>
-                          <span className="block text-muted-foreground text-xs">{desc}</span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  <p className="text-muted-foreground text-xs">
-                    当前口径：
-                    {scopeAutoApprove === "all"
-                      ? "Agent 自主审批"
-                      : scopeAutoApprove === "covered"
-                        ? "命中归属才批准"
-                        : "人工审批"}
-                    。 策略调宽后会自动把存量 pending 按新口径收口一次。
-                  </p>
+                <CardContent className="flex flex-1 flex-col gap-3">
+                  <OptionCards
+                    value={scopeAutoApprove}
+                    onValueChange={saveScopeAutoApprove}
+                    disabled={!loaded || saving}
+                    columns={1}
+                    options={[
+                      {
+                        value: "all",
+                        icon: BotIcon,
+                        title: "Agent 自主审批",
+                        description: "申请即批准。适合 SRC / 众测等 Agent 自主推进场景",
+                      },
+                      {
+                        value: "covered",
+                        icon: ShieldCheckIcon,
+                        title: "命中已批准归属才批准",
+                        description: "候选在已批准范围或已登记企业资产内才批准，其余落待审",
+                      },
+                      {
+                        value: "off",
+                        icon: UserIcon,
+                        title: "人工审批",
+                        description: "申请落待审，任务页「测试范围」卡逐条批准；批准前不放行连接",
+                      },
+                    ]}
+                  />
+                  <Note>
+                    <p>Agent 可用 remove_task_scope 撤回自己添加的范围；运营者 / 导入 / 系统自动行受保护。</p>
+                    <p>策略调宽后会自动把存量待审按新口径收口一次。</p>
+                  </Note>
                 </CardContent>
               </Card>
             </div>
-          </div>
-        </section>
-        <section id="runtime" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.runtime")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <Card className="order-22">
+          </SettingsSection>
+
+          <SettingsSection id="runtime" title={t("settings.section.runtime")}>
+            <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <CpuIcon className="size-4" />
-                  工作并发 · Work Agent 数
-                </CardTitle>
-                <CardDescription>
-                  每个任务并发运行的工作 agent 数量（默认 3）。数值越大并发探测越多、消耗也越高。修改后
-                  <b>对之后启动的任务生效</b>，正在运行的任务不受影响。
-                </CardDescription>
+                <CardTitleWithIcon icon={CpuIcon}>工作并发 · Work Agent 数</CardTitleWithIcon>
+                <CardDescription>每个任务并发运行的工作 Agent 数（默认 3），对之后启动的任务生效。</CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                <div className="flex items-center gap-2">
+              <CardContent className="flex flex-1 flex-col justify-center gap-3">
+                <ValidatedField label="并发数" htmlFor="workers-count" error={workersError} className="max-w-48">
                   <Input
+                    id="workers-count"
                     type="number"
                     min={1}
-                    className="w-32 font-mono text-sm"
+                    className="font-mono text-sm"
                     placeholder="3"
                     value={workers}
-                    disabled={!loaded || savingWorkers}
+                    aria-invalid={!!workersError || undefined}
+                    disabled={!loaded}
                     onChange={(e) => setWorkers(e.target.value)}
                   />
-                  <Button onClick={saveWorkers} disabled={!loaded || savingWorkers}>
-                    保存
-                  </Button>
+                </ValidatedField>
+                <div>
+                  <SaveButton action={workersAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
                 </div>
               </CardContent>
             </Card>
-            <Card className="order-23">
+            <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <TimerResetIcon className="size-4" />
-                  任务自动收尾
-                </CardTitle>
+                <CardTitleWithIcon icon={TimerResetIcon}>任务自动收尾</CardTitleWithIcon>
                 <CardDescription>
-                  跑到该结束就结束：<b>连续 N 轮无新增</b>（facts/findings/已测资产都无增长，且没有在跑意图）、
-                  <b>覆盖率达标</b>（可关闭）、或达到<b>最大规划轮数</b>时自动收尾。planner 判定目标达成
-                  （goal_met）且无在跑意图也会直接结束。收尾统一落 <code>done</code>，原因写入活动流；
-                  暂停/排队中的任务不判定。
+                  满足任一条件即自动收尾：连续 N 轮无新增、覆盖率达标（可关）、达到最大规划轮数。终态统一落
+                  done，原因写入活动流。
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
+              <CardContent className="flex flex-1 flex-col gap-4">
+                <div className="flex items-center justify-between gap-4 rounded-md bg-surface-2/50 px-3 py-2">
                   <div className="flex flex-col">
                     <span className="font-medium text-sm">启用自动收尾</span>
                     <span className="text-muted-foreground text-xs">关闭后只能靠任务超时或目标闭环结束</span>
                   </div>
-                  <Switch
-                    checked={autoFinishEnabled}
-                    disabled={!loaded || savingAutoFinish}
-                    onCheckedChange={setAutoFinishEnabled}
-                  />
+                  <Switch checked={autoFinishEnabled} disabled={!loaded} onCheckedChange={setAutoFinishEnabled} />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>连续无新增轮数（2–20）</span>
+                  <ValidatedField label="连续无新增轮数" error={autoFinishErrors.idle}>
                     <Input
                       type="number"
                       min={2}
                       max={20}
-                      className="w-full font-mono text-sm sm:w-40"
+                      className="font-mono text-sm"
                       value={autoFinishIdle}
-                      disabled={!loaded || savingAutoFinish}
+                      aria-invalid={!!autoFinishErrors.idle || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setAutoFinishIdle(e.target.value)}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>最少规划轮数（1–50）</span>
+                  </ValidatedField>
+                  <ValidatedField label="最少规划轮数" error={autoFinishErrors.min}>
                     <Input
                       type="number"
                       min={1}
                       max={50}
-                      className="w-full font-mono text-sm sm:w-40"
+                      className="font-mono text-sm"
                       value={autoFinishMin}
-                      disabled={!loaded || savingAutoFinish}
+                      aria-invalid={!!autoFinishErrors.min || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setAutoFinishMin(e.target.value)}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>覆盖率阈值 %（0 = 关闭）</span>
+                  </ValidatedField>
+                  <ValidatedField label="覆盖率阈值 %" error={autoFinishErrors.coverage} hint="0 = 关闭">
                     <Input
                       type="number"
                       min={0}
                       max={100}
-                      className="w-full font-mono text-sm sm:w-40"
+                      className="font-mono text-sm"
                       value={autoFinishCoverage}
-                      disabled={!loaded || savingAutoFinish}
+                      aria-invalid={!!autoFinishErrors.coverage || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setAutoFinishCoverage(e.target.value)}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>最大规划轮数（0 = 不限）</span>
+                  </ValidatedField>
+                  <ValidatedField label="最大规划轮数" error={autoFinishErrors.max} hint="0 = 不限">
                     <Input
                       type="number"
                       min={0}
                       max={500}
-                      className="w-full font-mono text-sm sm:w-40"
+                      className="font-mono text-sm"
                       value={autoFinishMax}
-                      disabled={!loaded || savingAutoFinish}
+                      aria-invalid={!!autoFinishErrors.max || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setAutoFinishMax(e.target.value)}
                     />
-                  </label>
+                  </ValidatedField>
                 </div>
                 <div>
-                  <Button onClick={saveAutoFinish} disabled={!loaded || savingAutoFinish}>
-                    {savingAutoFinish ? "保存中…" : "保存"}
-                  </Button>
+                  <SaveButton action={autoFinishAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
                 </div>
+                <Note>
+                  <p>
+                    无新增 = facts / findings / 已测资产都无增长且没有在跑意图；planner
+                    判定目标达成（goal_met）且无在跑意图时也直接结束。
+                  </p>
+                  <p>暂停 / 排队中的任务不判定。</p>
+                </Note>
               </CardContent>
             </Card>
-            <Card className="order-25">
+            <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <WalletIcon className="size-4" />
-                  任务级预算（token / USD / 墙钟）
-                </CardTitle>
+                <CardTitleWithIcon icon={WalletIcon}>任务级预算（token / USD / 墙钟）</CardTitleWithIcon>
                 <CardDescription>
-                  与意图级预算互补：本预算覆盖整个任务（planner 轮、压缩、报告等所有模型调用）。
-                  达到预警阈值时注入一次收敛提醒；达到 100% 直接收尾（不再跑终局规划轮）， 终态记「未完成」而非
-                  done。三项均为 <b>0 = 不限</b>；修改后每一轮规划前检查。 USD 按内置参考价估算，部分模型无定价时按 0
-                  计（仅作为下限）。
+                  覆盖整个任务的所有模型调用。达预警阈值注入一次收敛提醒，达 100% 直接收尾（终态记「未完成」）。三项 0 =
+                  不限，每轮规划前检查。
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>任务 token 上限（0=不限）</span>
+              <CardContent className="flex flex-1 flex-col gap-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <ValidatedField label="任务 token 上限" error={taskBudgetErrors.tokens} hint="0 = 不限">
                     <Input
                       type="number"
                       min={0}
                       step={100000}
-                      className="w-full font-mono text-sm sm:w-52"
+                      className="font-mono text-sm"
                       value={taskBudgetTokens}
-                      disabled={!loaded || savingTaskBudget}
+                      aria-invalid={!!taskBudgetErrors.tokens || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setTaskBudgetTokens(e.target.value)}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>任务 USD 上限（0=不限）</span>
+                  </ValidatedField>
+                  <ValidatedField label="任务 USD 上限" error={taskBudgetErrors.usd} hint="0 = 不限">
                     <Input
                       type="number"
                       min={0}
                       step={0.01}
-                      className="w-full font-mono text-sm sm:w-40"
+                      className="font-mono text-sm"
                       value={taskBudgetUSD}
-                      disabled={!loaded || savingTaskBudget}
+                      aria-invalid={!!taskBudgetErrors.usd || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setTaskBudgetUSD(e.target.value)}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>任务墙钟上限（分钟，0=不限）</span>
+                  </ValidatedField>
+                  <ValidatedField label="任务墙钟上限（分钟）" error={taskBudgetErrors.minutes} hint="0 = 不限">
                     <Input
                       type="number"
                       min={0}
                       max={10080}
-                      className="w-full font-mono text-sm sm:w-48"
+                      className="font-mono text-sm"
                       value={taskBudgetMinutes}
-                      disabled={!loaded || savingTaskBudget}
+                      aria-invalid={!!taskBudgetErrors.minutes || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setTaskBudgetMinutes(e.target.value)}
                     />
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    <span>预警阈值（%，50–95）</span>
+                  </ValidatedField>
+                  <ValidatedField label="预警阈值 %" error={taskBudgetErrors.warnPct}>
                     <Input
                       type="number"
                       min={50}
                       max={95}
-                      className="w-full font-mono text-sm sm:w-32"
+                      className="font-mono text-sm"
                       value={taskBudgetWarnPct}
-                      disabled={!loaded || savingTaskBudget}
+                      aria-invalid={!!taskBudgetErrors.warnPct || undefined}
+                      disabled={!loaded}
                       onChange={(e) => setTaskBudgetWarnPct(e.target.value)}
                     />
-                  </label>
+                  </ValidatedField>
                 </div>
                 <div>
-                  <Button onClick={saveTaskBudget} disabled={!loaded || savingTaskBudget}>
-                    {savingTaskBudget ? "保存中…" : "保存"}
-                  </Button>
+                  <SaveButton action={taskBudgetAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
                 </div>
+                <Note>
+                  <p>与意图级预算互补；USD 按内置参考价估算，无定价模型按 0 计（仅作为下限）。</p>
+                </Note>
               </CardContent>
             </Card>
             {showAdvanced && (
-              <div className="order-21 lg:col-span-1 [&_[data-slot=card]]:h-full">
+              <div className="lg:col-span-1">
                 <PeakValleyCard />
               </div>
             )}
             {showAdvanced && (
-              <Card className="order-21">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <ShieldAlertIcon className="size-4" />
-                    操作约束注入
-                  </CardTitle>
+                  <CardTitleWithIcon icon={ShieldAlertIcon}>操作约束注入</CardTitleWithIcon>
                   <CardDescription>
-                    开启后，把每个任务的<b>操作约束</b>（在任务总览「操作约束」里维护的 allow/deny 条目）拼进对应 Agent
-                    的系统提示，用来框定探索边界（如「仅测当前端口」「禁止爆破」）。
-                    <br />
-                    可分别控制注入到 <b>规划者（planner）</b>与 <b>执行者（worker）</b>
-                    ；默认都开。切换即时生效（下一轮读取），无需重建 Agent。关闭后该 Agent 不再看到约束。
+                    把任务的操作约束（allow / deny 条目）拼进对应 Agent
+                    的系统提示以框定探索边界。切换即时生效（下一轮读取）。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-4">
+                <CardContent className="flex flex-1 flex-col justify-center gap-4">
                   <div className="flex items-center justify-between gap-4">
                     <Label htmlFor="inject-planner" className="font-normal text-muted-foreground text-sm">
                       注入规划者（planner）{injectPlanner ? " · 已开启" : " · 已关闭"}
@@ -1212,198 +1234,203 @@ export default function SystemSettingsPage() {
               </Card>
             )}
             {showAdvanced && (
-              <Card className="order-24">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <GaugeIcon className="size-4" />
-                    意图级软预算与重复调用拦截
-                  </CardTitle>
+                  <CardTitleWithIcon icon={GaugeIcon}>意图级软预算与重复调用拦截</CardTitleWithIcon>
                   <CardDescription>
-                    单条意图累计 token 到预算后，系统向运行中的 worker 注入一条<b>收尾提醒</b>：
-                    停止扩大探索、把已有结论写回后结束（软提醒，不杀进程；任务超时与自动收尾仍是最终兜底）。 默认 300
-                    万——任务 5 实测单意图均值 ≈300 万，超出的意图通常是空转。
-                    <br />
-                    重复调用拦截随此开关联动：同一工具+完全相同入参连续 3 次会被拦下并回喂纠正提示 （同一串最多拦 2
-                    次，之后放行兜底，不会卡死）。修改后<b>对之后启动的意图生效</b>。
+                    单意图累计 token 超预算后向 worker 注入一次收尾提醒（软提醒，不杀进程）。重复调用拦截随此开关联动。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <div className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
+                <CardContent className="flex flex-1 flex-col gap-4">
+                  <div className="flex items-center justify-between gap-4 rounded-md bg-surface-2/50 px-3 py-2">
                     <div className="flex flex-col">
                       <span className="font-medium text-sm">启用意图预算提醒</span>
                       <span className="text-muted-foreground text-xs">关闭后不注入提醒，也不做重复调用拦截</span>
                     </div>
-                    <Switch
-                      checked={intentBudgetEnabled}
-                      disabled={!loaded || savingIntentBudget}
-                      onCheckedChange={setIntentBudgetEnabled}
-                    />
+                    <Switch checked={intentBudgetEnabled} disabled={!loaded} onCheckedChange={setIntentBudgetEnabled} />
                   </div>
-                  <div className="flex flex-wrap items-end gap-3">
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>单意图 token 预算（500000–20000000）</span>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <ValidatedField label="单意图 token 预算" error={intentBudgetErrors.tokens}>
                       <Input
                         type="number"
                         min={500000}
                         max={20000000}
                         step={100000}
-                        className="w-full font-mono text-sm sm:w-48"
+                        className="font-mono text-sm"
                         value={intentBudgetTokens}
-                        disabled={!loaded || savingIntentBudget}
+                        aria-invalid={!!intentBudgetErrors.tokens || undefined}
+                        disabled={!loaded}
                         onChange={(e) => setIntentBudgetTokens(e.target.value)}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>墙钟预算（分钟，0=关）</span>
+                    </ValidatedField>
+                    <ValidatedField label="墙钟预算（分钟）" error={intentBudgetErrors.minutes} hint="0 = 关">
                       <Input
                         type="number"
                         min={0}
                         max={240}
-                        className="w-full font-mono text-sm sm:w-32"
+                        className="font-mono text-sm"
                         value={intentBudgetMinutes}
-                        disabled={!loaded || savingIntentBudget}
+                        aria-invalid={!!intentBudgetErrors.minutes || undefined}
+                        disabled={!loaded}
                         onChange={(e) => setIntentBudgetMinutes(e.target.value)}
                       />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                      <span>超预算模式</span>
-                      <Select value={intentBudgetMode} onValueChange={setIntentBudgetMode}>
-                        <SelectTrigger className="w-40">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="soft">soft（提醒一次）</SelectItem>
-                          <SelectItem value="hard">hard（强制收尾）</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </label>
+                    </ValidatedField>
                   </div>
+                  <ValidatedField label="超预算模式">
+                    <OptionCards
+                      value={intentBudgetMode}
+                      onValueChange={setIntentBudgetMode}
+                      columns={2}
+                      compact
+                      options={[
+                        { value: "soft", title: "soft", description: "提醒一次，任务继续" },
+                        { value: "hard", title: "hard", description: "强制收尾" },
+                      ]}
+                    />
+                  </ValidatedField>
                   <div>
-                    <Button onClick={saveIntentBudget} disabled={!loaded || savingIntentBudget}>
-                      {savingIntentBudget ? "保存中…" : "保存"}
-                    </Button>
+                    <SaveButton action={intentBudgetAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
                   </div>
+                  <Note>
+                    <p>默认 300 万 token：任务 5 实测单意图均值约 300 万，超出的意图通常是空转。</p>
+                    <p>
+                      重复调用拦截：同一工具 + 完全相同入参连续 3 次会被拦下并回喂纠正提示；同一串最多拦 2
+                      次，之后放行兜底。
+                    </p>
+                  </Note>
                 </CardContent>
               </Card>
             )}
-            <ResourceCard className="order-26 lg:col-span-2" />
-          </div>
-        </section>
-        <section id="model" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.model")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
+            <ResourceCard className="lg:col-span-2" />
+          </SettingsSection>
+
+          <SettingsSection id="model" title={t("settings.section.model")}>
             {showAdvanced && (
-              <Card className="order-32">
+              <Card className="lg:col-span-2">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <CpuIcon className="size-4" />
-                    上下文压缩参数
-                  </CardTitle>
+                  <CardTitleWithIcon icon={CpuIcon}>上下文压缩参数</CardTitleWithIcon>
                   <CardDescription>
-                    冷节点压缩（把已完成的探索结论压成摘要）是<b>后台</b>跑的，不阻塞 agent 干活，
-                    等久一点只影响摘要晚点落地。
-                    <br />
-                    <b>输出预算</b>是「思考 + 正文」共用的额度：思考型模型（强制 adaptive thinking
-                    的那些）的思考长度随这个额度线性膨胀，额度给小了它会一直想、正文一个字都吐不出来 —— 实测 1500 / 2048
-                    / 4096 / 8192 全部得到空正文。默认 65536。
-                    <br />
-                    <b>单块节点数上限</b>决定一次请求里塞多少个节点：实测 9 个节点 3 块里仍有 1 块失败， 6
-                    个节点能稳定收尾。所以超大连通块必须切分。默认 6。
-                    <br />
-                    两项填 0 即使用默认值。修改后<b>对之后启动的任务生效</b>。
+                    冷节点压缩（已完成探索结论压成摘要）在后台运行。三项填 0 使用默认值（65536 token / 1200 秒 / 单块 6
+                    节点），对之后启动的任务生效。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Label htmlFor="compaction-tokens" className="w-40 shrink-0 text-sm">
-                      输出预算 (token)
-                    </Label>
-                    <Input
-                      id="compaction-tokens"
-                      type="number"
-                      min={0}
-                      step={1024}
-                      className="w-full font-mono text-sm sm:w-40"
-                      placeholder="0 = 默认 65536"
-                      value={compactionTokens}
-                      disabled={!loaded || savingCompaction}
-                      onChange={(e) => setCompactionTokens(e.target.value)}
-                    />
-                    <Label htmlFor="compaction-timeout" className="w-40 shrink-0 text-sm">
-                      单次超时 (秒)
-                    </Label>
-                    <Input
-                      id="compaction-timeout"
-                      type="number"
-                      min={0}
-                      step={60}
-                      className="w-full font-mono text-sm sm:w-40"
-                      placeholder="0 = 默认 1200"
-                      value={compactionTimeout}
-                      disabled={!loaded || savingCompaction}
-                      onChange={(e) => setCompactionTimeout(e.target.value)}
-                    />
-                    <Label htmlFor="compaction-members" className="w-40 shrink-0 text-sm">
-                      单块节点数上限
-                    </Label>
-                    <Input
-                      id="compaction-members"
-                      type="number"
-                      min={0}
-                      className="w-full font-mono text-sm sm:w-40"
-                      placeholder="0 = 默认 6"
-                      value={compactionMembers}
-                      disabled={!loaded || savingCompaction}
-                      onChange={(e) => setCompactionMembers(e.target.value)}
-                    />
-                    <Button onClick={saveCompaction} disabled={!loaded || savingCompaction}>
-                      保存
-                    </Button>
+                <CardContent className="flex flex-1 flex-col gap-4">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <ValidatedField
+                      label="输出预算 (token)"
+                      htmlFor="compaction-tokens"
+                      error={compactionErrors.tokens}
+                    >
+                      <Input
+                        id="compaction-tokens"
+                        type="number"
+                        min={0}
+                        step={1024}
+                        className="font-mono text-sm"
+                        placeholder="0 = 默认 65536"
+                        value={compactionTokens}
+                        aria-invalid={!!compactionErrors.tokens || undefined}
+                        disabled={!loaded}
+                        onChange={(e) => setCompactionTokens(e.target.value)}
+                      />
+                    </ValidatedField>
+                    <ValidatedField label="单次超时 (秒)" htmlFor="compaction-timeout" error={compactionErrors.timeout}>
+                      <Input
+                        id="compaction-timeout"
+                        type="number"
+                        min={0}
+                        step={60}
+                        className="font-mono text-sm"
+                        placeholder="0 = 默认 1200"
+                        value={compactionTimeout}
+                        aria-invalid={!!compactionErrors.timeout || undefined}
+                        disabled={!loaded}
+                        onChange={(e) => setCompactionTimeout(e.target.value)}
+                      />
+                    </ValidatedField>
+                    <ValidatedField
+                      label="单块节点数上限"
+                      htmlFor="compaction-members"
+                      error={compactionErrors.members}
+                    >
+                      <Input
+                        id="compaction-members"
+                        type="number"
+                        min={0}
+                        className="font-mono text-sm"
+                        placeholder="0 = 默认 6"
+                        value={compactionMembers}
+                        aria-invalid={!!compactionErrors.members || undefined}
+                        disabled={!loaded}
+                        onChange={(e) => setCompactionMembers(e.target.value)}
+                      />
+                    </ValidatedField>
                   </div>
-                  {/* B10:压缩器模型。规划器跑贵模型时，把机械的冷节点压缩钉在便宜模型上省钱;
-                一次一发的设计让压缩对速度远比对话敏感，低价高速模型反而是更搭的选型。 */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Label htmlFor="compactor-profile" className="w-40 text-sm">
-                      压缩器模型
-                    </Label>
-                    <Select value={compactorProfile} onValueChange={saveCompactorProfile}>
-                      <SelectTrigger id="compactor-profile" className="w-72">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="0">跟随规划器（默认）</SelectItem>
-                        {llmProfileOpts.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <span className="text-muted-foreground text-xs">
-                      冷节点压缩是后台的一次性调用，适合钉在低价模型上省钱。钉住的配置被删/无 Key
-                      时自动落回跟随规划器；额度耗尽按绑定语义直接失败（换配置或改回「跟随规划器」）。
-                    </span>
+                  {/* B10:压缩器模型。规划器跑贵模型时，把机械的冷节点压缩钉在便宜模型上省钱。 */}
+                  <ValidatedField label="压缩器模型" hint="冷节点压缩是一次性后台调用，适合钉在低价模型上。">
+                    <Combobox
+                      items={compactorIDs}
+                      itemToStringValue={compactorLabel}
+                      value={compactorProfile}
+                      onValueChange={(v) => saveCompactorProfile(v ?? "0")}
+                    >
+                      <ComboboxTrigger
+                        className={!loaded || compactorIDs.length === 0 ? "pointer-events-none opacity-50" : undefined}
+                      >
+                        <span className="flex min-w-0 items-center gap-2 truncate text-sm">
+                          <span
+                            aria-hidden="true"
+                            className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary/10 font-mono text-[11px] text-primary"
+                          >
+                            {compactorProfile === "0"
+                              ? "P"
+                              : (compactorLabel(compactorProfile)[0] ?? "?").toUpperCase()}
+                          </span>
+                          <span className="truncate">{compactorLabel(compactorProfile)}</span>
+                        </span>
+                      </ComboboxTrigger>
+                      <ComboboxContent className="w-72">
+                        <ComboboxInput placeholder="搜索 LLM 配置" showTrigger={false} />
+                        <ComboboxEmpty>没有匹配的配置</ComboboxEmpty>
+                        <ComboboxList>
+                          {(id: string) => (
+                            <ComboboxItem key={id} value={id}>
+                              <span
+                                aria-hidden="true"
+                                className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary/10 font-mono text-[11px] text-primary"
+                              >
+                                {id === "0" ? "P" : (compactorLabel(id)[0] ?? "?").toUpperCase()}
+                              </span>
+                              <span className="truncate">{id === "0" ? "跟随规划器（默认）" : compactorLabel(id)}</span>
+                            </ComboboxItem>
+                          )}
+                        </ComboboxList>
+                      </ComboboxContent>
+                    </Combobox>
+                  </ValidatedField>
+                  <div>
+                    <SaveButton action={compactionAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
                   </div>
+                  <Note>
+                    <p>
+                      输出预算是「思考 +
+                      正文」共用额度：思考型模型的思考长度随额度线性膨胀，给太小会一直想、正文为空（实测 1500–8192
+                      均复现），默认 65536。
+                    </p>
+                    <p>单块节点上限决定一次请求塞多少节点：9 节点仍有块失败，6 节点稳定收尾，超大连通块必须切分。</p>
+                    <p>
+                      钉住的配置被删 / 无 Key
+                      时自动落回跟随规划器；额度耗尽按绑定语义直接失败（换配置或改回跟随规划器）。
+                    </p>
+                  </Note>
                 </CardContent>
               </Card>
             )}
             {showAdvanced && (
-              <Card className="order-31">
+              <Card className="lg:col-span-2">
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <FlaskConicalIcon className="size-4" />
-                    实验功能
-                  </CardTitle>
-                  <CardDescription>
-                    尚在验证中的机制，默认关闭。可能改变 Agent 行为或影响稳定性，请在了解影响后启用。
-                    <br />
-                    <b>noa 上下文压缩</b>：由模型主动压缩长对话历史（norma v0.4.0）。开启后平台接入的四类 Agent（
-                    <b>规划者 / 执行者 / 主 Agent / 对话</b>）改用 noa 接管上下文，取代内置压缩，
-                    压缩原文会归档到任务工作目录下便于回溯。切换即时生效（对之后启动的运行生效），无需重建 Agent；
-                    关闭后立即恢复内置压缩。
-                  </CardDescription>
+                  <CardTitleWithIcon icon={FlaskConicalIcon}>实验功能</CardTitleWithIcon>
+                  <CardDescription>尚在验证中的机制，默认关闭，可能改变 Agent 行为或影响稳定性。</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center justify-between gap-4">
                   <Label htmlFor="noa-compaction" className="font-normal text-muted-foreground text-sm">
@@ -1416,366 +1443,429 @@ export default function SystemSettingsPage() {
                     onCheckedChange={toggleNoaCompaction}
                   />
                 </CardContent>
+                <CardContent className="pt-0">
+                  <Note>
+                    <p>
+                      开启后四类 Agent（规划者 / 执行者 / 主 Agent / 对话）改用 noa
+                      主动压缩长对话历史，取代内置压缩；压缩原文归档到任务工作目录。
+                    </p>
+                    <p>切换即时生效（对之后启动的运行生效），无需重建 Agent；关闭后立即恢复内置压缩。</p>
+                  </Note>
+                </CardContent>
               </Card>
             )}
-          </div>
-        </section>
-        <section id="prefs" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.prefs")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <Card className="order-41">
+          </SettingsSection>
+
+          <SettingsSection id="prefs" title={t("settings.section.prefs")}>
+            <Card className="lg:col-span-2">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <SearchIcon className="size-4" />
-                  网络搜索
-                </CardTitle>
+                <CardTitleWithIcon icon={SearchIcon}>网络搜索</CardTitleWithIcon>
                 <CardDescription>
-                  这是网络搜索的<b>总开关 + 来源配置</b>。开启后，才能在<b>每个 Agent 的配置</b>里单独选择是否启用
-                  <b>web_search</b>（仅返回标题/链接/摘要，不抓取正文；抓取由 WebFetch 负责）。网络搜索<b>不走</b>
-                  记录代理，独立于流量捕获。
-                  <br />
-                  来源可选 <b>DuckDuckGo（ddgs）</b>（无需 Key）、<b>Brave（免费版）</b>（需填写 Brave API Key）、{" "}
-                  <b>Tavily</b>（需填写 Tavily API Key）或 <b>DeepSeek</b>（复用当前 LLM 配置）。总开关关闭时，各 Agent
-                  的网络搜索开关不可用。
+                  总开关 + 来源配置。开启后才能在各 Agent 配置里单独启用 web_search（仅返回标题 / 链接 / 摘要，正文由
+                  WebFetch 抓取）。不走记录代理，独立于流量捕获。
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="web-search" className="font-normal text-muted-foreground text-sm">
-                    {webSearch ? "总开关已开启 · 可在各 Agent 配置里单独启用" : "已关闭 · 各 Agent 无法启用网络搜索"}
-                  </Label>
-                  <Switch
-                    id="web-search"
-                    checked={webSearch}
-                    disabled={!loaded || saving}
-                    onCheckedChange={(v) => {
-                      setWebSearch(v); // optimistic
-                      saveWebSearch({ web_search_enabled: v });
-                    }}
-                  />
-                </div>
-
-                {webSearch && (
-                  <div className="flex items-center justify-between gap-4">
-                    <Label className="font-normal text-muted-foreground text-sm">搜索来源</Label>
-                    <Select
-                      value={backend}
-                      disabled={!loaded || saving}
-                      onValueChange={(v) => {
-                        setBackend(v); // optimistic
-                        saveWebSearch({ web_search_backend: v });
-                      }}
-                    >
-                      <SelectTrigger className="w-48 shrink-0">
-                        <SelectValue placeholder="选择来源" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ddgs">DuckDuckGo（ddgs · 免费无 Key）</SelectItem>
-                        <SelectItem value="brave-free">Brave（免费版 · 需 Key）</SelectItem>
-                        <SelectItem value="tavily">Tavily（需 Key）</SelectItem>
-                        <SelectItem value="deepseek">DeepSeek（官方）</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                {webSearch && backend === "deepseek" && (
-                  <div className="flex flex-col gap-3 rounded-md border border-border/60 bg-muted/30 p-3">
-                    <p className="text-muted-foreground text-xs leading-relaxed">
-                      走 <b>DeepSeek 原生搜索接口</b>（<code>POST /v1/tools/search</code>）：按成功请求计费 （每 1000 次
-                      5 元），<b>不消耗模型调用</b>；query 原样下发，<code>site:</code>/<code>lang:</code>/
-                      <code>after:</code> 等官方搜索语法全部可用；摘要为节选，正文仍由 WebFetch 抓取。
-                      优先使用下面独立保存的凭据，未配置 Key 时回退<b>激活的 LLM 配置</b>（仅限官方 https 端点）。
-                      官方域名强制 https；第三方中转/内网网关允许 http（自行确认安全）。
-                    </p>
-                    <div className="flex flex-col gap-1">
-                      <Label htmlFor="ds-base-url" className="font-normal text-muted-foreground text-sm">
-                        Base URL（留空 = https://api.deepseek.com；根地址 / /v1 / 完整端点均可）
-                      </Label>
-                      <Input
-                        id="ds-base-url"
-                        autoComplete="off"
-                        placeholder="https://api.deepseek.com"
-                        value={dsBaseUrl}
-                        disabled={!loaded || saving}
-                        onChange={(e) => setDsBaseUrl(e.target.value)}
-                      />
-                      <p className="text-muted-foreground text-xs">
-                        实际请求：<code className="font-mono">{dsEndpointPreview}</code>
-                      </p>
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <Label htmlFor="ds-api-key" className="font-normal text-muted-foreground text-sm">
-                        Search API Key
-                        {dsKeySet && <span className="ml-2 text-success text-xs">已配置</span>}
-                      </Label>
-                      <div className="flex items-center gap-2">
-                        <Input
-                          id="ds-api-key"
-                          type="password"
-                          autoComplete="off"
-                          placeholder={dsKeySet ? "已配置（留空则不变）" : "输入 DeepSeek Search API Key"}
-                          value={dsKeyInput}
+              <CardContent className="flex flex-1 flex-col gap-4">
+                <StepperNav
+                  steps={SEARCH_STEPS}
+                  index={searchStepper.index}
+                  maxVisited={searchStepper.maxVisited}
+                  onStepClick={searchStepper.goTo}
+                />
+                <StepPanel dir={searchStepper.dir} stepKey={searchStepper.index}>
+                  {searchStepper.index === 0 && (
+                    <div className="flex flex-col gap-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <Label htmlFor="web-search" className="font-normal text-muted-foreground text-sm">
+                          {webSearch ? "已开启 · 可在各 Agent 配置里单独启用" : "已关闭 · 各 Agent 无法启用网络搜索"}
+                        </Label>
+                        <Switch
+                          id="web-search"
+                          checked={webSearch}
                           disabled={!loaded || saving}
-                          onChange={(e) => setDsKeyInput(e.target.value)}
+                          onCheckedChange={(v) => {
+                            setWebSearch(v); // optimistic
+                            saveWebSearch({ web_search_enabled: v });
+                          }}
                         />
-                        <Button type="button" onClick={saveDsCreds} disabled={!loaded || saving}>
-                          保存
-                        </Button>
                       </div>
-                      <p className="text-muted-foreground text-xs">
-                        未配置 Key 且激活的 LLM 配置不是 DeepSeek 官方 https 端点时，web_search 工具不会注入。
-                      </p>
+                      <ValidatedField label="搜索来源">
+                        <OptionCards
+                          value={backend}
+                          onValueChange={(v) => {
+                            setBackend(v); // optimistic
+                            saveWebSearch({ web_search_backend: v });
+                          }}
+                          disabled={!loaded || saving}
+                          columns={2}
+                          options={[
+                            {
+                              value: "ddgs",
+                              icon: GlobeIcon,
+                              title: "DuckDuckGo (ddgs)",
+                              description: "免费，无需 Key",
+                            },
+                            {
+                              value: "brave-free",
+                              icon: SearchIcon,
+                              title: "Brave 免费版",
+                              description: "需 API Key · 约 2,000 次/月",
+                            },
+                            { value: "tavily", icon: ZapIcon, title: "Tavily", description: "需 API Key" },
+                            {
+                              value: "deepseek",
+                              icon: SparklesIcon,
+                              title: "DeepSeek 官方",
+                              description: "原生搜索接口 · 按成功请求计费",
+                            },
+                          ]}
+                        />
+                      </ValidatedField>
                     </div>
-                  </div>
-                )}
-
-                {webSearch && backend === "brave-free" && (
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="brave-key" className="font-normal text-muted-foreground text-sm">
-                      Brave Search API Key
-                      {braveKeySet && <span className="ml-2 text-success text-xs">已配置</span>}
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id="brave-key"
-                        type="password"
-                        autoComplete="off"
-                        placeholder={braveKeySet ? "已配置（留空则不变）" : "输入 Brave API Key"}
-                        value={braveKeyInput}
-                        disabled={!loaded || savingKey}
-                        onChange={(e) => setBraveKeyInput(e.target.value)}
-                      />
-                      <Button
-                        type="button"
-                        onClick={saveBraveKey}
-                        disabled={!loaded || savingKey || braveKeyInput.trim() === ""}
-                      >
-                        保存
-                      </Button>
+                  )}
+                  {searchStepper.index === 1 && (
+                    <div className="flex flex-col gap-4">
+                      {!webSearch ? (
+                        <p className="text-muted-foreground text-sm">先在「启用与来源」开启总开关。</p>
+                      ) : (
+                        <>
+                          <Reveal open={backend === "ddgs"}>
+                            <p className="text-muted-foreground text-sm">DuckDuckGo 无需凭据。</p>
+                          </Reveal>
+                          <Reveal open={backend === "brave-free"}>
+                            <div className="flex flex-col gap-2">
+                              <ValidatedField
+                                label="Brave Search API Key"
+                                htmlFor="brave-key"
+                                hint={braveKeySet ? undefined : "前往 brave.com/search/api 获取 Key"}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <Input
+                                    id="brave-key"
+                                    type="password"
+                                    autoComplete="off"
+                                    placeholder={braveKeySet ? "已配置（留空则不变）" : "输入 Brave API Key"}
+                                    value={braveKeyInput}
+                                    disabled={!loaded}
+                                    onChange={(e) => setBraveKeyInput(e.target.value)}
+                                  />
+                                  <SaveButton
+                                    action={braveKeyAction}
+                                    label="保存 Key"
+                                    loadingLabel="保存中…"
+                                    disabled={!loaded || braveKeyInput.trim() === ""}
+                                  />
+                                </div>
+                              </ValidatedField>
+                              {braveKeySet && (
+                                <p className="inline-flex items-center gap-1 text-success text-xs">
+                                  <KeyRoundIcon className="size-3.5" aria-hidden="true" />
+                                  已配置
+                                </p>
+                              )}
+                              {braveNeedsKey && (
+                                <p className="text-warning text-xs">
+                                  已选择 Brave 但尚未配置 Key，保存 Key 前搜索工具不会启用。
+                                </p>
+                              )}
+                            </div>
+                          </Reveal>
+                          <Reveal open={backend === "tavily"}>
+                            <div className="flex flex-col gap-2">
+                              <ValidatedField
+                                label="Tavily Search API Key"
+                                htmlFor="tavily-key"
+                                hint={tavilyKeySet ? undefined : "前往 tavily.com 注册并获取 API Key（tvly-…）"}
+                              >
+                                <div className="flex items-center gap-2">
+                                  <Input
+                                    id="tavily-key"
+                                    type="password"
+                                    autoComplete="off"
+                                    placeholder={tavilyKeySet ? "已配置（留空则不变）" : "输入 Tavily API Key"}
+                                    value={tavilyKeyInput}
+                                    disabled={!loaded}
+                                    onChange={(e) => setTavilyKeyInput(e.target.value)}
+                                  />
+                                  <SaveButton
+                                    action={tavilyKeyAction}
+                                    label="保存 Key"
+                                    loadingLabel="保存中…"
+                                    disabled={!loaded || tavilyKeyInput.trim() === ""}
+                                  />
+                                </div>
+                              </ValidatedField>
+                              {tavilyKeySet && (
+                                <p className="inline-flex items-center gap-1 text-success text-xs">
+                                  <KeyRoundIcon className="size-3.5" aria-hidden="true" />
+                                  已配置
+                                </p>
+                              )}
+                              {webSearch && backend === "tavily" && !tavilyKeySet && (
+                                <p className="text-warning text-xs">
+                                  已选择 Tavily 但尚未配置 Key，保存 Key 前搜索工具不会启用。
+                                </p>
+                              )}
+                            </div>
+                          </Reveal>
+                          <Reveal open={backend === "deepseek"}>
+                            <div className="flex flex-col gap-3 rounded-md bg-surface-2/50 p-3">
+                              <p className="text-muted-foreground text-xs leading-relaxed">
+                                走 DeepSeek 原生搜索接口（<code className="font-mono">POST /v1/tools/search</code>
+                                ），按成功请求计费（每 1000 次 5 元），
+                                不消耗模型调用；官方搜索语法可用，摘要为节选，正文仍由 WebFetch 抓取。未配置独立 Key
+                                时回退激活的 LLM 配置（仅限官方 https 端点）。
+                              </p>
+                              <ValidatedField
+                                label="Base URL"
+                                htmlFor="ds-base-url"
+                                error={dsBaseUrlError}
+                                hint="留空 = https://api.deepseek.com；根地址 / /v1 / 完整端点均可"
+                              >
+                                <Input
+                                  id="ds-base-url"
+                                  autoComplete="off"
+                                  className="font-mono text-sm"
+                                  placeholder="https://api.deepseek.com"
+                                  value={dsBaseUrl}
+                                  aria-invalid={!!dsBaseUrlError || undefined}
+                                  disabled={!loaded}
+                                  onChange={(e) => setDsBaseUrl(e.target.value)}
+                                />
+                              </ValidatedField>
+                              <p className="text-muted-foreground text-xs">
+                                实际请求：<code className="font-mono">{dsEndpointPreview}</code>
+                              </p>
+                              <ValidatedField label="Search API Key" htmlFor="ds-api-key">
+                                <div className="flex items-center gap-2">
+                                  <Input
+                                    id="ds-api-key"
+                                    type="password"
+                                    autoComplete="off"
+                                    placeholder={dsKeySet ? "已配置（留空则不变）" : "输入 DeepSeek Search API Key"}
+                                    value={dsKeyInput}
+                                    disabled={!loaded}
+                                    onChange={(e) => setDsKeyInput(e.target.value)}
+                                  />
+                                  <SaveButton
+                                    action={dsCredsAction}
+                                    label="保存"
+                                    loadingLabel="保存中…"
+                                    disabled={!loaded}
+                                  />
+                                </div>
+                              </ValidatedField>
+                              {dsKeySet && (
+                                <p className="inline-flex items-center gap-1 text-success text-xs">
+                                  <KeyRoundIcon className="size-3.5" aria-hidden="true" />
+                                  已配置
+                                </p>
+                              )}
+                              <p className="text-muted-foreground text-xs">
+                                未配置 Key 且激活的 LLM 配置不是 DeepSeek 官方 https 端点时，web_search 工具不会注入。
+                              </p>
+                            </div>
+                          </Reveal>
+                        </>
+                      )}
                     </div>
-                    {braveNeedsKey && (
-                      <p className="text-warning text-xs">
-                        已选择 Brave 但尚未配置 Key —— 在保存 Key 之前，搜索工具不会启用。
-                      </p>
-                    )}
-                    <p className="text-muted-foreground text-xs">
-                      免费版额度约 2,000 次/月。前往 https://brave.com/search/api/ 获取 Key。
-                    </p>
-                  </div>
-                )}
-
-                {webSearch && backend === "tavily" && (
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="tavily-key" className="font-normal text-muted-foreground text-sm">
-                      Tavily Search API Key
-                      {tavilyKeySet && <span className="ml-2 text-success text-xs">已配置</span>}
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id="tavily-key"
-                        type="password"
-                        autoComplete="off"
-                        placeholder={tavilyKeySet ? "已配置（留空则不变）" : "输入 Tavily API Key（tvly-…）"}
-                        value={tavilyKeyInput}
-                        disabled={!loaded || savingTavilyKey}
-                        onChange={(e) => setTavilyKeyInput(e.target.value)}
-                      />
-                      <Button
-                        type="button"
-                        onClick={saveTavilyKey}
-                        disabled={!loaded || savingTavilyKey || tavilyKeyInput.trim() === ""}
-                      >
-                        保存
-                      </Button>
+                  )}
+                  {searchStepper.index === 2 && (
+                    <div className="flex flex-col gap-4">
+                      {!webSearch ? (
+                        <p className="text-muted-foreground text-sm">先在「启用与来源」开启总开关。</p>
+                      ) : (
+                        <>
+                          <ValidatedField
+                            label="出口代理（可选）"
+                            htmlFor="ws-proxy"
+                            error={searchProxyError}
+                            hint="仅用于访问搜索端点，与记录流量的 MITM 代理无关。"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Input
+                                id="ws-proxy"
+                                autoComplete="off"
+                                className="font-mono text-sm"
+                                placeholder="http://host:port 或 socks5://host:port"
+                                value={proxyInput}
+                                aria-invalid={!!searchProxyError || undefined}
+                                disabled={!loaded}
+                                onChange={(e) => setProxyInput(e.target.value)}
+                              />
+                              <SaveButton
+                                action={searchProxyAction}
+                                label="保存"
+                                loadingLabel="保存中…"
+                                disabled={!loaded}
+                              />
+                            </div>
+                          </ValidatedField>
+                          <div className="flex items-center justify-between gap-4 border-hairline border-t pt-4">
+                            <p className="text-muted-foreground text-xs">
+                              用当前配置（来源 + 代理 + Key）实际搜索一次「test」验证连通性。
+                            </p>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={runTest}
+                              disabled={!loaded || testing}
+                              className="shrink-0"
+                            >
+                              {testing ? "测试中…" : "测试搜索"}
+                            </Button>
+                          </div>
+                        </>
+                      )}
                     </div>
-                    {webSearch && backend === "tavily" && !tavilyKeySet && (
-                      <p className="text-warning text-xs">
-                        已选择 Tavily 但尚未配置 Key —— 在保存 Key 之前，搜索工具不会启用。
-                      </p>
-                    )}
-                    <p className="text-muted-foreground text-xs">前往 https://tavily.com 注册并获取 API Key。</p>
-                  </div>
-                )}
-
-                {webSearch && (
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="ws-proxy" className="font-normal text-muted-foreground text-sm">
-                      出口代理（可选）
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id="ws-proxy"
-                        autoComplete="off"
-                        placeholder="http://host:port 或 socks5://host:port（留空=直连）"
-                        value={proxyInput}
-                        disabled={!loaded || savingProxy}
-                        onChange={(e) => setProxyInput(e.target.value)}
-                      />
-                      <Button type="button" onClick={saveProxy} disabled={!loaded || savingProxy}>
-                        保存
-                      </Button>
-                    </div>
-                    <p className="text-muted-foreground text-xs">
-                      独立出口代理，仅用于访问搜索端点（VPN/SOCKS 等）。与记录流量的 MITM
-                      代理无关；网络不通时经此代理访问。
-                    </p>
-                  </div>
-                )}
-
-                {webSearch && (
-                  <div className="flex items-center justify-between gap-4 border-t pt-4">
-                    <p className="text-muted-foreground text-xs">
-                      用当前配置（来源 + 代理 + Key）实际搜索一次「test」，验证是否可用。
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={runTest}
-                      disabled={!loaded || testing}
-                      className="shrink-0"
-                    >
-                      {testing ? "测试中…" : "测试搜索"}
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-            <Card className="order-43">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <KeyboardIcon className="size-4" />
-                  会话输入框发送键位
-                </CardTitle>
-                <CardDescription>
-                  对话页与任务详情的主 Agent 会话输入框共用此设置，选择后立即生效、无需保存。
-                  <br />
-                  该偏好<b>只存在本浏览器</b>，不随账号同步，换浏览器或清理站点数据后需重新设置。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <Label htmlFor="chat-send-mode" className="font-normal text-muted-foreground text-sm">
-                  发送方式
-                </Label>
-                <Select value={sendMode} onValueChange={(v) => setChatSendMode(v as ChatSendMode)}>
-                  <SelectTrigger id="chat-send-mode" className="w-72">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CHAT_SEND_MODE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </CardContent>
-            </Card>
-            <Card className="order-15">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <DatabaseIcon className="size-4" />
-                  证据附件限额
-                </CardTitle>
-                <CardDescription>
-                  每个任务的证据附件件数与总量上限（#45/#50）。留空/0 = 恢复默认（300 件 / 500MB）。长任务触顶后
-                  <code>save_evidence</code> 会失败，可在任务页删除旧附件释放配额，或在这里调高。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <Input
-                    className="w-40"
-                    inputMode="numeric"
-                    placeholder="件数（默认 300）"
-                    value={artMaxCount}
-                    disabled={!loaded || savingArtifactQuota}
-                    onChange={(e) => setArtMaxCount(e.target.value.replace(/[^0-9]/g, ""))}
-                  />
-                  <Input
-                    className="w-44"
-                    inputMode="numeric"
-                    placeholder="总量 MB（默认 500）"
-                    value={artMaxBytes}
-                    disabled={!loaded || savingArtifactQuota}
-                    onChange={(e) => setArtMaxBytes(e.target.value.replace(/[^0-9]/g, ""))}
-                  />
-                  <Button type="button" onClick={saveArtifactQuota} disabled={!loaded || savingArtifactQuota}>
-                    保存
+                  )}
+                </StepPanel>
+                <div className="flex items-center justify-between gap-2 border-hairline border-t pt-3">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={searchStepper.back}
+                    disabled={searchStepper.isFirst}
+                  >
+                    上一步
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => searchStepper.next()}
+                    disabled={searchStepper.isLast}
+                  >
+                    下一步
                   </Button>
                 </div>
               </CardContent>
             </Card>
+            <Card>
+              <CardHeader>
+                <CardTitleWithIcon icon={KeyboardIcon}>会话输入框发送键位</CardTitleWithIcon>
+                <CardDescription>
+                  对话页与任务详情的主 Agent 会话输入框共用此设置，切换即时生效。仅存本浏览器，不随账号同步。
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col justify-center gap-3">
+                <OptionCards
+                  value={sendMode}
+                  onValueChange={(v) => setChatSendMode(v as ChatSendMode)}
+                  columns={1}
+                  compact
+                  options={CHAT_SEND_MODE_OPTIONS.map((o) => ({ value: o.value, title: o.label }))}
+                />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitleWithIcon icon={DatabaseIcon}>证据附件限额</CardTitleWithIcon>
+                <CardDescription>
+                  每个任务的证据附件件数与总量上限。留空 / 0 = 恢复默认（300 件 / 500 MB）。
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col gap-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <ValidatedField label="件数" error={artifactErrors.count}>
+                    <Input
+                      inputMode="numeric"
+                      className="font-mono text-sm"
+                      placeholder="默认 300"
+                      value={artMaxCount}
+                      aria-invalid={!!artifactErrors.count || undefined}
+                      disabled={!loaded}
+                      onChange={(e) => setArtMaxCount(e.target.value.replace(/[^0-9]/g, ""))}
+                    />
+                  </ValidatedField>
+                  <ValidatedField label="总量 (MB)" error={artifactErrors.mb}>
+                    <Input
+                      inputMode="numeric"
+                      className="font-mono text-sm"
+                      placeholder="默认 500"
+                      value={artMaxBytes}
+                      aria-invalid={!!artifactErrors.mb || undefined}
+                      disabled={!loaded}
+                      onChange={(e) => setArtMaxBytes(e.target.value.replace(/[^0-9]/g, ""))}
+                    />
+                  </ValidatedField>
+                </div>
+                <div>
+                  <SaveButton action={artifactQuotaAction} label="保存" loadingLabel="保存中…" disabled={!loaded} />
+                </div>
+                <Note>
+                  <p>长任务触顶后 save_evidence 会失败；可在任务页删除旧附件释放配额，或在此调高。</p>
+                </Note>
+              </CardContent>
+            </Card>
             {showAdvanced && (
-              <Card className="order-42">
+              <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <RadioTowerIcon className="size-4" />
-                    自定义脚本 · Python 解释器
-                  </CardTitle>
+                  <CardTitleWithIcon icon={CpuIcon}>自定义脚本 · Python 解释器</CardTitleWithIcon>
                   <CardDescription>
-                    自定义 <b>script</b> 类型工具用它跑 Python。开机会自动检测（python3 优先）；此处可手填 venv /
-                    特定版本的绝对路径，留空则运行时自动检测。
+                    自定义 script 类型工具用它跑 Python。留空则运行时自动检测（python3 优先）。
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2">
+                <CardContent className="flex flex-1 flex-col justify-center gap-3">
+                  <ValidatedField label="解释器路径" hint="可填 venv / 特定版本的绝对路径。">
                     <Input
                       className="font-mono text-sm"
-                      placeholder="/usr/bin/python3（留空=自动检测）"
+                      placeholder="/usr/bin/python3"
                       value={pyInterp}
-                      disabled={!loaded || saving}
+                      disabled={!loaded}
                       onChange={(e) => setPyInterp(e.target.value)}
                     />
+                  </ValidatedField>
+                  <div className="flex items-center gap-2">
                     <Button variant="outline" onClick={detectPython} disabled={!loaded || saving}>
                       重新检测
                     </Button>
-                    <Button onClick={savePython} disabled={!loaded || saving}>
-                      保存
-                    </Button>
+                    <SaveButton
+                      action={pythonAction}
+                      label="保存"
+                      loadingLabel="保存中…"
+                      disabled={!loaded || saving}
+                    />
                   </div>
                 </CardContent>
               </Card>
             )}
-          </div>
-        </section>
-        <section id="maintenance" className="scroll-mt-24 space-y-4">
-          <h2 className="font-semibold text-muted-foreground text-xs uppercase tracking-wider">
-            {t("settings.section.maintenance")}
-          </h2>
-          <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card-content]]:flex-1 [&_[data-slot=card]]:h-full">
-            <Card className="order-51">
+          </SettingsSection>
+
+          <SettingsSection id="maintenance" title={t("settings.section.maintenance")}>
+            <Card className="lg:col-span-2">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <SearchIcon className="size-4" />
-                  诊断与排障
-                </CardTitle>
+                <CardTitleWithIcon icon={SearchIcon}>诊断与排障</CardTitleWithIcon>
                 <CardDescription>
-                  导出诊断包：设置、运行指标、任务/目标/意图、执行轨迹、漏洞/事实、事件时间线、 分层日志（panic
-                  聚合）、流量/代理/LLM 统计与数据完整性自检，打包为一个 zip。
-                  出问题时把这份文件发给开发即可定位，无需登录服务器（不含 LLM/代理凭据、流量与证据正文）。
+                  导出诊断包（zip）：设置、运行指标、任务 / 目标 / 意图、执行轨迹、漏洞 /
+                  事实、事件时间线、分层日志与数据完整性自检。不含 LLM / 代理凭据、流量与证据正文。
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-1 flex-col justify-center gap-4">
-                <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+                <div className="flex items-center justify-between gap-3 rounded-md bg-surface-2/50 px-3 py-2">
                   <div className="min-w-0">
                     <div className="text-sm">包含详细执行轨迹</div>
                     <div className="text-muted-foreground text-xs">
-                      带 worker 逐步工具轨迹（参数只保留形状摘要，不含命令/流量正文）与更大日志窗口，体积可达 50MB。
+                      带 worker 逐步工具轨迹（参数只保留形状摘要）与更大日志窗口，体积可达 50 MB。
                     </div>
                   </div>
-                  <Switch checked={diagDetail} onCheckedChange={setDiagDetail} disabled={exportingDiag} />
+                  <Switch checked={diagDetail} onCheckedChange={setDiagDetail} />
                 </div>
-                <Button size="sm" variant="outline" onClick={exportDiagnostics} disabled={!loaded || exportingDiag}>
-                  {exportingDiag ? "导出中…" : "导出诊断包（zip）"}
-                </Button>
+                <div>
+                  <SaveButton
+                    action={diagnosticsAction}
+                    label="导出诊断包（zip）"
+                    loadingLabel="导出中…"
+                    successLabel="已导出"
+                    disabled={!loaded}
+                  />
+                </div>
               </CardContent>
             </Card>
-          </div>
-        </section>
+          </SettingsSection>
+        </div>
       </div>
-    </div>
+    </AttemptProvider>
   );
 }

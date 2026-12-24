@@ -530,7 +530,18 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     });
   }, []);
 
-  // 建图（一次）。动态 import 避开 SSR/静态导出期的 window 依赖。
+  // 主题响应：G6 画布底色/标签/连线颜色在创建时固化，暗色切换需要重建图。
+  const [graphDark, setGraphDark] = React.useState(
+    () => typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
+  );
+  React.useEffect(() => {
+    const el = document.documentElement;
+    const obs = new MutationObserver(() => setGraphDark(el.classList.contains("dark")));
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+    return () => obs.disconnect();
+  }, []);
+
+  // 建图。动态 import 避开 SSR/静态导出期的 window 依赖。
   React.useEffect(() => {
     let destroyed = false;
     let graph: G6Graph | null = null;
@@ -543,11 +554,15 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
         return;
       }
       if (destroyed || !containerRef.current) return;
+      // 画布配色跟随主题令牌（亮 #f2f5f9 / 暗 #05070a = --background）。
+      const canvasTheme = graphDark
+        ? { bg: "#05070a", labelFill: "#8b99a8", labelBg: "rgba(5,7,10,0.78)", edge: "#263340" }
+        : { bg: "#f2f5f9", labelFill: "#55606d", labelBg: "rgba(255,255,255,0.75)", edge: "#cbd5e1" };
       graph = new Graph({
         container: containerRef.current,
         autoResize: true,
         autoFit: "view",
-        background: "#f0f2f7",
+        background: canvasTheme.bg,
         node: {
           style: {
             size: (d: unknown) => nd(d).size,
@@ -561,15 +576,15 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
             labelText: (d: unknown) => nd(d).lbl,
             labelFontSize: 10,
             labelPlacement: "bottom",
-            labelFill: "#475569",
+            labelFill: canvasTheme.labelFill,
             labelBackground: true,
-            labelBackgroundFill: "rgba(255,255,255,0.75)",
+            labelBackgroundFill: canvasTheme.labelBg,
             labelBackgroundRadius: 3,
             labelPadding: [1, 3],
           },
         },
         edge: {
-          style: { stroke: "#cbd5e1", lineWidth: 1, endArrow: false },
+          style: { stroke: canvasTheme.edge, lineWidth: 1, endArrow: false },
         },
         layout: {
           type: "d3-force",
@@ -612,7 +627,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       graph?.destroy();
       graphRef.current = null;
     };
-  }, [applyData]);
+  }, [applyData, graphDark]);
 
   // 可见集合变化 → 重新灌数据 + 布局。sig 只作为重排触发器（applyData 读 gDataRef）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: sig 是刻意的重排触发依赖
@@ -645,7 +660,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       <div ref={containerRef} className="h-full w-full bg-muted/40" />
 
       {/* 图例 + 统计 + 刷新（叠加层） */}
-      <div className="pointer-events-auto absolute top-3 left-3 flex max-w-[340px] flex-col gap-2.5 rounded-lg border bg-card/95 p-3 text-xs shadow-sm backdrop-blur">
+      <div className="pointer-events-auto absolute top-3 left-3 flex max-w-[340px] flex-col gap-2.5 rounded-lg border border-hairline bg-card p-3 text-xs shadow-sm">
         <div className="flex items-center justify-between gap-3">
           {total > 0 ? (
             <span className="text-muted-foreground">

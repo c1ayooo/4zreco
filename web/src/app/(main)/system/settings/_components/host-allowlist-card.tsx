@@ -2,16 +2,18 @@
 
 import * as React from "react";
 
-import { Loader2Icon, SaveIcon, ShieldCheckIcon } from "lucide-react";
+import { Loader2Icon, ShieldCheckIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { DynamicList, RemoveRowButton } from "@/components/forms/dynamic-list";
+import { Note } from "@/components/forms/note";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type { AdminHardening } from "@/lib/types";
 
@@ -26,7 +28,6 @@ export function HostAllowlistCard() {
   const [allowlist, setAllowlist] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmExclude, setConfirmExclude] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
 
   const apply = React.useCallback((v: AdminHardening) => {
     setInfo(v);
@@ -50,12 +51,26 @@ export function HostAllowlistCard() {
     void load();
   }, [load]);
 
+  // 动态信息组：每行 Host 一个条目，增删自动补位；状态仍以换行文本为准（与后端同构）。
+  const rows = React.useMemo(() => allowlist.split("\n"), [allowlist]);
+  const hostRowError = (host: string): string | null => {
+    const s = host.trim();
+    if (s === "") return null;
+    if (/\s/.test(s)) return "不能包含空格";
+    if (/^https?:\/\//i.test(s)) return "只填 Host，不带协议";
+    const wildcardBad = s.indexOf("*") > 0 || (s.startsWith("*") && !s.startsWith("*."));
+    if (wildcardBad) return "通配符只能以 *. 开头（仅匹配子域）";
+    if (/:\d+$/.test(s)) return "不接受端口";
+    return null;
+  };
+  const rowErrors = rows.map(hostRowError);
+  const hasRowErrors = rowErrors.some((e) => e != null);
+
   const save = async () => {
-    if (!password.trim()) {
-      toast.error("请输入当前管理员密码");
-      return;
+    if (hasRowErrors) {
+      toast.error("Host 列表存在格式错误，请修正后保存");
+      throw new Error("invalid");
     }
-    setSaving(true);
     try {
       const r = await api.saveAdminHardening({
         current_password: password,
@@ -69,25 +84,23 @@ export function HostAllowlistCard() {
       toast.success("Host 白名单已保存，立即生效");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setSaving(false);
+      throw e;
     }
   };
+  const saveAction = useSaveAction(save);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldCheckIcon className="size-4" />
+        <CardTitle className="flex items-center gap-2">
+          <ShieldCheckIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           Host 白名单
         </CardTitle>
         <CardDescription>
-          只接受列出的域名 / IP / CIDR，拒绝 DNS rebinding 与直接使用 IP 访问。默认关闭。 可信反代可通过{" "}
-          <code className="text-xs">X-Forwarded-Host</code> 传递原始 Host （仅当来源命中{" "}
-          <code className="text-xs">trusted_proxies</code>）。
+          只接受列出的域名 / IP / CIDR，拒绝 DNS rebinding 与直接使用 IP 访问。默认关闭。
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="flex flex-1 flex-col gap-4">
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
             <Loader2Icon className="size-4 motion-safe:animate-spin" />
@@ -102,32 +115,47 @@ export function HostAllowlistCard() {
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface-2/50 p-3">
               <div>
                 <div className="font-medium text-sm">启用 Host 白名单</div>
                 <div className="text-muted-foreground text-xs">关闭时接受任意 Host（与升级前一致）。</div>
               </div>
-              <Switch aria-label="启用 Host 白名单" checked={enabled} onCheckedChange={setEnabled} disabled={saving} />
+              <Switch
+                aria-label="启用 Host 白名单"
+                checked={enabled}
+                onCheckedChange={setEnabled}
+                disabled={saveAction.busy}
+              />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="host-allowlist">允许的 Host（每行一条）</Label>
-              <Textarea
-                id="host-allowlist"
-                value={allowlist}
-                onChange={(e) => setAllowlist(e.target.value)}
-                rows={5}
-                disabled={saving}
-                placeholder={"panel.example.com\n*.apps.example.com\n127.0.0.1\n10.0.0.0/8\n::1\nfd00::/8"}
-                className="font-mono text-xs"
+            <div className="flex flex-col gap-1.5">
+              <Label>允许的 Host</Label>
+              <DynamicList
+                items={rows}
+                onChange={(next) => setAllowlist(next.join("\n"))}
+                create={() => ""}
+                addLabel="添加 Host"
+                render={(host, index, helpers) => (
+                  <HostRow
+                    value={host}
+                    error={rowErrors[index]}
+                    busy={saveAction.busy}
+                    onChange={(v) => {
+                      const next = [...rows];
+                      next[index] = v;
+                      setAllowlist(next.join("\n"));
+                    }}
+                    onRemove={helpers.remove}
+                  />
+                )}
               />
               <p className="text-muted-foreground text-xs">
-                支持精确域名、<code>*.example.com</code>（仅子域，不含根域）、IP 与 CIDR； 不接受 <code>*</code>
+                支持精确域名、<code>*.example.com</code>（仅子域，不含根域）、IP 与 CIDR；不接受 <code>*</code>
                 、端口或中文域名（请用 punycode）。
               </p>
             </div>
 
-            <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs">
+            <div className="rounded-md bg-surface-2/50 p-3 text-xs">
               当前访问 Host：<code className="font-mono">{info?.current_host || "无法解析"}</code>
               。保存时若它不在新列表内，后端会拒绝，防止把自己锁在门外。
             </div>
@@ -137,7 +165,7 @@ export function HostAllowlistCard() {
                 id="confirm-exclude-host"
                 checked={confirmExclude}
                 onCheckedChange={(v) => setConfirmExclude(v === true)}
-                disabled={saving}
+                disabled={saveAction.busy}
                 className="mt-0.5"
               />
               <Label htmlFor="confirm-exclude-host" className="font-normal text-xs leading-relaxed">
@@ -145,9 +173,11 @@ export function HostAllowlistCard() {
               </Label>
             </div>
 
-            <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-end">
-              <div className="flex-1 space-y-1.5">
-                <Label htmlFor="host-allowlist-password">当前管理员密码</Label>
+            <div className="flex flex-col gap-2 border-hairline border-t pt-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Label htmlFor="host-allowlist-password" className="mb-1.5">
+                  当前管理员密码
+                </Label>
                 <Input
                   id="host-allowlist-password"
                   type="password"
@@ -155,21 +185,51 @@ export function HostAllowlistCard() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="修改安全边界必须再次验证密码"
                   autoComplete="current-password"
-                  disabled={saving}
+                  disabled={saveAction.busy}
                 />
               </div>
-              <Button onClick={() => void save()} disabled={saving || !password.trim()}>
-                {saving ? (
-                  <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                ) : (
-                  <SaveIcon className="mr-1 size-4" />
-                )}
-                保存
-              </Button>
+              <SaveButton action={saveAction} label="保存" loadingLabel="保存中…" disabled={!password.trim()} />
             </div>
+
+            <Note>
+              <p>
+                可信反代可通过 <code>X-Forwarded-Host</code> 传递原始 Host（仅当来源命中 trusted_proxies）。
+              </p>
+              <p>保存属于安全边界变更，需要当前管理员密码确认。</p>
+            </Note>
           </>
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// 每行 Host 的渲染：输入 + 移除按钮 + 行内校验。
+function HostRow({
+  value,
+  error,
+  busy,
+  onChange,
+  onRemove,
+}: {
+  value: string;
+  error: string | null;
+  busy: boolean;
+  onChange: (v: string) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 p-1.5">
+      <Input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={busy}
+        aria-invalid={!!error || undefined}
+        placeholder="panel.example.com / 10.0.0.0/8 / *.apps.example.com"
+        className="font-mono text-xs"
+      />
+      {error && <span className="shrink-0 text-destructive text-xs">{error}</span>}
+      <RemoveRowButton onRemove={onRemove} disabled={busy} />
+    </div>
   );
 }

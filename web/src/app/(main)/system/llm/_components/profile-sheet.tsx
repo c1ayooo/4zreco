@@ -5,12 +5,10 @@ import * as React from "react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckIcon,
   ChevronDownIcon,
   EyeIcon,
   EyeOffIcon,
   ImageIcon,
-  Loader2Icon,
   PlugZapIcon,
   RefreshCwIcon,
   SaveIcon,
@@ -19,6 +17,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
+import { OptionCards } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { type StepDef, StepPanel, StepperNav } from "@/components/forms/stepper";
+import { AttemptProvider, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -91,6 +94,13 @@ const FORMAT_LABELS: Record<string, string> = {
   "openai-responses": "OpenAI Responses 协议",
 };
 
+// 新建向导的三步：沿用原步骤语义（选厂商 → 填凭据 → 选模型/命名）。
+const WIZARD_STEPS: StepDef[] = [
+  { id: "preset", title: "厂商预设" },
+  { id: "credentials", title: "接入与密钥" },
+  { id: "model", title: "命名与模型" },
+];
+
 // 视觉三态：存库 ''=自动，UI 用 NONE 哨兵；on/off 原样。
 const VISION_MODES: { value: string; label: string }[] = [
   { value: NONE, label: "自动（按模型推断）" },
@@ -126,6 +136,10 @@ export function ProfileSheet({
   const confirm = useConfirm();
   // ── 向导状态（仅新建） ──
   const [step, setStep] = React.useState(1);
+  // StepperNav 需要的辅助态：到过的最大步（可点回跳）、切换方向（动画）、步内守卫错误。
+  const [maxStep, setMaxStep] = React.useState(1);
+  const [stepDir, setStepDir] = React.useState<1 | -1>(1);
+  const [stepError, setStepError] = React.useState<string | null>(null);
   const [presets, setPresets] = React.useState<LLMPreset[]>([]);
   const [presetId, setPresetId] = React.useState("");
   const [presetSearch, setPresetSearch] = React.useState("");
@@ -184,6 +198,8 @@ export function ProfileSheet({
   const [saveAndActivate, setSaveAndActivate] = React.useState(true);
   const [testing, setTesting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  // 保存尝试后，未触碰的字段也显示 inline 校验错误；每次打开重置，避免上次残留。
+  const [attempted, setAttempted] = React.useState(false);
   const [showKey, setShowKey] = React.useState(false);
   // ── 草稿关闭确认 ──
   const [confirmClose, setConfirmClose] = React.useState(false);
@@ -247,6 +263,7 @@ export function ProfileSheet({
       !!profile.prompt_apply_inherited !== (prompt.trim() ? promptApplyInherited : false));
 
   // 每次打开重灌表单；新建重置向导到第 1 步并拉预设。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 重置只应在打开/切换配置时跑；coreSnapshot 每次渲染都是新引用，绝不能进 deps
   React.useEffect(() => {
     if (!open) return;
     const p = profile;
@@ -304,6 +321,10 @@ export function ProfileSheet({
     setModelsOpen(false);
     setSaveAndActivate(true);
     setStep(1);
+    setMaxStep(1);
+    setStepDir(1);
+    setStepError(null);
+    setAttempted(false);
     setPresetSearch("");
     setAdvOpen(false);
     // 状态批量更新后落定初始快照（dirty 检测基线）
@@ -329,6 +350,26 @@ export function ProfileSheet({
       return;
     }
     onOpenChange(o);
+  };
+
+  // ── 向导步进：沿用 step 数据流（1 基），包出 StepperNav 需要的方向/回跳/守卫 ──
+  const gotoStep = (n: number) => {
+    setStepDir(n >= step ? 1 : -1);
+    setStep(n);
+    setMaxStep((m) => Math.max(m, n));
+    setStepError(null);
+  };
+  /** 前进一步；guard 返回错误文案时拦截，文案显示在步骤头下方（不再 toast）。 */
+  const nextStep = (guard?: () => string | null): boolean => {
+    if (guard) {
+      const err = guard();
+      if (err) {
+        setStepError(err);
+        return false;
+      }
+    }
+    if (step < WIZARD_STEPS.length) gotoStep(step + 1);
+    return true;
   };
 
   // ── 模型列表：在线拉取，失败回退厂商预设清单（one-api 教训：预置+在线结合） ──
@@ -518,21 +559,24 @@ export function ProfileSheet({
   }
 
   // ── 保存：落库（+激活）→ 连通分诊 → 真实推理；失败不阻止保存但讲人话 ──
+  // 交给 useSaveAction 驱动：客户端校验失败标记 attempted（inline 错误弹出）后 throw，
+  // 服务端失败 toast 后 rethrow，均不落「已保存」成功态。
   async function save(andActivate: boolean) {
     if (!name.trim() || !model.trim()) {
-      toast.error("请填写名称与模型");
-      return;
+      setAttempted(true);
+      throw new Error("invalid");
     }
     if (promptTooLong) {
+      setAttempted(true);
       toast.error(`独立提示词过长（上限 ${promptMaxRunes} 字符）`);
-      return;
+      throw new Error("invalid");
     }
     // 默认层不是「本 Agent 的提示词」：保存会同时改变所有继承本配置的 Agent。
     // 在写入前把影响面点名，避免链页/配置页各自以为只改了自己那一份。
     // 影响面未知（Agent 列表未取到）时拒绝保存：静默按 0 处理会让这次写入不受任何提示。
     if (promptChanged && agentsLoad !== "ready") {
       toast.error("无法确认这条默认提示词会影响哪些 Agent（Agent 列表未取到），请稍后重试");
-      return;
+      throw new Error("invalid");
     }
     if (promptChanged && defaultAffected.length > 0) {
       const ok = await confirm({
@@ -546,9 +590,9 @@ export function ProfileSheet({
         confirmText: "继续保存",
         wide: true,
       });
-      if (!ok) return;
+      if (!ok) throw new Error("cancelled");
     }
-    if (saving) return;
+    if (saving) throw new Error("busy");
     setSaving(true);
     try {
       const saved = await api.saveLLMProfile({
@@ -674,10 +718,15 @@ export function ProfileSheet({
       onOpenChange(false);
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
     } finally {
       setSaving(false);
     }
   }
+
+  // 保存按钮的两种语义（仅保存 / 保存并激活）各挂一个动作；编辑模式复用「仅保存」。
+  const saveOnlyAction = useSaveAction(() => save(false));
+  const saveActivateAction = useSaveAction(() => save(saveAndActivate));
 
   // ── 向导第 1 步：厂商卡片过滤 ──
   const presetCategories = React.useMemo(() => {
@@ -720,29 +769,40 @@ export function ProfileSheet({
 
   // ── 共享渲染片段 ──
   const nameField = (
-    <div className="grid gap-2">
-      <Label htmlFor="p-name">
-        名称 <span className="text-destructive">*</span>
-      </Label>
+    <ValidatedField
+      label={
+        <>
+          名称 <span className="text-destructive">*</span>
+        </>
+      }
+      htmlFor="p-name"
+      // 文案与原「下一步」守卫 toast 逐字一致。
+      error={nameInvalid ? "先填写名称" : null}
+    >
       <Input
         id="p-name"
         placeholder="例如：OpenAI 生产 / OpenCode 主力"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        className={cn(nameInvalid && "border-destructive")}
       />
-    </div>
+    </ValidatedField>
   );
 
   const modelField = (
-    <div className="grid gap-2">
-      <Label htmlFor="p-model">
-        模型 <span className="text-destructive">*</span>
-      </Label>
+    <ValidatedField
+      label={
+        <>
+          模型 <span className="text-destructive">*</span>
+        </>
+      }
+      htmlFor="p-model"
+      // 文案与原保存校验 toast 逐字一致。
+      error={modelInvalid ? "请填写名称与模型" : null}
+    >
       <div className="flex gap-2">
         <Input
           id="p-model"
-          className={cn("font-mono", modelInvalid && "border-destructive")}
+          className="font-mono"
           placeholder="从列表选择或手填模型 ID"
           value={model}
           onChange={(e) => setModel(e.target.value)}
@@ -758,11 +818,12 @@ export function ProfileSheet({
               variant="outline"
               size="sm"
               className="shrink-0 whitespace-nowrap"
-              disabled={loadingModels}
+              loading={loadingModels}
+              loadingLabel={modelsSource === "preset" ? "预置" : "拉取模型"}
               onClick={loadModels}
               title="在线拉取可用模型；失败时回退厂商预置清单"
             >
-              {loadingModels ? <Loader2Icon className="motion-safe:animate-spin" /> : <RefreshCwIcon />}
+              <RefreshCwIcon />
               {modelsSource === "preset" ? "预置" : "拉取模型"}
             </Button>
           </PopoverTrigger>
@@ -785,7 +846,7 @@ export function ProfileSheet({
           )}
         </Popover>
       </div>
-    </div>
+    </ValidatedField>
   );
 
   const baseUrlField = (
@@ -836,9 +897,8 @@ export function ProfileSheet({
         value={proxy}
         onChange={(e) => setProxy(e.target.value)}
       />
-      <p className="text-muted-foreground text-xs">
-        仅 LLM 出站请求走此代理，支持 http/https/socks5，可带账号密码（密码含特殊字符需 URL 编码）；留空表示直连。
-      </p>
+      <p className="text-muted-foreground text-xs">仅 LLM 出站请求走此代理；留空直连。</p>
+      <Note>支持 http/https/socks5，可带账号密码；密码含特殊字符需 URL 编码。</Note>
     </div>
   );
 
@@ -961,11 +1021,12 @@ export function ProfileSheet({
             type="button"
             variant="outline"
             size="sm"
-            disabled={probing || !profileId}
+            loading={probing}
+            disabled={!profileId}
             onClick={() => void testVision()}
             title={!profileId ? "先保存配置再测试" : "发一张纯红小图，确认模型/网关真的能读图"}
           >
-            {probing ? <Loader2Icon className="motion-safe:animate-spin" /> : <ImageIcon />} 测试视觉
+            <ImageIcon /> 测试视觉
           </Button>
           {!profileId && <span className="text-muted-foreground text-xs">先保存配置再测试</span>}
           {probeVerdict && (
@@ -988,13 +1049,18 @@ export function ProfileSheet({
         </span>
         <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="grid gap-3 border-t px-3 py-3">
+      <CollapsibleContent className="grid gap-3 border-hairline border-t px-3 py-3">
         <p className="text-muted-foreground text-xs leading-relaxed">
-          独立提示词分两层：这里编辑<b>配置默认</b>；单个 Agent 可在「全链路」页用 (Agent × 本配置) <b>覆盖或关闭</b>
-          ，覆盖永远优先、不受下方开关限制。默认层只在本配置被<b>显式绑定</b>时总生效；
-          任务链/全局选路要开启下方「继承时也生效」才会注入。留空 = 不追加。
+          这里编辑<b>配置默认</b>层；单个 Agent 可在「全链路」页用 (Agent × 本配置) <b>覆盖或关闭</b>
+          ，覆盖永远优先。留空 = 不追加。
         </p>
-        <p className="rounded-md border bg-muted/20 px-2 py-1.5 text-muted-foreground text-xs leading-relaxed">
+        <Note label="生效规则">
+          <p>
+            默认层只在本配置被<b>显式绑定</b>时总生效；任务链 / 全局选路要开启下方「继承时也生效」才会注入。
+          </p>
+          <p>(Agent × 本配置) 的覆盖或关闭不受「继承时也生效」开关限制。</p>
+        </Note>
+        <p className="rounded-md bg-surface-2/50 px-2 py-1.5 text-muted-foreground text-xs leading-relaxed">
           {agentsLoad === "ready" ? (
             <>
               本默认作用于 <b>{defaultAffected.length}</b> 个 Agent：
@@ -1048,7 +1114,7 @@ export function ProfileSheet({
           </span>
           <span className="text-muted-foreground">纯文本：{"{{.Now}}"} 等变量原样发送，不会被替换</span>
         </div>
-        <div className="flex items-start gap-2 border-t pt-2">
+        <div className="flex items-start gap-2 border-hairline border-t pt-2">
           <Switch id="p-prompt-inherited" checked={promptApplyInherited} onCheckedChange={setPromptApplyInherited} />
           <div className="grid gap-0.5">
             <Label htmlFor="p-prompt-inherited" className="text-sm">
@@ -1060,7 +1126,7 @@ export function ProfileSheet({
           </div>
         </div>
         {promptMode === "replace" && (
-          <div className="rounded-md border border-warning/40 bg-warning/5 px-2 py-1.5 text-xs">
+          <div className="rounded-md bg-warning/10 px-2 py-1.5 text-xs">
             替换会移除所有使用该配置的 Agent 的现有正文（技能索引、代码硬尾巴仍保留）；已用 (Agent × 本配置)
             覆盖或关闭的 Agent 除外。
             {boundAgents.length > 0
@@ -1083,14 +1149,14 @@ export function ProfileSheet({
 
   // 反向引用：哪些 Agent 覆盖了本配置的思考强度（只读，帮助清理配置时不漏）。
   const effortRefsSection = profile?.effort_overrides?.length ? (
-    <div className="rounded-lg border px-3 py-2">
+    <div className="rounded-lg bg-surface-2/50 px-3 py-2">
       <p className="font-medium text-sm">被以下 Agent 覆盖思考强度</p>
       <p className="mt-0.5 text-muted-foreground text-xs">
         这些都是 (Agent, 本配置) 的独立 effort 覆盖，优先于本配置自身的
         reasoning_effort；只影响请求参数，不改变模型选择。
       </p>
       <div className="mt-2 grid gap-1">
-        {profile.effort_overrides!.map((r) => (
+        {profile.effort_overrides?.map((r) => (
           <div key={r.agent_key} className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-mono">{r.agent_key}</span>
             <span className="text-muted-foreground">effort → {r.reasoning_effort}</span>
@@ -1108,7 +1174,7 @@ export function ProfileSheet({
         高级设置（限速 / 思考参数 / 轮询顺位 / 重试覆盖…）
         <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
-      <CollapsibleContent className="grid gap-4 border-t px-3 py-3">
+      <CollapsibleContent className="grid gap-4 border-hairline border-t px-3 py-3">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="p-rps">每秒请求上限（0=不限）</Label>
@@ -1188,11 +1254,11 @@ export function ProfileSheet({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 rounded-md border px-3 py-2">
+        <div className="flex items-center justify-between gap-4 rounded-md bg-surface-2/50 px-3 py-2">
           <div>
             <Label htmlFor="p-streaming">流式输出（SSE）</Label>
             <p className="text-muted-foreground text-xs">
-              开启=流式（可看实时进度）；关闭=非流式（整段返回，绕开部分网关不稳定的 SSE，代价是没有过程进度）。
+              开启=流式（可看实时进度）；关闭=整段返回，绕开不稳定的 SSE。
             </p>
           </div>
           <Switch id="p-streaming" checked={streaming} onCheckedChange={setStreaming} />
@@ -1208,9 +1274,9 @@ export function ProfileSheet({
             onChange={(e) => setSessionHeaderKey(e.target.value)}
           />
           <p className="text-muted-foreground text-xs">
-            填写后每次请求带该 HTTP 头，头值自动填为当前会话的 session id。用于按 session-id 做提示缓存 /
-            粘性路由的网关；留空不发送。
+            填写后每次请求自动携带当前会话 session id 的 HTTP 头；留空不发送。
           </p>
+          <Note>用于按 session-id 做提示缓存 / 粘性路由的网关。</Note>
         </div>
 
         <div className="grid gap-2">
@@ -1262,7 +1328,7 @@ export function ProfileSheet({
             <Input id="p-priority" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} />
             <p className="text-muted-foreground text-xs">激活配置恒为第 1 顺位，与本值无关；相同优先级轮流打头。</p>
           </div>
-          <div className="flex items-center justify-between gap-4 rounded-md border px-3 py-2">
+          <div className="flex items-center justify-between gap-4 rounded-md bg-surface-2/50 px-3 py-2">
             <div>
               <Label htmlFor="p-pool-exclude">不参与轮询</Label>
               <p className="text-muted-foreground text-xs">不作为故障转移目标，但仍可被 Agent / 任务显式指定。</p>
@@ -1299,168 +1365,163 @@ export function ProfileSheet({
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-4">
-          {isNew ? (
-            <>
-              {/* 步骤指示：编号圆点 + 完成勾 + 连线 */}
-              <div className="flex items-center gap-1.5">
-                {["选厂商", "填凭据", "选模型"].map((label, i) => {
-                  const n = i + 1;
-                  const done = step > n;
-                  const active = step === n;
-                  return (
-                    <React.Fragment key={label}>
-                      {i > 0 && <div className={cn("h-px w-6", done ? "bg-primary/60" : "bg-border")} />}
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "flex size-5 items-center justify-center rounded-full font-semibold text-[11px] transition-colors",
-                            done && "bg-primary text-primary-foreground",
-                            active && "border-2 border-primary text-primary",
-                            !done && !active && "border border-border text-muted-foreground",
-                          )}
-                        >
-                          {done ? <CheckIcon className="size-3" /> : n}
-                        </span>
-                        <span
-                          className={cn("text-xs", active ? "font-medium text-foreground" : "text-muted-foreground")}
-                        >
-                          {label}
-                        </span>
-                      </div>
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-
-              {step === 1 && (
-                <>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setPresetCategory("all")}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 text-xs transition-colors",
-                        presetCategory === "all"
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                      )}
-                    >
-                      全部（{presets.length}）
-                    </button>
-                    {presetCategories.map((c) => (
-                      <button
-                        key={c.key}
-                        type="button"
-                        onClick={() => setPresetCategory(c.key)}
-                        className={cn(
-                          "rounded-full border px-2.5 py-1 text-xs transition-colors",
-                          presetCategory === c.key
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                        )}
-                      >
-                        {c.label}
-                      </button>
-                    ))}
-                  </div>
-                  <Input
-                    placeholder="搜索厂商名称或域名…"
-                    value={presetSearch}
-                    onChange={(e) => setPresetSearch(e.target.value)}
-                  />
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {filteredPresets.map((p) => {
-                      const selected = presetId === p.id;
-                      const dot = CATEGORY_DOTS[p.category] ?? "bg-warning";
-                      return (
+          <AttemptProvider attempted={attempted}>
+            {isNew ? (
+              <>
+                <StepperNav
+                  steps={WIZARD_STEPS}
+                  index={step - 1}
+                  maxVisited={maxStep - 1}
+                  onStepClick={(i) => gotoStep(i + 1)}
+                />
+                {/* 步内守卫错误：显示在步骤头下方，不再 toast。 */}
+                {stepError && (
+                  <p role="alert" className="text-destructive/80 text-xs">
+                    {stepError}
+                  </p>
+                )}
+                <StepPanel dir={stepDir} stepKey={step} className="grid content-start gap-4">
+                  {step === 1 && (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
-                          key={p.id}
                           type="button"
-                          onClick={() => pickPreset(p)}
+                          onClick={() => setPresetCategory("all")}
                           className={cn(
-                            "relative rounded-lg border p-3 text-left transition-colors hover:border-primary/50",
-                            selected && "border-primary bg-primary/5 ring-1 ring-primary",
+                            "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                            presetCategory === "all"
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "text-muted-foreground hover:border-primary/40 hover:text-foreground",
                           )}
                         >
-                          {selected && <CheckIcon className="absolute top-2 right-2 size-4 text-primary" />}
-                          <div className="flex items-center gap-1.5">
-                            <span className={cn("size-1.5 shrink-0 rounded-full", dot)} />
-                            <span className="truncate font-medium text-sm">{p.name}</span>
-                            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                              {FORMAT_LABELS[p.format]}
-                            </span>
-                          </div>
-                          {p.base_url && (
-                            <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{p.base_url}</p>
-                          )}
-                          <p className="mt-1 line-clamp-2 text-muted-foreground text-xs">{p.note}</p>
-                          {p.models.length > 0 && (
-                            <p className="mt-1.5 text-[11px] text-muted-foreground/80">
-                              {p.models.length} 个常用模型 · {p.models[0].context_k}K 窗口
-                            </p>
-                          )}
+                          全部（{presets.length}）
                         </button>
-                      );
-                    })}
-                    {filteredPresets.length === 0 && (
-                      <p className="col-span-full py-6 text-center text-muted-foreground text-sm">
-                        没有匹配的预设；可下拉到「自定义中转站」手动填写。
-                      </p>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {step === 2 && (
-                <>
-                  {activePreset && (
-                    <div className="rounded-lg border bg-muted/30 px-3 py-2 text-sm">
-                      <span className="font-medium">{activePreset.name}</span>
-                      <span className="ml-2 text-muted-foreground text-xs">{FORMAT_LABELS[activePreset.format]}</span>
-                      <button type="button" className="ml-2 text-primary text-xs underline" onClick={() => setStep(1)}>
-                        更换
-                      </button>
-                    </div>
+                        {presetCategories.map((c) => (
+                          <button
+                            key={c.key}
+                            type="button"
+                            onClick={() => setPresetCategory(c.key)}
+                            className={cn(
+                              "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                              presetCategory === c.key
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                            )}
+                          >
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                      <Input
+                        placeholder="搜索厂商名称或域名…"
+                        value={presetSearch}
+                        onChange={(e) => setPresetSearch(e.target.value)}
+                      />
+                      <OptionCards
+                        name="厂商预设"
+                        value={presetId}
+                        columns={4}
+                        compact
+                        onValueChange={(v) => {
+                          const p = filteredPresets.find((x) => x.id === v);
+                          if (p) pickPreset(p);
+                        }}
+                        options={filteredPresets.map((p) => ({
+                          value: p.id,
+                          // 分类圆点是身份编码（哪个类目），保留 chart 分类色。
+                          title: (
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  CATEGORY_DOTS[p.category] ?? "bg-warning",
+                                )}
+                              />
+                              <span className="truncate">{p.name}</span>
+                            </span>
+                          ),
+                          description: (
+                            <>
+                              <span className="block truncate font-mono text-[11px]">
+                                {FORMAT_LABELS[p.format]}
+                                {p.base_url ? ` · ${p.base_url}` : ""}
+                              </span>
+                              {p.note && <span className="line-clamp-2">{p.note}</span>}
+                              {p.models.length > 0 && (
+                                <span className="block text-[11px] opacity-80">
+                                  {p.models.length} 个常用模型 · {p.models[0].context_k}K 窗口
+                                </span>
+                              )}
+                            </>
+                          ),
+                        }))}
+                      />
+                      {filteredPresets.length === 0 && (
+                        <p className="py-6 text-center text-muted-foreground text-sm">
+                          没有匹配的预设；可下拉到「自定义中转站」手动填写。
+                        </p>
+                      )}
+                    </>
                   )}
-                  {nameField}
-                  {keyField}
-                  {(presetId === "custom-relay" || !activePreset?.base_url) && baseUrlField}
-                  {proxyField}
-                </>
-              )}
 
-              {step === 3 && (
-                <>
-                  {modelField}
-                  {cwField}
-                  {visionSection}
-                  {promptSection}
-                  {effortRefsSection}
-                  {advancedSection}
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              {/* 编辑模式：核心区 + 高级折叠 */}
-              {nameField}
-              {modelField}
-              {cwField}
-              {visionSection}
-              {baseUrlField}
-              {keyField}
-              {proxyField}
-              {promptSection}
-              {advancedSection}
-            </>
-          )}
+                  {step === 2 && (
+                    <>
+                      {activePreset && (
+                        <div className="rounded-lg bg-surface-2/50 px-3 py-2 text-sm">
+                          <span className="font-medium">{activePreset.name}</span>
+                          <span className="ml-2 text-muted-foreground text-xs">
+                            {FORMAT_LABELS[activePreset.format]}
+                          </span>
+                          <button
+                            type="button"
+                            className="ml-2 text-primary text-xs underline"
+                            onClick={() => gotoStep(1)}
+                          >
+                            更换
+                          </button>
+                        </div>
+                      )}
+                      {nameField}
+                      {keyField}
+                      {(presetId === "custom-relay" || !activePreset?.base_url) && baseUrlField}
+                      {proxyField}
+                    </>
+                  )}
+
+                  {step === 3 && (
+                    <>
+                      {modelField}
+                      {cwField}
+                      {visionSection}
+                      {promptSection}
+                      {effortRefsSection}
+                      {advancedSection}
+                    </>
+                  )}
+                </StepPanel>
+              </>
+            ) : (
+              <>
+                {/* 编辑模式：核心区 + 高级折叠 */}
+                {nameField}
+                {modelField}
+                {cwField}
+                {visionSection}
+                {baseUrlField}
+                {keyField}
+                {proxyField}
+                {promptSection}
+                {advancedSection}
+              </>
+            )}
+          </AttemptProvider>
         </div>
 
         {/* 底部操作区：整块固定（shrink-0），按钮行在最后且可换行，
             保证内容再长、窗口再矮，保存按钮也始终留在抽屉内。 */}
-        <div className="flex shrink-0 flex-col border-t">
+        <div className="flex shrink-0 flex-col border-hairline border-t">
           {isNew && step === 3 && (
-            <div className="flex items-center gap-2 border-b px-4 py-2 text-sm">
+            <div className="flex items-center gap-2 border-hairline border-b px-4 py-2 text-sm">
               <Switch
                 checked={saveAndActivate}
                 onCheckedChange={setSaveAndActivate}
@@ -1476,7 +1537,7 @@ export function ProfileSheet({
             {isNew ? (
               <>
                 {step > 1 && (
-                  <Button variant="outline" size="sm" onClick={() => setStep(step - 1)} disabled={saving}>
+                  <Button variant="outline" size="sm" onClick={() => gotoStep(step - 1)} disabled={saving}>
                     <ArrowLeftIcon /> 上一步
                   </Button>
                 )}
@@ -1484,51 +1545,66 @@ export function ProfileSheet({
                   {step < 3 ? (
                     <Button
                       size="sm"
-                      onClick={() => {
-                        if (step === 1 && !presetId) {
-                          toast.error("先选择一个厂商预设");
-                          return;
-                        }
-                        if (step === 2) {
-                          if (!name.trim()) {
-                            toast.error("先填写名称");
-                            return;
+                      onClick={() =>
+                        nextStep(() => {
+                          if (step === 1 && !presetId) return "先选择一个厂商预设";
+                          if (step === 2) {
+                            if (!name.trim()) return "先填写名称";
+                            if (!apiKey.trim() && !keyHint) return "先粘贴 API Key（没有 Key 的配置无法调用）";
+                            if (presetId === "custom-relay" && !baseUrl.trim()) return "自定义中转站需要填写 Base URL";
                           }
-                          if (!apiKey.trim() && !keyHint) {
-                            toast.error("先粘贴 API Key（没有 Key 的配置无法调用）");
-                            return;
-                          }
-                          if (presetId === "custom-relay" && !baseUrl.trim()) {
-                            toast.error("自定义中转站需要填写 Base URL");
-                            return;
-                          }
-                        }
-                        setStep(step + 1);
-                      }}
+                          return null;
+                        })
+                      }
                     >
                       下一步 <ArrowRightIcon />
                     </Button>
                   ) : (
                     <>
-                      <Button variant="outline" size="sm" onClick={() => void save(false)} disabled={saving}>
-                        <SaveIcon /> 仅保存
-                      </Button>
-                      <Button size="sm" onClick={() => void save(saveAndActivate)} disabled={saving}>
-                        {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <ZapIcon />} 保存
-                        {saveAndActivate ? "并激活" : ""}
-                      </Button>
+                      <SaveButton
+                        action={saveOnlyAction}
+                        variant="outline"
+                        size="sm"
+                        label={
+                          <>
+                            <SaveIcon /> 仅保存
+                          </>
+                        }
+                        onTrigger={() => setAttempted(true)}
+                        disabled={saving}
+                      />
+                      <SaveButton
+                        action={saveActivateAction}
+                        size="sm"
+                        label={
+                          <>
+                            <ZapIcon /> 保存{saveAndActivate ? "并激活" : ""}
+                          </>
+                        }
+                        onTrigger={() => setAttempted(true)}
+                        disabled={saving}
+                      />
                     </>
                   )}
                 </div>
               </>
             ) : (
               <>
-                <Button variant="outline" size="sm" onClick={() => void testConnection()} disabled={testing}>
-                  {testing ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugZapIcon />} 测试连接
+                <Button variant="outline" size="sm" loading={testing} onClick={() => void testConnection()}>
+                  <PlugZapIcon /> 测试连接
                 </Button>
-                <Button className="ml-auto" size="sm" onClick={() => void save(false)} disabled={saving}>
-                  {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <SaveIcon />} 保存
-                </Button>
+                <SaveButton
+                  action={saveOnlyAction}
+                  className="ml-auto"
+                  size="sm"
+                  label={
+                    <>
+                      <SaveIcon /> 保存
+                    </>
+                  }
+                  onTrigger={() => setAttempted(true)}
+                  disabled={saving}
+                />
               </>
             )}
           </div>

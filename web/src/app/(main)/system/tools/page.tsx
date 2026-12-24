@@ -5,6 +5,9 @@ import * as React from "react";
 import { PlayIcon, PlusIcon, RotateCcwIcon, SaveIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -156,14 +159,12 @@ function ToolEditor({
   const [bound, setBound] = React.useState<string[]>(tool.agents);
   const [enabled, setEnabled] = React.useState(tool.enabled);
   const [rows, setRows] = React.useState<ParamRow[]>(() => toRows(tool.schema));
-  const [saving, setSaving] = React.useState(false);
 
   const setRow = (i: number, patch: Partial<ParamRow>) =>
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const toggleAgent = (k: string) => setBound((b) => (b.includes(k) ? b.filter((x) => x !== k) : [...b, k]));
 
-  async function save() {
-    setSaving(true);
+  const saveAction = useSaveAction(async () => {
     try {
       await api.saveTool(tool.key, {
         description,
@@ -176,10 +177,9 @@ function ToolEditor({
       onClose();
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
   async function reset() {
     try {
       await api.resetTool(tool.key);
@@ -288,9 +288,15 @@ function ToolEditor({
 
       <Separator className="mt-4" />
       <div className="flex shrink-0 flex-wrap gap-2 p-4">
-        <Button size="sm" onClick={save} disabled={saving}>
-          <SaveIcon /> 保存
-        </Button>
+        <SaveButton
+          action={saveAction}
+          label={
+            <>
+              <SaveIcon /> 保存
+            </>
+          }
+          size="sm"
+        />
         <Button size="sm" variant="outline" onClick={reset}>
           <RotateCcwIcon /> 恢复默认
         </Button>
@@ -561,12 +567,57 @@ function CustomToolDialog({
   const [bound, setBound] = React.useState<string[]>([]);
   const [deferred, setDeferred] = React.useState(false);
   const [enabled, setEnabled] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
   const [paramsText, setParamsText] = React.useState("");
   const [testing, setTesting] = React.useState(false);
   const [testResult, setTestResult] = React.useState<{ output: string; is_error: boolean } | null>(null);
   // 删除二次确认：自定义工具是脚本/命令执行面，删错直接影响依赖它的 Agent。
   const [confirmDel, setConfirmDel] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const { attempted, markAttempted } = useAttempt();
+
+  // 与原 toast 校验同文案的内联规则（保存/试跑时浮现）。
+  const errors = React.useMemo(() => {
+    const out: Record<string, string | null> = { key: null, schema: null, headers: null, params: null };
+    if (isNew && !/^[a-z][a-z0-9_]*$/.test(key.trim())) {
+      out.key = "key 需小写字母开头，仅含小写字母/数字/下划线";
+    }
+    if (schemaText.trim()) {
+      try {
+        JSON.parse(schemaText);
+      } catch {
+        out.schema = "参数 JSON Schema 格式错误";
+      }
+    }
+    if (kind === "http" && ex.headers.trim()) {
+      try {
+        JSON.parse(ex.headers);
+      } catch {
+        out.headers = "headers JSON 格式错误";
+      }
+    }
+    if (kind === "http") {
+      let props: Record<string, unknown> | undefined;
+      try {
+        props = (JSON.parse(schemaText) as { properties?: Record<string, unknown> } | null)?.properties;
+      } catch {
+        // schema 语法错误已在上面标记
+      }
+      if (!props || Object.keys(props).length === 0) {
+        out.params = "http 工具必须提供参数 JSON Schema（含 properties，不能留空）";
+      }
+    }
+    return out;
+  }, [isNew, key, schemaText, kind, ex.headers]);
+  const invalid = hasFieldErrors(errors);
+  const paramsJsonError = (() => {
+    if (!paramsText.trim()) return null;
+    try {
+      JSON.parse(paramsText);
+      return null;
+    } catch {
+      return "测试参数 JSON 格式错误";
+    }
+  })();
 
   // (re)load form state when opening.
   React.useEffect(() => {
@@ -642,39 +693,14 @@ function CustomToolDialog({
     };
   }
 
-  async function save() {
-    if (isNew && !/^[a-z][a-z0-9_]*$/.test(key.trim())) {
-      toast.error("key 需小写字母开头，仅含小写字母/数字/下划线");
-      return;
+  const saveAction = useSaveAction(async () => {
+    if (invalid) {
+      markAttempted();
+      throw new Error("invalid");
     }
-    let schema: Record<string, unknown> = {};
-    if (schemaText.trim()) {
-      try {
-        schema = JSON.parse(schemaText);
-      } catch {
-        toast.error("参数 JSON Schema 格式错误");
-        return;
-      }
-    }
-    if (kind === "http" && ex.headers.trim()) {
-      try {
-        JSON.parse(ex.headers);
-      } catch {
-        toast.error("headers JSON 格式错误");
-        return;
-      }
-    }
-    if (kind === "http") {
-      const props = (schema as { properties?: Record<string, unknown> }).properties;
-      if (!props || Object.keys(props).length === 0) {
-        toast.error("http 工具必须提供参数 JSON Schema（含 properties，不能留空）");
-        return;
-      }
-    }
-    setSaving(true);
     const payload = {
       description,
-      schema: kind === "shell" ? {} : schema,
+      schema: kind === "shell" ? {} : (JSON.parse(schemaText) as Record<string, unknown>),
       agents: bound,
       enabled,
       kind,
@@ -683,18 +709,18 @@ function CustomToolDialog({
     };
     try {
       if (isNew) await api.createCustomTool({ key: key.trim(), ...payload });
+      // biome-ignore lint/style/noNonNullAssertion: isNew=false 时 tool 必为编辑对象
       else await api.updateCustomTool(tool!.key, payload);
       toast.success(isNew ? "已创建自定义工具" : "已保存");
       onSaved();
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
   async function del() {
     if (!tool) return;
-    setSaving(true);
+    setDeleting(true);
     try {
       await api.deleteCustomTool(tool.key);
       toast.success("已删除");
@@ -702,27 +728,22 @@ function CustomToolDialog({
     } catch (e) {
       toast.error(`删除失败：${(e as Error).message}`);
     } finally {
-      setSaving(false);
+      setDeleting(false);
     }
   }
   // runTest dry-runs the CURRENT form (unsaved) with the sample params, so a
   // template/script/request can be debugged before saving.
   async function runTest() {
+    if (paramsJsonError || errors.headers || errors.params) {
+      markAttempted();
+      return;
+    }
     let params: Record<string, unknown> = {};
     if (paramsText.trim()) {
       try {
         params = JSON.parse(paramsText);
       } catch {
-        toast.error("测试参数 JSON 格式错误");
-        return;
-      }
-    }
-    if (kind === "http" && ex.headers.trim()) {
-      try {
-        JSON.parse(ex.headers);
-      } catch {
-        toast.error("headers JSON 格式错误");
-        return;
+        return; // 上面已标记 paramsJsonError，走内联提示
       }
     }
     setTesting(true);
@@ -750,215 +771,232 @@ function CustomToolDialog({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-          <div className="grid gap-1.5">
-            <Label className="text-xs">Key</Label>
-            <Input
-              className="font-mono"
-              placeholder="如 nmap_scan"
-              value={key}
-              disabled={!isNew}
-              onChange={(e) => setKey(e.target.value)}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label className="text-xs">描述(发给模型)</Label>
-            <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label className="text-xs">类型</Label>
-            <Select value={kind} onValueChange={(v) => setKind(v as "shell" | "command" | "script" | "http")}>
-              <SelectTrigger className="w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="shell">shell（bash 环境声明）</SelectItem>
-                <SelectItem value="command">command（shell 命令模板）</SelectItem>
-                <SelectItem value="script">script（Python 脚本）</SelectItem>
-                <SelectItem value="http">http（API 请求）</SelectItem>
-              </SelectContent>
-            </Select>
-            {kind === "shell" && (
-              <p className="text-muted-foreground text-xs">
-                适合 nmap、sqlmap、ffuf 等出名工具——模型已知用法，只需声明"可在 bash 中调用"即可。名称+描述会追加到 Bash
-                工具描述里。
-              </p>
-            )}
-          </div>
-
-          {kind === "command" && (
-            <div className="grid gap-1.5">
-              <Label className="text-xs">
-                命令模板（占位符 {"{param}"}，如 nmap -p {"{ports}"} {"{target}"}）
-              </Label>
-              <Textarea
-                className="font-mono text-xs"
-                rows={2}
-                value={ex.command}
-                onChange={(e) => setEx({ ...ex, command: e.target.value })}
+        <AttemptProvider attempted={attempted}>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+            <ValidatedField label="Key" error={errors.key}>
+              <Input
+                className="font-mono"
+                placeholder="如 nmap_scan"
+                value={key}
+                disabled={!isNew}
+                onChange={(e) => setKey(e.target.value)}
               />
-            </div>
-          )}
-          {kind === "script" && (
+            </ValidatedField>
             <div className="grid gap-1.5">
-              <Label className="text-xs">Python 正文（参数走 stdin JSON / os.environ["TOOL_X"]）</Label>
-              <Textarea
-                className="font-mono text-xs"
-                rows={10}
-                value={ex.code}
-                placeholder={"import json,sys\nargs=json.load(sys.stdin)\nprint(...)"}
-                onChange={(e) => setEx({ ...ex, code: e.target.value })}
-              />
+              <Label className="text-xs">描述(发给模型)</Label>
+              <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
             </div>
-          )}
-          {kind === "http" && (
-            <div className="grid gap-2">
-              <div className="flex gap-2">
-                <div className="grid gap-1.5">
-                  <Label className="text-xs">Method</Label>
-                  <Input
-                    className="w-24"
-                    value={ex.method}
-                    onChange={(e) => setEx({ ...ex, method: e.target.value })}
-                  />
+
+            <div className="grid gap-1.5">
+              <Label className="text-xs">类型</Label>
+              <Select value={kind} onValueChange={(v) => setKind(v as "shell" | "command" | "script" | "http")}>
+                <SelectTrigger className="w-56">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="shell">shell（bash 环境声明）</SelectItem>
+                  <SelectItem value="command">command（shell 命令模板）</SelectItem>
+                  <SelectItem value="script">script（Python 脚本）</SelectItem>
+                  <SelectItem value="http">http（API 请求）</SelectItem>
+                </SelectContent>
+              </Select>
+              <Reveal open={kind === "shell"}>
+                <p className="text-muted-foreground text-xs">
+                  适合 nmap、sqlmap、ffuf 等出名工具——模型已知用法，只需声明"可在 bash 中调用"即可。名称+描述会追加到
+                  Bash 工具描述里。
+                </p>
+              </Reveal>
+            </div>
+
+            <Reveal open={kind === "command"}>
+              <div className="grid gap-1.5">
+                <Label className="text-xs">
+                  命令模板（占位符 {"{param}"}，如 nmap -p {"{ports}"} {"{target}"}）
+                </Label>
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={2}
+                  value={ex.command}
+                  onChange={(e) => setEx({ ...ex, command: e.target.value })}
+                />
+              </div>
+            </Reveal>
+            <Reveal open={kind === "script"}>
+              <div className="grid gap-1.5">
+                <Label className="text-xs">Python 正文（参数走 stdin JSON / os.environ["TOOL_X"]）</Label>
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={10}
+                  value={ex.code}
+                  placeholder={"import json,sys\nargs=json.load(sys.stdin)\nprint(...)"}
+                  onChange={(e) => setEx({ ...ex, code: e.target.value })}
+                />
+              </div>
+            </Reveal>
+            <Reveal open={kind === "http"}>
+              <div className="grid gap-2">
+                <div className="flex gap-2">
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs">Method</Label>
+                    <Input
+                      className="w-24"
+                      value={ex.method}
+                      onChange={(e) => setEx({ ...ex, method: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid flex-1 gap-1.5">
+                    <Label className="text-xs">URL（可含 {"{param}"}）</Label>
+                    <Input
+                      className="font-mono text-xs"
+                      value={ex.url}
+                      onChange={(e) => setEx({ ...ex, url: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <div className="grid flex-1 gap-1.5">
-                  <Label className="text-xs">URL（可含 {"{param}"}）</Label>
-                  <Input
+                <ValidatedField label="Headers（JSON，可含 {param}）" error={errors.headers}>
+                  <Textarea
                     className="font-mono text-xs"
-                    value={ex.url}
-                    onChange={(e) => setEx({ ...ex, url: e.target.value })}
+                    rows={2}
+                    value={ex.headers}
+                    placeholder={'{"Authorization": "Bearer {token}"}'}
+                    onChange={(e) => setEx({ ...ex, headers: e.target.value })}
                   />
-                </div>
-              </div>
-              <div className="grid gap-1.5">
-                <Label className="text-xs">Headers（JSON，可含 {"{param}"}）</Label>
-                <Textarea
-                  className="font-mono text-xs"
-                  rows={2}
-                  value={ex.headers}
-                  placeholder={'{"Authorization": "Bearer {token}"}'}
-                  onChange={(e) => setEx({ ...ex, headers: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label className="text-xs">Body（可含 {"{param}"}）</Label>
-                <Textarea
-                  className="font-mono text-xs"
-                  rows={2}
-                  value={ex.body}
-                  onChange={(e) => setEx({ ...ex, body: e.target.value })}
-                />
-              </div>
-              <div className="flex items-center gap-4">
+                </ValidatedField>
                 <div className="grid gap-1.5">
-                  <Label className="text-xs">代理 URL（空=平台出口）</Label>
-                  <Input
-                    className="w-56 font-mono text-xs"
-                    value={ex.proxy}
-                    onChange={(e) => setEx({ ...ex, proxy: e.target.value })}
+                  <Label className="text-xs">Body（可含 {"{param}"}）</Label>
+                  <Textarea
+                    className="font-mono text-xs"
+                    rows={2}
+                    value={ex.body}
+                    onChange={(e) => setEx({ ...ex, body: e.target.value })}
                   />
                 </div>
-                <label className="mt-4 flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={ex.use_recording_proxy}
-                    onCheckedChange={(v) => setEx({ ...ex, use_recording_proxy: !!v })}
+                <div className="flex items-center gap-4">
+                  <div className="grid gap-1.5">
+                    <Label className="text-xs">代理 URL（空=平台出口）</Label>
+                    <Input
+                      className="w-56 font-mono text-xs"
+                      value={ex.proxy}
+                      onChange={(e) => setEx({ ...ex, proxy: e.target.value })}
+                    />
+                  </div>
+                  <label className="mt-4 flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={ex.use_recording_proxy}
+                      onCheckedChange={(v) => setEx({ ...ex, use_recording_proxy: !!v })}
+                    />
+                    走记录代理
+                  </label>
+                </div>
+              </div>
+            </Reveal>
+
+            <Reveal open={kind !== "shell"}>
+              <div className="flex items-center gap-3">
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">超时(ms，空=默认)</Label>
+                  <Input
+                    type="number"
+                    className="w-32"
+                    value={ex.timeout_ms}
+                    onChange={(e) => setEx({ ...ex, timeout_ms: e.target.value })}
                   />
-                  走记录代理
-                </label>
+                </div>
               </div>
-            </div>
-          )}
+            </Reveal>
 
-          {kind !== "shell" && (
-            <div className="flex items-center gap-3">
-              <div className="grid gap-1.5">
-                <Label className="text-xs">超时(ms，空=默认)</Label>
-                <Input
-                  type="number"
-                  className="w-32"
-                  value={ex.timeout_ms}
-                  onChange={(e) => setEx({ ...ex, timeout_ms: e.target.value })}
+            <Reveal open={kind !== "shell"}>
+              <ValidatedField
+                label={
+                  <>
+                    参数 JSON Schema
+                    {kind === "http" ? "（http 工具必填，需含 properties）" : "（留空 = 自动给 {args} 薄壳）"}
+                  </>
+                }
+                error={errors.schema ?? errors.params}
+              >
+                <Textarea
+                  className="font-mono text-xs"
+                  rows={4}
+                  value={schemaText}
+                  placeholder={'{"type":"object","properties":{"target":{"type":"string"}},"required":["target"]}'}
+                  onChange={(e) => setSchemaText(e.target.value)}
                 />
-              </div>
-            </div>
-          )}
+              </ValidatedField>
+            </Reveal>
 
-          {kind !== "shell" && (
             <div className="grid gap-1.5">
-              <Label className="text-xs">
-                参数 JSON Schema
-                {kind === "http" ? "（http 工具必填，需含 properties）" : "（留空 = 自动给 {args} 薄壳）"}
-              </Label>
-              <Textarea
-                className="font-mono text-xs"
-                rows={4}
-                value={schemaText}
-                placeholder={'{"type":"object","properties":{"target":{"type":"string"}},"required":["target"]}'}
-                onChange={(e) => setSchemaText(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="grid gap-1.5">
-            <Label className="text-muted-foreground text-xs">绑定 Agent</Label>
-            <div className="flex flex-wrap gap-3">
-              {agents.map((a) => (
-                <label key={a.key} className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={bound.includes(a.key)} onCheckedChange={() => toggleAgent(a.key)} />
-                  {a.name}
-                  <span className="font-mono text-muted-foreground text-xs">{a.key}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-6">
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={enabled} onCheckedChange={setEnabled} /> 启用
-            </label>
-            {kind !== "shell" && (
-              <label className="flex items-center gap-2 text-sm">
-                <Switch checked={deferred} onCheckedChange={setDeferred} /> deferred（大量不常用工具才开）
-              </label>
-            )}
-          </div>
-
-          {kind !== "shell" && (
-            <div className="grid gap-1.5 rounded-md border p-3">
-              <Label className="font-medium text-xs">测试运行（用当前表单，不会保存）</Label>
-              <Textarea
-                className="font-mono text-xs"
-                rows={2}
-                value={paramsText}
-                placeholder={'示例参数 JSON，如 {"target":"example.com"}'}
-                onChange={(e) => setParamsText(e.target.value)}
-              />
-              <div>
-                <Button size="sm" variant="outline" onClick={runTest} disabled={testing}>
-                  <PlayIcon /> {testing ? "运行中…" : "测试运行"}
-                </Button>
+              <Label className="text-muted-foreground text-xs">绑定 Agent</Label>
+              <div className="flex flex-wrap gap-3">
+                {agents.map((a) => (
+                  <label key={a.key} className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={bound.includes(a.key)} onCheckedChange={() => toggleAgent(a.key)} />
+                    {a.name}
+                    <span className="font-mono text-muted-foreground text-xs">{a.key}</span>
+                  </label>
+                ))}
               </div>
-              {testResult && (
-                <pre
-                  className={
-                    "max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 font-mono text-xs" +
-                    (testResult.is_error ? "text-destructive" : "")
-                  }
-                >
-                  {testResult.output || "（无输出）"}
-                </pre>
+            </div>
+
+            <div className="flex items-center gap-6">
+              <label className="flex items-center gap-2 text-sm">
+                <Switch checked={enabled} onCheckedChange={setEnabled} /> 启用
+              </label>
+              {kind !== "shell" && (
+                <label className="flex items-center gap-2 text-sm">
+                  <Switch checked={deferred} onCheckedChange={setDeferred} /> deferred（大量不常用工具才开）
+                </label>
               )}
             </div>
-          )}
-        </div>
+
+            <Reveal open={kind !== "shell"}>
+              <div className="grid gap-1.5 rounded-md border p-3">
+                <Label className="font-medium text-xs">测试运行（用当前表单，不会保存）</Label>
+                <ValidatedField error={paramsJsonError}>
+                  <Textarea
+                    className="font-mono text-xs"
+                    rows={2}
+                    value={paramsText}
+                    placeholder={'示例参数 JSON，如 {"target":"example.com"}'}
+                    onChange={(e) => setParamsText(e.target.value)}
+                  />
+                </ValidatedField>
+                <div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void runTest()}
+                    loading={testing}
+                    loadingLabel="运行中…"
+                  >
+                    <PlayIcon /> 测试运行
+                  </Button>
+                </div>
+                {testResult && (
+                  <pre
+                    className={
+                      "max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 font-mono text-xs" +
+                      (testResult.is_error ? "text-destructive" : "")
+                    }
+                  >
+                    {testResult.output || "（无输出）"}
+                  </pre>
+                )}
+              </div>
+            </Reveal>
+          </div>
+        </AttemptProvider>
 
         <Separator />
         <div className="flex shrink-0 items-center gap-2 p-4">
-          <Button size="sm" onClick={save} disabled={saving}>
-            <SaveIcon /> {isNew ? "创建" : "保存"}
-          </Button>
+          <SaveButton
+            action={saveAction}
+            label={
+              <>
+                <SaveIcon /> {isNew ? "创建" : "保存"}
+              </>
+            }
+          />
           {!isNew && (
             <Button size="sm" variant="outline" className="text-destructive" onClick={() => setConfirmDel(true)}>
               <Trash2Icon /> 删除
@@ -976,15 +1014,15 @@ function CustomToolDialog({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={saving}>取消</AlertDialogCancel>
+              <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
               <AlertDialogAction
-                disabled={saving}
+                disabled={deleting}
                 onClick={(e) => {
                   e.preventDefault();
                   void del();
                 }}
               >
-                {saving ? "删除中…" : "删除"}
+                {deleting ? "删除中…" : "删除"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -45,6 +45,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -2701,13 +2702,16 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                         {a.note || a.name}
                       </span>
                     </button>
-                    <label className="absolute top-1.5 left-1.5 z-10 flex size-5 cursor-pointer items-center justify-center rounded bg-black/55">
-                      <input
-                        type="checkbox"
+                    <label
+                      htmlFor={`pick-asset-${a.id}`}
+                      className="absolute top-1.5 left-1.5 z-10 flex size-5 cursor-pointer items-center justify-center rounded bg-black/55"
+                    >
+                      <Checkbox
+                        id={`pick-asset-${a.id}`}
                         aria-label={`选择 ${a.name}`}
-                        className="size-3.5 accent-primary"
+                        className="size-3.5"
                         checked={selected.includes(a.id)}
-                        onChange={() => toggleSelected(a.id)}
+                        onCheckedChange={() => toggleSelected(a.id)}
                       />
                     </label>
                   </div>
@@ -2760,13 +2764,16 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
                           {a.name}
                         </span>
                       </button>
-                      <label className="absolute top-1.5 left-1.5 z-10 flex size-5 cursor-pointer items-center justify-center rounded bg-black/55">
-                        <input
-                          type="checkbox"
+                      <label
+                        htmlFor={`pick-asset-nested-${a.id}`}
+                        className="absolute top-1.5 left-1.5 z-10 flex size-5 cursor-pointer items-center justify-center rounded bg-black/55"
+                      >
+                        <Checkbox
+                          id={`pick-asset-nested-${a.id}`}
                           aria-label={`选择 ${a.name}`}
-                          className="size-3.5 accent-primary"
+                          className="size-3.5"
                           checked={selected.includes(a.id)}
-                          onChange={() => toggleSelected(a.id)}
+                          onCheckedChange={() => toggleSelected(a.id)}
                         />
                       </label>
                       {!ready && a.preview_state !== "pending" && (
@@ -2788,12 +2795,12 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
               <div className="flex flex-col divide-y rounded border">
                 {dataFiles.map((a) => (
                   <div key={a.id} className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      id={`pick-data-${a.id}`}
                       aria-label={`选择 ${a.name}`}
-                      className="size-3.5 shrink-0 accent-primary"
+                      className="size-3.5 shrink-0"
                       checked={selected.includes(a.id)}
-                      onChange={() => toggleSelected(a.id)}
+                      onCheckedChange={() => toggleSelected(a.id)}
                     />
                     <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">数据</span>
                     <span className="min-w-0 flex-1 truncate" title={a.note || a.name}>
@@ -2817,12 +2824,12 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
               <div className="flex flex-col divide-y rounded border">
                 {files.map((a) => (
                   <div key={a.id} className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      id={`pick-data-${a.id}`}
                       aria-label={`选择 ${a.name}`}
-                      className="size-3.5 shrink-0 accent-primary"
+                      className="size-3.5 shrink-0"
                       checked={selected.includes(a.id)}
-                      onChange={() => toggleSelected(a.id)}
+                      onCheckedChange={() => toggleSelected(a.id)}
                     />
                     <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
                       {a.kind}

@@ -5,6 +5,9 @@ import * as React from "react";
 import { BotIcon, ListFilterIcon, PencilIcon, PlusIcon, ShieldAlertIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -58,7 +61,7 @@ function JudgeSparkbars({ daily }: { daily: JudgeDayUsage[] }) {
           <div
             key={d.date}
             title={`${d.date} · ${d.calls} 次 · ${fmtTokens(total)} tokens`}
-            className="min-w-[2px] flex-1 rounded-sm bg-review/60 hover:bg-review"
+            className="min-w-[2px] flex-1 rounded-sm bg-primary/60 hover:bg-primary"
             style={{ height: `${h}%` }}
           />
         );
@@ -186,7 +189,7 @@ function JudgeCard() {
   const [cfg, setCfg] = React.useState<JudgeConfig>(defaultJudge());
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
+  const [restoring, setRestoring] = React.useState(false);
   const [usage, setUsage] = React.useState<JudgeUsage | null>(null);
 
   // 审批用量统计:失败不打断配置页,仅在开启时拉取。
@@ -224,22 +227,20 @@ function JudgeCard() {
     setCfg((c) => ({ ...c, ...p }));
   }
 
-  async function save() {
-    setSaving(true);
+  const saveAction = useSaveAction(async () => {
     try {
       await api.interceptSetJudgeConfig(cfg);
       toast.success("模型兜底配置已保存");
       await load(); // 回读:提示词若清空则回填内置模板
     } catch (e) {
       toast.error(`保存失败: ${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function restorePrompt() {
     // 清空提示词并保存 → 服务端下次返回内置模板全文,回填到输入框。
-    setSaving(true);
+    setRestoring(true);
     try {
       await api.interceptSetJudgeConfig({ ...cfg, prompt: "" });
       const j = await api.interceptGetJudgeConfig();
@@ -248,7 +249,7 @@ function JudgeCard() {
     } catch (e) {
       toast.error(`恢复失败: ${(e as Error).message}`);
     } finally {
-      setSaving(false);
+      setRestoring(false);
     }
   }
 
@@ -257,11 +258,14 @@ function JudgeCard() {
       {/* 启用开关 —— 独立高亮条 */}
       <div
         className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${
-          cfg.enabled ? "border-review/50 bg-review/15" : "bg-muted/40"
+          cfg.enabled ? "border-primary/40 bg-primary/[0.07]" : "bg-muted/40"
         }`}
       >
         <div className="flex items-center gap-2.5">
-          <BotIcon className={`h-5 w-5 shrink-0 ${cfg.enabled ? "text-review" : "text-muted-foreground"}`} />
+          <BotIcon
+            aria-hidden="true"
+            className={`size-5 shrink-0 ${cfg.enabled ? "text-primary" : "text-muted-foreground"}`}
+          />
           <div>
             <p className="font-semibold text-sm leading-tight">模型兜底审批</p>
             <p className="mt-0.5 text-muted-foreground text-xs">
@@ -321,7 +325,14 @@ function JudgeCard() {
                   <p className="font-medium text-sm">审批提示词</p>
                   <p className="text-muted-foreground text-xs">模型据此判定 ALLOW / ASK / DENY，可直接编辑</p>
                 </div>
-                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={restorePrompt} disabled={saving}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => void restorePrompt()}
+                  loading={restoring}
+                  loadingLabel="恢复默认模板"
+                >
                   恢复默认模板
                 </Button>
               </div>
@@ -437,9 +448,7 @@ function JudgeCard() {
       )}
 
       <div className="flex justify-end">
-        <Button size="sm" onClick={save} disabled={saving || loading}>
-          {saving ? "保存中…" : "保存配置"}
-        </Button>
+        <SaveButton action={saveAction} label="保存配置" size="sm" disabled={loading} />
       </div>
     </div>
   );
@@ -453,16 +462,15 @@ export default function InterceptPage() {
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InterceptRule | null>(null);
   const [form, setForm] = React.useState<RuleForm>(defaultForm());
-  const [saving, setSaving] = React.useState(false);
   const [regexErr, setRegexErr] = React.useState("");
   const [regexWarn, setRegexWarn] = React.useState(false); // true = JS 无法解析但可能是合法 Go 语法
+  const { attempted, markAttempted } = useAttempt();
 
   // ---- tool scope dialog ----
   const [scopeOpen, setScopeOpen] = React.useState(false);
   const [allTools, setAllTools] = React.useState<Tool[]>([]);
   const [enabledTools, setEnabledTools] = React.useState<Set<string>>(new Set());
   const [scopeLoading, setScopeLoading] = React.useState(false);
-  const [scopeSaving, setScopeSaving] = React.useState(false);
   const [scopeTools, setScopeTools] = React.useState<string[]>([]); // 页头信息条:当前进入拦截的工具
 
   // ---- data ----
@@ -543,20 +551,12 @@ export default function InterceptPage() {
     setOpen(true);
   }
 
-  async function handleSave() {
-    if (!form.name.trim()) {
-      toast.error("名称不能为空");
-      return;
+  const saveAction = useSaveAction(async () => {
+    // 必填与正则守卫改为内联提示；regexErr 另有保存禁用门，双保险。
+    if (!form.name.trim() || !form.pattern.trim() || regexErr) {
+      markAttempted();
+      throw new Error("invalid");
     }
-    if (!form.pattern.trim()) {
-      toast.error("模式不能为空");
-      return;
-    }
-    if (regexErr) {
-      toast.error("正则表达式语法无效");
-      return;
-    }
-    setSaving(true);
     try {
       if (editing) {
         await api.updateInterceptRule(editing.id, form);
@@ -569,10 +569,9 @@ export default function InterceptPage() {
       await load();
     } catch (e) {
       toast.error((e as Error).message);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function handleDelete(id: number) {
     try {
@@ -618,8 +617,7 @@ export default function InterceptPage() {
     });
   }
 
-  async function saveScope() {
-    setScopeSaving(true);
+  const saveScopeAction = useSaveAction(async () => {
     try {
       await api.interceptSetToolConfig([...enabledTools]);
       toast.success("拦截范围已保存");
@@ -627,10 +625,9 @@ export default function InterceptPage() {
       setScopeOpen(false);
     } catch (e) {
       toast.error(`保存失败: ${(e as Error).message}`);
-    } finally {
-      setScopeSaving(false);
+      throw e;
     }
-  }
+  });
 
   const toolGroups = React.useMemo(() => groupTools(allTools), [allTools]);
 
@@ -640,7 +637,7 @@ export default function InterceptPage() {
     <div className="flex flex-1 flex-col gap-5 p-6">
       {/* ---- header ---- */}
       <div className="flex items-center gap-2.5">
-        <ShieldAlertIcon className="h-5 w-5 shrink-0" />
+        <ShieldAlertIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <div>
           <h1 className="font-semibold text-lg leading-tight">命令拦截</h1>
         </div>
@@ -802,183 +799,195 @@ export default function InterceptPage() {
             <SheetDescription className="text-xs">优先级越大越先匹配；首条命中规则生效，后续跳过</SheetDescription>
           </SheetHeader>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-            <Field label="名称">
-              <Input placeholder="给规则起个名字" value={form.name} onChange={(e) => set({ name: e.target.value })} />
-            </Field>
+          <AttemptProvider attempted={attempted}>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              <Field label="名称">
+                <ValidatedField error={form.name.trim() ? null : "名称不能为空"}>
+                  <Input
+                    placeholder="给规则起个名字"
+                    value={form.name}
+                    onChange={(e) => set({ name: e.target.value })}
+                  />
+                </ValidatedField>
+              </Field>
 
-            <Field label="优先级（数字越大越先匹配）">
-              <Input
-                type="number"
-                value={form.priority}
-                onChange={(e) => set({ priority: parseInt(e.target.value, 10) || 0 })}
-              />
-            </Field>
-
-            <Separator />
-
-            <Field label="匹配目标">
-              <Select
-                value={form.match_target}
-                onValueChange={(v) => set({ match_target: v as RuleForm["match_target"] })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="tool_name">工具名（tool_name）</SelectItem>
-                  <SelectItem value="tool_input">输入内容（tool_input JSON）</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            {form.match_target === "tool_input" && (
-              <Field label="适用工具（留空 = 不限工具）">
+              <Field label="优先级（数字越大越先匹配）">
                 <Input
-                  value={form.tool_scope.join(", ")}
-                  onChange={(e) =>
-                    set({
-                      tool_scope: e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
+                  type="number"
+                  value={form.priority}
+                  onChange={(e) => set({ priority: parseInt(e.target.value, 10) || 0 })}
+                />
+              </Field>
+
+              <Separator />
+
+              <Field label="匹配目标">
+                <Select
+                  value={form.match_target}
+                  onValueChange={(v) => set({ match_target: v as RuleForm["match_target"] })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="tool_name">工具名（tool_name）</SelectItem>
+                    <SelectItem value="tool_input">输入内容（tool_input JSON）</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Reveal open={form.match_target === "tool_input"}>
+                <Field label="适用工具（留空 = 不限工具）">
+                  <Input
+                    value={form.tool_scope.join(", ")}
+                    onChange={(e) =>
+                      set({
+                        tool_scope: e.target.value
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    placeholder="留空表示对所有工具生效；限定 shell 类可填 Bash, shell_open"
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    同一段文字出现在写文件工具的正文里是数据，出现在命令字段里才是命令。
+                    给命令类规则填上工具清单，可避免被报告正文误触发。
+                  </p>
+                </Field>
+              </Reveal>
+
+              <Field label="匹配类型">
+                <Select value={form.match_type} onValueChange={(v) => set({ match_type: v as RuleForm["match_type"] })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="string">字符串包含</SelectItem>
+                    <SelectItem value="regex">正则表达式</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field label="模式">
+                <ValidatedField
+                  error={!form.pattern.trim() ? "模式不能为空" : regexErr || null}
+                  hint={
+                    regexWarn ? (
+                      <span className="text-warning">
+                        包含 Go RE2 扩展语法（如 <code className="font-mono">(?i)</code>
+                        ），浏览器无法预览，提交后由服务端验证
+                      </span>
+                    ) : undefined
                   }
-                  placeholder="留空表示对所有工具生效；限定 shell 类可填 Bash, shell_open"
-                />
-                <p className="text-muted-foreground text-xs">
-                  同一段文字出现在写文件工具的正文里是数据，出现在命令字段里才是命令。
-                  给命令类规则填上工具清单，可避免被报告正文误触发。
-                </p>
+                >
+                  <Input
+                    placeholder={form.match_type === "regex" ? "^Bash$" : "rm -rf"}
+                    value={form.pattern}
+                    onChange={(e) => set({ pattern: e.target.value })}
+                    className={regexErr ? "border-destructive focus-visible:ring-destructive" : ""}
+                  />
+                </ValidatedField>
               </Field>
-            )}
 
-            <Field label="匹配类型">
-              <Select value={form.match_type} onValueChange={(v) => set({ match_type: v as RuleForm["match_type"] })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="string">字符串包含</SelectItem>
-                  <SelectItem value="regex">正则表达式</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
+              <Separator />
 
-            <Field label="模式">
-              <Input
-                placeholder={form.match_type === "regex" ? "^Bash$" : "rm -rf"}
-                value={form.pattern}
-                onChange={(e) => set({ pattern: e.target.value })}
-                className={regexErr ? "border-destructive focus-visible:ring-destructive" : ""}
-              />
-              {regexErr && <p className="mt-1 text-destructive text-xs">{regexErr}</p>}
-              {regexWarn && (
-                <p className="mt-1 text-warning text-xs">
-                  包含 Go RE2 扩展语法（如 <code className="font-mono">(?i)</code>），浏览器无法预览，提交后由服务端验证
-                </p>
-              )}
-            </Field>
-
-            <Separator />
-
-            <Field label="拦截策略">
-              <Select value={form.action} onValueChange={(v) => set({ action: v as InterceptAction })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="allow">允许 — 直接放行，跳过后续规则</SelectItem>
-                  <SelectItem value="deny">禁止 — 阻断，返回拒绝消息给模型</SelectItem>
-                  <SelectItem value="ask">向用户申请 — 等待审批</SelectItem>
-                  <SelectItem value="judge">Agent 研判 — 命中后由模型判断风险再决定</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            {form.action === "judge" && (
-              <div className="rounded-md border border-info/30 bg-info/5 p-3 text-xs">
-                <p className="mb-1 font-medium text-info">Agent 研判</p>
-                <p className="text-muted-foreground">
-                  命中后调用「模型配置」里的裁决模型：只读/正常渗透动作放行，直接破坏真实资产的动作拦截，
-                  判不准才转人工。会多一次 LLM 调用（超时、失败策略、用量统计都走「模型配置」）。
-                  即使全局兜底审批开关关闭，本规则仍会生效。
-                </p>
-              </div>
-            )}
-
-            {form.action !== "allow" && form.action !== "judge" && (
-              <Field label={form.action === "deny" ? "拒绝消息（返回给模型）" : "审批说明（可选）"}>
-                <Textarea
-                  placeholder={form.action === "deny" ? "操作被安全策略阻止" : ""}
-                  value={form.message}
-                  onChange={(e) => set({ message: e.target.value })}
-                  rows={2}
-                  className="resize-none"
-                />
+              <Field label="拦截策略">
+                <Select value={form.action} onValueChange={(v) => set({ action: v as InterceptAction })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="allow">允许 — 直接放行，跳过后续规则</SelectItem>
+                    <SelectItem value="deny">禁止 — 阻断，返回拒绝消息给模型</SelectItem>
+                    <SelectItem value="ask">向用户申请 — 等待审批</SelectItem>
+                    <SelectItem value="judge">Agent 研判 — 命中后由模型判断风险再决定</SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
-            )}
 
-            {form.action === "ask" && (
-              <>
-                <Separator />
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium text-sm">启用审批超时</p>
-                    <p className="text-muted-foreground text-xs">超时后自动处置，不再等待</p>
-                  </div>
-                  <Switch checked={form.timeout_enabled} onCheckedChange={(v) => set({ timeout_enabled: v })} />
+              <Reveal open={form.action === "judge"}>
+                <div className="rounded-md border border-info/30 bg-info/5 p-3 text-xs">
+                  <p className="mb-1 font-medium text-info">Agent 研判</p>
+                  <p className="text-muted-foreground">
+                    命中后调用「模型配置」里的裁决模型：只读/正常渗透动作放行，直接破坏真实资产的动作拦截，
+                    判不准才转人工。会多一次 LLM 调用（超时、失败策略、用量统计都走「模型配置」）。
+                    即使全局兜底审批开关关闭，本规则仍会生效。
+                  </p>
                 </div>
-                {form.timeout_enabled && (
-                  <div className="flex items-end gap-3">
-                    <Field label="超时时间（秒）">
-                      <Input
-                        type="number"
-                        min={5}
-                        className="w-28"
-                        value={form.timeout_seconds}
-                        onChange={(e) => {
-                          const n = parseInt(e.target.value, 10);
-                          if (n > 0) set({ timeout_seconds: n });
-                        }}
-                      />
-                    </Field>
-                    <Field label="超时动作">
-                      <Select
-                        value={form.timeout_action}
-                        onValueChange={(v) => set({ timeout_action: v as "deny" | "allow" })}
-                      >
-                        <SelectTrigger className="w-32">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="deny">自动拒绝</SelectItem>
-                          <SelectItem value="allow">自动允许</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
+              </Reveal>
+
+              <Reveal open={form.action !== "allow" && form.action !== "judge"}>
+                <Field label={form.action === "deny" ? "拒绝消息（返回给模型）" : "审批说明（可选）"}>
+                  <Textarea
+                    placeholder={form.action === "deny" ? "操作被安全策略阻止" : ""}
+                    value={form.message}
+                    onChange={(e) => set({ message: e.target.value })}
+                    rows={2}
+                    className="resize-none"
+                  />
+                </Field>
+              </Reveal>
+
+              <Reveal open={form.action === "ask"}>
+                <div className="space-y-5">
+                  <Separator />
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium text-sm">启用审批超时</p>
+                      <p className="text-muted-foreground text-xs">超时后自动处置，不再等待</p>
+                    </div>
+                    <Switch checked={form.timeout_enabled} onCheckedChange={(v) => set({ timeout_enabled: v })} />
                   </div>
-                )}
-              </>
-            )}
+                  <Reveal open={form.timeout_enabled}>
+                    <div className="flex items-end gap-3">
+                      <Field label="超时时间（秒）">
+                        <Input
+                          type="number"
+                          min={5}
+                          className="w-28"
+                          value={form.timeout_seconds}
+                          onChange={(e) => {
+                            const n = parseInt(e.target.value, 10);
+                            if (n > 0) set({ timeout_seconds: n });
+                          }}
+                        />
+                      </Field>
+                      <Field label="超时动作">
+                        <Select
+                          value={form.timeout_action}
+                          onValueChange={(v) => set({ timeout_action: v as "deny" | "allow" })}
+                        >
+                          <SelectTrigger className="w-32">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="deny">自动拒绝</SelectItem>
+                            <SelectItem value="allow">自动允许</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                  </Reveal>
+                </div>
+              </Reveal>
 
-            <Separator />
+              <Separator />
 
-            <div className="flex items-center gap-3">
-              <Switch id="rule-enabled" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} />
-              <Label htmlFor="rule-enabled" className="cursor-pointer">
-                启用此规则
-              </Label>
+              <div className="flex items-center gap-3">
+                <Switch id="rule-enabled" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} />
+                <Label htmlFor="rule-enabled" className="cursor-pointer">
+                  启用此规则
+                </Label>
+              </div>
             </div>
-          </div>
+          </AttemptProvider>
 
           <SheetFooter className="flex-row justify-end gap-2 border-t px-6 py-4">
             <Button variant="outline" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button onClick={handleSave} disabled={saving || !!regexErr}>
-              {saving ? "保存中…" : "保存"}
-            </Button>
+            <SaveButton action={saveAction} label="保存" disabled={!!regexErr} />
           </SheetFooter>
         </SheetContent>
       </Sheet>
@@ -1042,9 +1051,7 @@ export default function InterceptPage() {
             <Button variant="outline" size="sm" onClick={() => setScopeOpen(false)}>
               取消
             </Button>
-            <Button size="sm" onClick={saveScope} disabled={scopeSaving || scopeLoading}>
-              {scopeSaving ? "保存中…" : "保存"}
-            </Button>
+            <SaveButton action={saveScopeAction} label="保存" size="sm" disabled={scopeLoading} />
           </div>
         </DialogContent>
       </Dialog>

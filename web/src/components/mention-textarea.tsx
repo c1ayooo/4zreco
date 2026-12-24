@@ -270,18 +270,21 @@ export function MentionTextarea({ value, onValueChange, onKeyDown, className, in
               </button>
             ))}
             {!categories.length && loading && (
-              <div role="status" className="flex items-center gap-2 p-3 text-muted-foreground text-sm">
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-md bg-surface-2/50 p-3 text-muted-foreground text-sm"
+              >
                 <Loader2Icon className="size-4 motion-safe:animate-spin" />
                 搜索中…
               </div>
             )}
             {!categories.length && !loading && error && (
-              <div role="alert" className="p-3 text-destructive text-sm">
+              <div role="alert" className="rounded-md bg-surface-2/50 p-3 text-destructive text-sm">
                 搜索失败：{error}。请重新输入重试。
               </div>
             )}
             {!categories.length && !loading && !error && !items.length && (
-              <div role="status" className="p-3 text-muted-foreground text-sm">
+              <div role="status" className="rounded-md bg-surface-2/50 p-3 text-muted-foreground text-sm">
                 没有匹配记录，请更换名称、地址或 ID
               </div>
             )}

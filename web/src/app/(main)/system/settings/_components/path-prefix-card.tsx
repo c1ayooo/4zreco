@@ -2,9 +2,12 @@
 
 import * as React from "react";
 
-import { Loader2Icon, RouteIcon, SaveIcon, ShuffleIcon } from "lucide-react";
+import { Loader2Icon, RouteIcon, ShuffleIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { ValidatedField } from "@/components/forms/validated-field";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -15,6 +18,9 @@ import type { AdminHardening } from "@/lib/types";
 
 // 路径前缀（issue #34）。保存后服务端立即按新前缀服务；本页 JS 里的前缀是
 // 构建期哨兵被替换后的旧值，因此必须用响应里的新前缀跳转，不能调用 withBase。
+
+const PREFIX_RULE = /^\/[A-Za-z0-9_-]{3,64}$/;
+
 export function PathPrefixCard() {
   const [info, setInfo] = React.useState<AdminHardening | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -22,7 +28,6 @@ export function PathPrefixCard() {
   const [enabled, setEnabled] = React.useState(false);
   const [prefix, setPrefix] = React.useState("");
   const [password, setPassword] = React.useState("");
-  const [saving, setSaving] = React.useState(false);
 
   const apply = React.useCallback((v: AdminHardening) => {
     setInfo(v);
@@ -53,22 +58,17 @@ export function PathPrefixCard() {
     setPrefix(`/p-${hex}`);
   };
 
+  // 实时校验：启用状态下前缀必须合法才允许保存。
+  const prefixError =
+    enabled && !PREFIX_RULE.test(prefix.trim()) ? "前缀必须以 / 开头，只含字母、数字、_ 与 -，长度 3–64" : null;
+
   const save = async () => {
-    if (!password.trim()) {
-      toast.error("请输入当前管理员密码");
-      return;
-    }
-    const nextPrefix = prefix.trim();
-    if (enabled && !/^\/[A-Za-z0-9_-]{3,64}$/.test(nextPrefix)) {
-      toast.error("前缀必须以 / 开头，只含字母、数字、_ 与 -，长度 3–64");
-      return;
-    }
-    setSaving(true);
+    if (prefixError) throw new Error("invalid");
     try {
       const r = await api.saveAdminHardening({
         current_password: password,
         path_prefix_enabled: enabled,
-        path_prefix: nextPrefix,
+        path_prefix: prefix.trim(),
       });
       apply(r.settings);
       setPassword("");
@@ -88,24 +88,24 @@ export function PathPrefixCard() {
       toast.success("已保存，立即生效");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setSaving(false);
+      throw e;
     }
   };
+  const saveAction = useSaveAction(save);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <RouteIcon className="size-4" />
+        <CardTitle className="flex items-center gap-2">
+          <RouteIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           路径前缀
         </CardTitle>
         <CardDescription>
-          启用后，管理面的页面、API、SSE 与静态资源只在该前缀下可达，其它路径一律 404。
-          这是"不可发现性"而不是认证边界；真正的门禁仍是 Host 白名单 + JWT + TOTP。默认关闭。
+          启用后，管理面的页面、API、SSE 与静态资源只在该前缀下可达，其它路径一律
+          404。这是不可发现性而非认证边界；真正的门禁仍是 Host 白名单 + JWT + TOTP。默认关闭。
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="flex flex-1 flex-col gap-4">
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
             <Loader2Icon className="size-4 motion-safe:animate-spin" />
@@ -120,18 +120,27 @@ export function PathPrefixCard() {
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 p-3">
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface-2/50 p-3">
               <div>
                 <div className="font-medium text-sm">启用路径前缀</div>
                 <div className="text-muted-foreground text-xs">
-                  关闭时管理面在根路径（与升级前一致）。改动保存后立即生效，需要刷新页面。
+                  关闭时管理面在根路径。改动保存后立即生效，需要刷新页面。
                 </div>
               </div>
-              <Switch aria-label="启用路径前缀" checked={enabled} onCheckedChange={setEnabled} disabled={saving} />
+              <Switch
+                aria-label="启用路径前缀"
+                checked={enabled}
+                onCheckedChange={setEnabled}
+                disabled={saveAction.busy}
+              />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="path-prefix">前缀</Label>
+            <ValidatedField
+              label="前缀"
+              htmlFor="path-prefix"
+              error={prefixError}
+              hint="保留段 /api、/_next、/login、/setup 不可用；关闭前缀时保留配置，便于再次启用。"
+            >
               <div className="flex gap-2">
                 <Input
                   id="path-prefix"
@@ -139,32 +148,28 @@ export function PathPrefixCard() {
                   onChange={(e) => setPrefix(e.target.value)}
                   placeholder="/p-0123456789abcdef"
                   className="font-mono"
-                  disabled={saving || !enabled}
+                  aria-invalid={!!prefixError || undefined}
+                  disabled={saveAction.busy || !enabled}
                 />
-                <Button type="button" variant="outline" onClick={randomize} disabled={saving || !enabled}>
-                  <ShuffleIcon className="mr-1 size-4" />
+                <Button type="button" variant="outline" onClick={randomize} disabled={saveAction.busy || !enabled}>
+                  <ShuffleIcon aria-hidden="true" />
                   随机生成
                 </Button>
               </div>
-              <p className="text-muted-foreground text-xs">
-                只允许字母、数字、<code>_</code> 与 <code>-</code>，以 <code>/</code> 开头、不以
-                <code>/</code> 结尾；保留段 <code>/api</code>、<code>/_next</code>、<code>/login</code>、
-                <code>/setup</code> 不可用。关闭前缀时保留配置，便于再次启用。
-              </p>
-            </div>
+            </ValidatedField>
 
-            {enabled ? (
-              <div className="rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
+            {enabled && (
+              <div className="rounded-md bg-warning/10 p-3 text-xs">
                 保存后当前页面会跳转到 <code className="font-mono">{prefix.trim() || "（未填写）"}/</code>。
-                安装器、Docker healthcheck 与监控仍探测根 <code>GET /api/health</code>（唯一豁免）； 其它根路径将返回
-                404。反向代理必须使用不带 URI 的 <code>proxy_pass http://127.0.0.1:8787;</code>
-                ，否则前缀会被反代提前剥掉。
+                安装器、Docker healthcheck 与监控仍探测根 <code>GET /api/health</code>（唯一豁免）。
               </div>
-            ) : null}
+            )}
 
-            <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-end">
-              <div className="flex-1 space-y-1.5">
-                <Label htmlFor="path-prefix-password">当前管理员密码</Label>
+            <div className="flex flex-col gap-2 border-hairline border-t pt-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Label htmlFor="path-prefix-password" className="mb-1.5">
+                  当前管理员密码
+                </Label>
                 <Input
                   id="path-prefix-password"
                   type="password"
@@ -172,18 +177,18 @@ export function PathPrefixCard() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="修改安全边界必须再次验证密码"
                   autoComplete="current-password"
-                  disabled={saving}
+                  disabled={saveAction.busy}
                 />
               </div>
-              <Button onClick={() => void save()} disabled={saving || !password.trim()}>
-                {saving ? (
-                  <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                ) : (
-                  <SaveIcon className="mr-1 size-4" />
-                )}
-                保存
-              </Button>
+              <SaveButton action={saveAction} label="保存" loadingLabel="保存中…" disabled={!password.trim()} />
             </div>
+
+            <Note>
+              <p>
+                反向代理必须使用不带 URI 的 <code>proxy_pass http://127.0.0.1:8787;</code>，否则前缀会被反代提前剥掉。
+              </p>
+              <p>其它根路径将返回 404；属于「不可发现性」层，与认证边界相互独立。</p>
+            </Note>
           </>
         )}
       </CardContent>

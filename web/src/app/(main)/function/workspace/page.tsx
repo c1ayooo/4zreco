@@ -58,6 +58,7 @@ export default function WorkspacePage() {
   const [edit, setEdit] = React.useState<EditState | null>(null);
   const [mkdirOpen, setMkdirOpen] = React.useState(false);
   const [mkdirName, setMkdirName] = React.useState("");
+  const [mkdirBusy, setMkdirBusy] = React.useState(false);
   const uploadRef = React.useRef<HTMLInputElement>(null);
 
   const load = React.useCallback((p: string) => {
@@ -143,8 +144,9 @@ export default function WorkspacePage() {
 
   const doMkdir = () => {
     const name = mkdirName.trim();
-    if (!name) return;
+    if (!name || mkdirBusy) return;
     const target = path ? `${path}/${name}` : name;
+    setMkdirBusy(true);
     api
       .workspaceMkdir(target)
       .then(() => {
@@ -153,7 +155,8 @@ export default function WorkspacePage() {
         setMkdirName("");
         load(path);
       })
-      .catch((err) => toast.error(`创建失败：${(err as Error).message}`));
+      .catch((err) => toast.error(`创建失败：${(err as Error).message}`))
+      .finally(() => setMkdirBusy(false));
   };
 
   return (
@@ -306,8 +309,8 @@ export default function WorkspacePage() {
                       <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
                         <DownloadIcon /> 下载
                       </Button>
-                      <Button onClick={saveFile} disabled={!edit.dirty || edit.saving}>
-                        <SaveIcon /> {edit.saving ? "保存中…" : "保存"}
+                      <Button onClick={saveFile} loading={edit.saving} loadingLabel="保存中…" disabled={!edit.dirty}>
+                        <SaveIcon /> 保存
                       </Button>
                     </div>
                   </SheetFooter>
@@ -335,7 +338,7 @@ export default function WorkspacePage() {
             <Button variant="outline" onClick={() => setMkdirOpen(false)}>
               取消
             </Button>
-            <Button onClick={doMkdir} disabled={!mkdirName.trim()}>
+            <Button onClick={doMkdir} loading={mkdirBusy} loadingLabel="创建中…" disabled={!mkdirName.trim()}>
               创建
             </Button>
           </DialogFooter>

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,7 +81,6 @@ export default function HostEnvPage() {
   const [inv, setInv] = React.useState<HostenvStatus | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [proxyInput, setProxyInput] = React.useState("");
-  const [savingProxy, setSavingProxy] = React.useState(false);
   const [testingProxy, setTestingProxy] = React.useState(false);
   const [proxyCheck, setProxyCheck] = React.useState<ProxyCheckResult | null>(null);
   // 按工具 id 跟踪安装任务：批量「一键装齐」会把 N 个任务一起塞进助手队列
@@ -149,18 +149,16 @@ export default function HostEnvPage() {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, []);
 
-  const saveProxy = async () => {
-    setSavingProxy(true);
+  const saveProxyAction = useSaveAction(async () => {
     try {
       await api.setSettings({ install_proxy: proxyInput.trim() });
       toast.success(tf("he.proxySaved", "装机代理已保存"));
       refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setSavingProxy(false);
+      throw e;
     }
-  };
+  });
 
   // 代理会失效，所以改完必须能立刻验证通路——否则只能等装工具失败才发现。
   // 测的是输入框里的值（还没保存），保存与否都能先看清楚对不对。
@@ -296,7 +294,7 @@ export default function HostEnvPage() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <CardTitle className="flex items-center gap-2 text-sm">
-              <MonitorCog className="size-4" /> {t("he.title")}
+              <MonitorCog aria-hidden="true" className="size-4 text-muted-foreground" /> {t("he.title")}
             </CardTitle>
             <CardDescription className="mt-1">{t("he.subtitle")}</CardDescription>
           </div>
@@ -314,8 +312,15 @@ export default function HostEnvPage() {
               </Button>
             )}
             {installerReady && missingInstallable.length > 0 && (
-              <Button size="sm" variant="default" disabled={installing} onClick={() => installMany(missingInstallable)}>
-                {installing ? <Loader2Icon className="motion-safe:animate-spin" /> : <DownloadIcon />}
+              <Button
+                size="sm"
+                variant="default"
+                disabled={installing}
+                loading={installing}
+                loadingLabel={tf("he.installMissingN", "一键安装缺失（{n}）", { n: missingInstallable.length })}
+                onClick={() => installMany(missingInstallable)}
+              >
+                <DownloadIcon />
                 {tf("he.installMissingN", "一键安装缺失（{n}）", { n: missingInstallable.length })}
               </Button>
             )}
@@ -333,7 +338,7 @@ export default function HostEnvPage() {
             </div>
           ) : (
             <>
-              <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+              <div className="flex flex-col gap-2 rounded-lg bg-surface-2/50 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="install-proxy" className="text-sm">
                     {tf("he.proxy", "装机代理")}
@@ -361,7 +366,7 @@ export default function HostEnvPage() {
                     className="font-mono text-xs"
                     placeholder="http://10.0.0.14:7897 或 socks5://host:1080"
                     value={proxyInput}
-                    disabled={!loaded || savingProxy}
+                    disabled={!loaded}
                     onChange={(e) => {
                       setProxyInput(e.target.value);
                       setProxyCheck(null);
@@ -372,20 +377,20 @@ export default function HostEnvPage() {
                     size="sm"
                     variant="outline"
                     onClick={testProxy}
-                    disabled={!loaded || testingProxy}
+                    disabled={!loaded}
+                    loading={testingProxy}
+                    loadingLabel={t("llm.test")}
                   >
-                    {testingProxy ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugIcon />}
+                    <PlugIcon />
                     {t("llm.test")}
                   </Button>
-                  <Button
-                    type="button"
+                  <SaveButton
+                    action={saveProxyAction}
+                    label={t("common.save")}
+                    disabled={!loaded}
                     size="sm"
                     variant="outline"
-                    onClick={saveProxy}
-                    disabled={!loaded || savingProxy}
-                  >
-                    {t("common.save")}
-                  </Button>
+                  />
                 </div>
                 {proxyCheck && !proxyCheck.ok && (
                   <p className="text-destructive text-xs">
@@ -523,18 +528,11 @@ export default function HostEnvPage() {
                                       size="sm"
                                       variant="outline"
                                       disabled={installing}
+                                      loading={!!toolJobState(t.id) && !TERMINAL_STATES.has(toolJobState(t.id)!)}
+                                      loadingLabel={toolJobState(t.id) === "queued" ? "排队中" : "安装中"}
                                       onClick={() => install(t)}
                                     >
-                                      {toolJobState(t.id) && !TERMINAL_STATES.has(toolJobState(t.id)!) ? (
-                                        <Loader2Icon className="motion-safe:animate-spin" />
-                                      ) : (
-                                        <DownloadIcon />
-                                      )}
-                                      {toolJobState(t.id) === "queued"
-                                        ? "排队中"
-                                        : toolJobState(t.id) === "running"
-                                          ? "安装中"
-                                          : "安装"}
+                                      <DownloadIcon /> 安装
                                     </Button>
                                   )}
                                 </TableCell>
@@ -558,7 +556,7 @@ export default function HostEnvPage() {
           <CardHeader className="flex-row items-center justify-between">
             <div className="min-w-0 flex-1">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <TerminalIcon className="size-4" /> {t("he.progress")}
+                <TerminalIcon aria-hidden="true" className="size-4 text-muted-foreground" /> {t("he.progress")}
               </CardTitle>
               <CardDescription className="mt-2 flex flex-wrap items-center gap-1.5">
                 {Object.values(jobsByTool)

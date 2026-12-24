@@ -2,9 +2,10 @@
 
 import * as React from "react";
 
-import { AlertTriangleIcon, Loader2Icon, ShieldCheckIcon, TimerResetIcon } from "lucide-react";
+import { AlertTriangleIcon, ShieldCheckIcon, TimerResetIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +57,11 @@ export function TrafficRetentionDialog({
   const [running, setRunning] = React.useState(false);
   const [result, setResult] = React.useState<TrafficRetentionResult | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
+  // 保留天数 inline 校验（首次失焦或保存尝试后浮现），替代原 toast 报错。
+  const attempt = useAttempt();
+  const daysN = Number(days);
+  const daysError =
+    !Number.isInteger(daysN) || daysN < 0 || daysN > 3650 ? "保留天数必须是 0-3650 的整数（0=关闭）" : null;
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -79,7 +85,7 @@ export function TrafficRetentionDialog({
   async function saveDays(): Promise<boolean> {
     const n = Number(days);
     if (!Number.isInteger(n) || n < 0 || n > 3650) {
-      toast.error("保留天数必须是 0-3650 的整数（0=关闭）");
+      attempt.markAttempted(); // inline 错误浮现（含未触碰字段）
       return false;
     }
     setSaving(true);
@@ -157,23 +163,34 @@ export function TrafficRetentionDialog({
               </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-              <label className="flex flex-col gap-1.5">
-                <span className="text-muted-foreground text-xs">保留天数（0=关闭，最多 3650）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={3650}
-                  value={days}
-                  onChange={(e) => setDays(e.target.value)}
-                  placeholder="30"
-                  disabled={loading || saving}
-                />
-              </label>
-              <Button variant="outline" onClick={() => void saveDays()} disabled={loading || saving}>
-                {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存策略
-              </Button>
-            </div>
+            <AttemptProvider attempted={attempt.attempted}>
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                <ValidatedField error={daysError} htmlFor="traffic-retention-days" className="gap-1.5">
+                  <label htmlFor="traffic-retention-days" className="text-muted-foreground text-xs">
+                    保留天数（0=关闭，最多 3650）
+                  </label>
+                  <Input
+                    id="traffic-retention-days"
+                    type="number"
+                    min={0}
+                    max={3650}
+                    value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                    placeholder="30"
+                    disabled={loading || saving}
+                  />
+                </ValidatedField>
+                <Button
+                  variant="outline"
+                  onClick={() => void saveDays()}
+                  loading={saving}
+                  loadingLabel="保存中…"
+                  disabled={loading}
+                >
+                  保存策略
+                </Button>
+              </div>
+            </AttemptProvider>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
@@ -208,15 +225,23 @@ export function TrafficRetentionDialog({
           </div>
 
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => void preview()} disabled={loading || previewing || saving}>
-              {previewing ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 预览
+            <Button
+              variant="outline"
+              onClick={() => void preview()}
+              loading={previewing}
+              loadingLabel="预览中…"
+              disabled={loading || saving}
+            >
+              预览
             </Button>
             <Button
               variant="destructive"
               onClick={() => setConfirmOpen(true)}
-              disabled={loading || running || saving || !enabled || deletable <= 0}
+              loading={running}
+              loadingLabel="清理中…"
+              disabled={loading || saving || !enabled || deletable <= 0}
             >
-              {running ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 执行清理
+              执行清理
             </Button>
           </DialogFooter>
         </DialogContent>

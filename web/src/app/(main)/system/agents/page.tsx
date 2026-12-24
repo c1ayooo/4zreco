@@ -8,6 +8,8 @@ import { Bot, GitBranchIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { AgentEditor } from "@/components/agent-editor";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -129,15 +131,13 @@ function AgentGridCard({ agent, onOpen, onDeleted }: { agent: Agent; onOpen: () 
 }
 
 function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) {
-  const { t, tf } = useT();
+  const { t } = useT();
   const [open, setOpen] = React.useState(false);
   const [key, setKey] = React.useState("");
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
 
-  async function create() {
-    setBusy(true);
+  const createAction = useSaveAction(async () => {
     try {
       const a = await api.createAgent(key.trim(), name.trim(), description.trim());
       toast.success(`已创建 Agent「${a.name}」`);
@@ -148,13 +148,14 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
       onCreated(a.key);
     } catch (e) {
       toast.error(`创建失败：${(e as Error).message}`);
-    } finally {
-      setBusy(false);
+      throw e;
     }
-  }
+  });
 
   const keyOk = /^[a-z][a-z0-9_]*$/.test(key.trim());
-  const canCreate = keyOk && name.trim().length > 0 && !busy;
+  // 与原红字提示逐字一致；ValidatedField 负责展示时机（失焦后浮现）。
+  const keyError = key.length > 0 && !keyOk ? "小写字母开头，仅含小写字母/数字/下划线" : null;
+  const canCreate = keyOk && name.trim().length > 0;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -171,8 +172,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="agent-key">Key</Label>
+          <ValidatedField label="Key" htmlFor="agent-key" error={keyError}>
             <Input
               id="agent-key"
               placeholder="如 research_helper"
@@ -180,10 +180,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
               onChange={(e) => setKey(e.target.value)}
               className="font-mono"
             />
-            {key.length > 0 && !keyOk && (
-              <span className="text-destructive text-xs">小写字母开头，仅含小写字母/数字/下划线</span>
-            )}
-          </div>
+          </ValidatedField>
           <div className="grid gap-1.5">
             <Label htmlFor="agent-name">名称</Label>
             <Input id="agent-name" placeholder="如 研究助手" value={name} onChange={(e) => setName(e.target.value)} />
@@ -200,9 +197,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={create} disabled={!canCreate}>
-            创建
-          </Button>
+          <SaveButton action={createAction} label="创建" disabled={!canCreate} />
         </DialogFooter>
       </DialogContent>
     </Dialog>

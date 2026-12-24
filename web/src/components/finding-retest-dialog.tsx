@@ -15,7 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type { FindingRetest } from "@/lib/types";
@@ -81,9 +80,9 @@ export function FindingRetestDialog({ findingId, findingName, onClose, onStarted
           <Button variant="outline" disabled={submitting} onClick={onClose}>
             取消
           </Button>
-          <Button disabled={submitting} onClick={() => void start()}>
-            {submitting ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
-            {submitting ? "正在创建…" : "开始复测"}
+          <Button disabled={submitting} loading={submitting} loadingLabel="正在创建…" onClick={() => void start()}>
+            <RotateCcwIcon data-icon="inline-start" />
+            开始复测
           </Button>
         </DialogFooter>
       </DialogContent>

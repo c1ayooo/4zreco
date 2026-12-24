@@ -1,12 +1,9 @@
 "use client";
 
-import * as React from "react";
+import { LanguagesIcon } from "lucide-react";
 
-import { CheckIcon, LanguagesIcon } from "lucide-react";
-
+import { OptionCards } from "@/components/forms/option-cards";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { LOCALE_OPTIONS, type LocaleKey } from "@/lib/i18n/core";
 import { useLocaleState } from "@/lib/i18n/locale-state";
 
@@ -17,10 +14,10 @@ export function LanguageCard() {
   const t = (zh: string, en: string) => (locale === "en" ? en : zh);
 
   return (
-    <Card data-content-padding={false}>
+    <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <LanguagesIcon className="size-4" />
+        <CardTitle className="flex items-center gap-2">
+          <LanguagesIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           {t("界面语言", "Interface language")}
         </CardTitle>
         <CardDescription>
@@ -30,24 +27,14 @@ export function LanguageCard() {
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent>
-        <RadioGroup
+      <CardContent className="flex flex-1 flex-col justify-center">
+        <OptionCards
           value={locale}
           onValueChange={(v) => setLocale(v as LocaleKey)}
-          className="grid gap-2 sm:grid-cols-2"
-        >
-          {LOCALE_OPTIONS.map((o) => (
-            <Label
-              key={o.value}
-              htmlFor={"locale-" + o.value}
-              className="flex cursor-pointer items-center gap-2 rounded-md border p-2.5 text-sm hover:bg-muted/40 has-[[data-state=checked]]:border-primary"
-            >
-              <RadioGroupItem id={"locale-" + o.value} value={o.value} />
-              <span>{o.label}</span>
-              {o.value === locale ? <CheckIcon className="ml-auto size-4 text-primary" /> : null}
-            </Label>
-          ))}
-        </RadioGroup>
+          columns={2}
+          compact
+          options={LOCALE_OPTIONS.map((o) => ({ value: o.value, title: o.label }))}
+        />
       </CardContent>
     </Card>
   );

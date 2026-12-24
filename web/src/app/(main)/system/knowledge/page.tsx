@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -223,8 +225,10 @@ export default function KnowledgePage() {
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<KnowledgeEntry | null>(null);
   const [form, setForm] = React.useState<FormState>(EMPTY_FORM);
-  const [saving, setSaving] = React.useState(false);
   const [pendingDelete, setPendingDelete] = React.useState<KnowledgeEntry | null>(null);
+  const { attempted, markAttempted } = useAttempt();
+  // 标题必填：文案与原 toast 逐字一致，保存时标记 attempt 浮现错误。
+  const titleError = form.title.trim() ? null : "标题不能为空";
 
   React.useEffect(() => {
     const t = setTimeout(() => {
@@ -303,24 +307,24 @@ export default function KnowledgePage() {
     setSheetOpen(true);
   };
 
-  const save = () => {
+  const saveAction = useSaveAction(async () => {
     if (!form.title.trim()) {
-      toast.error("标题不能为空");
-      return;
+      markAttempted();
+      throw new Error("invalid");
     }
-    setSaving(true);
-    const body = formToInput(form);
-    const req = editing ? api.updateKnowledge(editing.id, body) : api.createKnowledge(body);
-    req
-      .then(() => {
-        toast.success(editing ? "已保存" : "已创建");
-        setSheetOpen(false);
-        load();
-        loadMeta();
-      })
-      .catch((e: Error) => toast.error(`保存失败：${e.message}`))
-      .finally(() => setSaving(false));
-  };
+    try {
+      const body = formToInput(form);
+      if (editing) await api.updateKnowledge(editing.id, body);
+      else await api.createKnowledge(body);
+      toast.success(editing ? "已保存" : "已创建");
+      setSheetOpen(false);
+      load();
+      loadMeta();
+    } catch (e) {
+      toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
+    }
+  });
 
   const quickStatus = (e: KnowledgeEntry, next: string) => {
     api
@@ -361,7 +365,7 @@ export default function KnowledgePage() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <BookOpenIcon className="h-5 w-5 text-muted-foreground" />
+            <BookOpenIcon aria-hidden="true" className="size-4 text-muted-foreground" />
             <h1 className="font-semibold text-xl tracking-tight">知识库</h1>
             <Badge variant="secondary">{total}</Badge>
           </div>
@@ -660,175 +664,173 @@ export default function KnowledgePage() {
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex flex-col gap-4 px-1 py-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-title">标题（必填，同标题视为同一条）</Label>
-              <Input
-                id="kb-title"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="如：Nacos 未授权/默认 token 密钥"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-desc">一句话说明</Label>
-              <Input
-                id="kb-desc"
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="这条知识解决什么问题"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-detail">正文（markdown：适用条件、步骤、验证、边界）</Label>
-              <Textarea
-                id="kb-detail"
-                value={form.detail}
-                onChange={(e) => setForm({ ...form, detail: e.target.value })}
-                className="min-h-40 font-mono text-xs"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-cmds">可复现命令（一行一条，用 {"{{TARGET}}"} 表示目标）</Label>
-              <Textarea
-                id="kb-cmds"
-                value={form.commandsText}
-                onChange={(e) => setForm({ ...form, commandsText: e.target.value })}
-                className="min-h-24 font-mono text-xs"
-                placeholder={"curl -sS 'https://{{TARGET}}/nacos/'\nnuclei -u https://{{TARGET}} -tags ..."}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-tags">标签（逗号分隔）</Label>
+          <AttemptProvider attempted={attempted}>
+            <div className="flex flex-col gap-4 px-1 py-2">
+              <ValidatedField label="标题（必填，同标题视为同一条）" htmlFor="kb-title" error={titleError}>
                 <Input
-                  id="kb-tags"
-                  value={form.tagsText}
-                  onChange={(e) => setForm({ ...form, tagsText: e.target.value })}
-                  placeholder="web, rce, nacos"
+                  id="kb-title"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="如：Nacos 未授权/默认 token 密钥"
+                />
+              </ValidatedField>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="kb-desc">一句话说明</Label>
+                <Input
+                  id="kb-desc"
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  placeholder="这条知识解决什么问题"
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>分层</Label>
-                <Select value={form.layer} onValueChange={(v) => setForm({ ...form, layer: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(LAYER_LABELS).map(([k, v]) => (
-                      <SelectItem key={k} value={k}>
-                        {v}（{k}）
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <Label>状态</Label>
-                <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(STATUS_LABELS).map(([k, v]) => (
-                      <SelectItem key={k} value={k}>
-                        {v}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="kb-detail">正文（markdown：适用条件、步骤、验证、边界）</Label>
+                <Textarea
+                  id="kb-detail"
+                  value={form.detail}
+                  onChange={(e) => setForm({ ...form, detail: e.target.value })}
+                  className="min-h-40 font-mono text-xs"
+                />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label>证据强度</Label>
-                <Select value={form.confidence} onValueChange={(v) => setForm({ ...form, confidence: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="observed">observed（直接看到/跑通）</SelectItem>
-                    <SelectItem value="inferred">inferred（据现象推断）</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-source">来源</Label>
-              <Input
-                id="kb-source"
-                value={form.source}
-                onChange={(e) => setForm({ ...form, source: e.target.value })}
-                placeholder="writeup URL / CVE 编号 / 实战:任务#id"
-              />
-            </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="kb-cmds">可复现命令（一行一条，用 {"{{TARGET}}"} 表示目标）</Label>
+                <Textarea
+                  id="kb-cmds"
+                  value={form.commandsText}
+                  onChange={(e) => setForm({ ...form, commandsText: e.target.value })}
+                  className="min-h-24 font-mono text-xs"
+                  placeholder={"curl -sS 'https://{{TARGET}}/nacos/'\nnuclei -u https://{{TARGET}} -tags ..."}
+                />
+              </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-products">产品 facets（逗号分隔）</Label>
-                <Input
-                  id="kb-products"
-                  value={form.productsText}
-                  onChange={(e) => setForm({ ...form, productsText: e.target.value })}
-                  placeholder="nacos, spring-boot"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kb-tags">标签（逗号分隔）</Label>
+                  <Input
+                    id="kb-tags"
+                    value={form.tagsText}
+                    onChange={(e) => setForm({ ...form, tagsText: e.target.value })}
+                    placeholder="web, rce, nacos"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>分层</Label>
+                  <Select value={form.layer} onValueChange={(v) => setForm({ ...form, layer: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(LAYER_LABELS).map(([k, v]) => (
+                        <SelectItem key={k} value={k}>
+                          {v}（{k}）
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-classes">漏洞类 facets（逗号分隔）</Label>
-                <Input
-                  id="kb-classes"
-                  value={form.vulnClassesText}
-                  onChange={(e) => setForm({ ...form, vulnClassesText: e.target.value })}
-                  placeholder="unauthorized-access, rce"
-                />
-              </div>
-            </div>
 
-            <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label>状态</Label>
+                  <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(STATUS_LABELS).map(([k, v]) => (
+                        <SelectItem key={k} value={k}>
+                          {v}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>证据强度</Label>
+                  <Select value={form.confidence} onValueChange={(v) => setForm({ ...form, confidence: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="observed">observed（直接看到/跑通）</SelectItem>
+                      <SelectItem value="inferred">inferred（据现象推断）</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-platforms">平台</Label>
+                <Label htmlFor="kb-source">来源</Label>
                 <Input
-                  id="kb-platforms"
-                  value={form.platformsText}
-                  onChange={(e) => setForm({ ...form, platformsText: e.target.value })}
-                  placeholder="java, web"
+                  id="kb-source"
+                  value={form.source}
+                  onChange={(e) => setForm({ ...form, source: e.target.value })}
+                  placeholder="writeup URL / CVE 编号 / 实战:任务#id"
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-cves">CVE</Label>
-                <Input
-                  id="kb-cves"
-                  value={form.cveIdsText}
-                  onChange={(e) => setForm({ ...form, cveIdsText: e.target.value })}
-                  placeholder="cve-2022-22947"
-                />
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kb-products">产品 facets（逗号分隔）</Label>
+                  <Input
+                    id="kb-products"
+                    value={form.productsText}
+                    onChange={(e) => setForm({ ...form, productsText: e.target.value })}
+                    placeholder="nacos, spring-boot"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kb-classes">漏洞类 facets（逗号分隔）</Label>
+                  <Input
+                    id="kb-classes"
+                    value={form.vulnClassesText}
+                    onChange={(e) => setForm({ ...form, vulnClassesText: e.target.value })}
+                    placeholder="unauthorized-access, rce"
+                  />
+                </div>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-license">许可证</Label>
-                <Input
-                  id="kb-license"
-                  value={form.license}
-                  onChange={(e) => setForm({ ...form, license: e.target.value })}
-                  placeholder="CC0-1.0"
-                />
+
+              <div className="grid grid-cols-3 gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kb-platforms">平台</Label>
+                  <Input
+                    id="kb-platforms"
+                    value={form.platformsText}
+                    onChange={(e) => setForm({ ...form, platformsText: e.target.value })}
+                    placeholder="java, web"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kb-cves">CVE</Label>
+                  <Input
+                    id="kb-cves"
+                    value={form.cveIdsText}
+                    onChange={(e) => setForm({ ...form, cveIdsText: e.target.value })}
+                    placeholder="cve-2022-22947"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="kb-license">许可证</Label>
+                  <Input
+                    id="kb-license"
+                    value={form.license}
+                    onChange={(e) => setForm({ ...form, license: e.target.value })}
+                    placeholder="CC0-1.0"
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          </AttemptProvider>
 
           <SheetFooter className="flex-row justify-end gap-2">
             <Button variant="outline" onClick={() => setSheetOpen(false)}>
               取消
             </Button>
-            <Button onClick={save} disabled={saving}>
-              {saving && <Loader2Icon className="size-4 motion-safe:animate-spin" />}
-              保存
-            </Button>
+            <SaveButton action={saveAction} label="保存" />
           </SheetFooter>
         </SheetContent>
       </Sheet>

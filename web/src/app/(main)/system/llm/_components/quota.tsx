@@ -9,6 +9,7 @@ import { BalanceMeter, QuotaMeter } from "@/components/quota-meter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -173,28 +174,25 @@ export function LLMQuotaCardLine({
   }
 
   return (
-    <div className="grid min-w-0 gap-2.5 overflow-hidden rounded-lg border bg-muted/30 p-2.5">
+    <div className="grid min-w-0 gap-2.5 overflow-hidden rounded-lg bg-surface-2/50 p-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-[11px] text-muted-foreground uppercase tracking-wide">额度</span>
-        <button
-          type="button"
+        <Button
+          size="icon-xs"
+          variant="ghost"
           onClick={refresh}
           aria-label="刷新额度"
           title={quota.enabled ? "重新查询额度" : "打开配置并启用额度查询"}
-          className="cursor-pointer rounded p-0.5 text-muted-foreground outline-none hover:text-foreground disabled:opacity-50"
-          disabled={refreshing}
+          className="text-muted-foreground hover:text-foreground"
+          loading={refreshing}
         >
-          {refreshing ? (
-            <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
-          ) : (
-            <RefreshCwIcon className="size-3.5" />
-          )}
-        </button>
+          <RefreshCwIcon className="size-3.5" />
+        </Button>
       </div>
       {body}
       {localParts.length > 0 && (
         <div
-          className="border-t pt-2 text-[11px] text-muted-foreground"
+          className="border-hairline border-t pt-2 text-[11px] text-muted-foreground"
           title="本地账本：按配置名聚合的 token 与参考价"
         >
           {localParts.join(" · ")}
@@ -336,7 +334,7 @@ export function LLMQuotaSettings({
             type="number"
             min={0}
             max={1440}
-            className="h-8"
+            className="h-8 font-mono"
             value={interval}
             onChange={(e) => setIntervalMinutes(Math.max(0, Math.min(1440, Number(e.target.value) || 0)))}
           />
@@ -363,8 +361,12 @@ export function LLMQuotaSettings({
             }
           />
           {view?.credential_hint && (
-            <label className="flex items-center gap-2 text-muted-foreground text-xs">
-              <input type="checkbox" checked={clearCredential} onChange={(e) => setClearCredential(e.target.checked)} />
+            <label htmlFor="quota-clear-credential" className="flex items-center gap-2 text-muted-foreground text-xs">
+              <Checkbox
+                id="quota-clear-credential"
+                checked={clearCredential}
+                onCheckedChange={(v) => setClearCredential(v === true)}
+              />
               清除已保存的令牌
             </label>
           )}
@@ -377,11 +379,11 @@ export function LLMQuotaSettings({
       )}
 
       <div className="flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => void save()} disabled={saving}>
-          {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存额度设置
+        <Button size="sm" variant="outline" loading={saving} onClick={() => void save()}>
+          保存额度设置
         </Button>
-        <Button size="sm" variant="outline" onClick={() => void refreshNow()} disabled={refreshing || !enabled}>
-          {refreshing ? <Loader2Icon className="motion-safe:animate-spin" /> : <RefreshCwIcon />} 立即查询
+        <Button size="sm" variant="outline" loading={refreshing} disabled={!enabled} onClick={() => void refreshNow()}>
+          <RefreshCwIcon /> 立即查询
         </Button>
       </div>
     </div>
@@ -462,8 +464,8 @@ export function LLMQuotaPanel({
         <p className="text-muted-foreground text-sm">
           只读展示各供应商的套餐/余额（自动识别预设与地址，可手选模板）；查询失败只影响卡片文案，不参与模型路由。
         </p>
-        <Button size="sm" variant="outline" onClick={() => void refreshAll()} disabled={refreshingAll}>
-          {refreshingAll ? <Loader2Icon className="motion-safe:animate-spin" /> : <RefreshCwIcon />} 全部刷新
+        <Button size="sm" variant="outline" loading={refreshingAll} onClick={() => void refreshAll()}>
+          <RefreshCwIcon /> 全部刷新
         </Button>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -471,7 +473,7 @@ export function LLMQuotaPanel({
           const q = quotas[p.id];
           const enabled = q?.enabled ?? false;
           return (
-            <Card key={p.id} className={cn("gap-0 py-4", p.is_default && "border-warning/50 bg-warning/5")}>
+            <Card key={p.id} className={cn("gap-0 py-4", p.is_default && "border-primary/45 bg-primary/[0.06]")}>
               <CardContent className="grid gap-2.5 px-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-2">
@@ -487,14 +489,11 @@ export function LLMQuotaPanel({
                     variant="ghost"
                     className="size-7"
                     aria-label={`刷新 ${p.name} 额度`}
-                    disabled={refreshing[p.id] || !enabled}
+                    disabled={!enabled}
+                    loading={!!refreshing[p.id]}
                     onClick={() => void refreshOne(p.id)}
                   >
-                    {refreshing[p.id] ? (
-                      <Loader2Icon className="size-3.5 motion-safe:animate-spin" />
-                    ) : (
-                      <RefreshCwIcon className="size-3.5" />
-                    )}
+                    <RefreshCwIcon className="size-3.5" />
                   </Button>
                 </div>
                 {q ? (

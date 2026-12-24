@@ -2,9 +2,20 @@
 
 import * as React from "react";
 
-import { PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
+import {
+  GlobeIcon,
+  PlugZapIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ServerIcon,
+  SquareTerminalIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { OptionCards, Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -266,10 +277,10 @@ export default function MCPPage() {
   // 预设带来的 Key 变量名模板与官方工具清单（只在「从预设添加」时有值）。
   const [presetEnv, setPresetEnv] = React.useState("");
   const [presetTools, setPresetTools] = React.useState<string[]>([]);
-  const [saving, setSaving] = React.useState(false);
   const [tools, setTools] = React.useState<MCPTool[]>([]);
   const [toolsLoading, setToolsLoading] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
+  const { attempted, markAttempted } = useAttempt();
 
   const load = React.useCallback(() => {
     api
@@ -337,6 +348,14 @@ export default function MCPPage() {
 
   const [fofaTesting, setFofaTesting] = React.useState(false);
   const [fofaTestMsg, setFofaTestMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
+
+  // 与原 toast 校验同文案的内联规则；保存时标记 attempt 让错误浮现。
+  const fieldErrors = {
+    name: form.name.trim() ? null : "请填写名称",
+    command: form.transport === "stdio" && !form.command.trim() ? "请填写命令" : null,
+    url: form.transport !== "stdio" && !form.url.trim() ? "请填写远程 URL" : null,
+  };
+  const formInvalid = hasFieldErrors(fieldErrors);
 
   // FOFA 连接测试：主号（带邮箱）→ key-only 备用，按 /api/mcp/fofa/test 的顺序探测。
   async function testFofa() {
@@ -426,20 +445,11 @@ export default function MCPPage() {
     }
   }
 
-  async function saveForm() {
-    if (!form.name.trim()) {
-      toast.error("请填写名称");
-      return;
+  const saveAction = useSaveAction(async () => {
+    if (formInvalid) {
+      markAttempted();
+      throw new Error("invalid");
     }
-    if (form.transport === "stdio" && !form.command.trim()) {
-      toast.error("请填写命令");
-      return;
-    }
-    if (form.transport !== "stdio" && !form.url.trim()) {
-      toast.error("请填写远程 URL");
-      return;
-    }
-    setSaving(true);
     try {
       const base =
         form.transport !== "stdio"
@@ -469,10 +479,9 @@ export default function MCPPage() {
       load();
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function refreshTools() {
     if (!editing) return;
@@ -526,151 +535,147 @@ export default function MCPPage() {
 
   function renderForm() {
     return (
-      <div className="grid gap-4 py-4">
-        <div className="grid gap-2">
-          <Label>传输方式</Label>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant={form.transport === "stdio" ? "default" : "outline"}
-              onClick={() => setF({ transport: "stdio" })}
-            >
-              stdio（本地）
-            </Button>
-            <Button
-              type="button"
-              variant={form.transport === "http" ? "default" : "outline"}
-              onClick={() => setF({ transport: "http" })}
-            >
-              http（远程）
-            </Button>
-            <Button
-              type="button"
-              variant={form.transport === "sse" ? "default" : "outline"}
-              onClick={() => setF({ transport: "sse" })}
-            >
-              sse（旧版）
-            </Button>
-          </div>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="m-name">名称</Label>
-          <Input
-            id="m-name"
-            placeholder="filesystem"
-            value={form.name}
-            onChange={(e) => setF({ name: e.target.value })}
-          />
-        </div>
-        {form.transport === "stdio" ? (
-          <>
-            <div className="grid gap-2">
-              <Label htmlFor="m-cmd">命令</Label>
-              <Input
-                id="m-cmd"
-                className="font-mono"
-                placeholder="npx"
-                value={form.command}
-                onChange={(e) => setF({ command: e.target.value })}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="m-args">参数（空格分隔）</Label>
-              <Input
-                id="m-args"
-                className="font-mono"
-                placeholder="-y @modelcontextprotocol/server-filesystem /data"
-                value={form.args}
-                onChange={(e) => setF({ args: e.target.value })}
-              />
-            </div>
-          </>
-        ) : (
+      <AttemptProvider attempted={attempted}>
+        <div className="grid gap-4 py-4">
           <div className="grid gap-2">
-            <Label htmlFor="m-url">远程 URL</Label>
-            <Input
-              id="m-url"
-              className="font-mono"
-              placeholder="https://mcp.example.com/mcp"
-              value={form.url}
-              onChange={(e) => setF({ url: e.target.value })}
+            <Label>传输方式</Label>
+            <OptionCards
+              columns={3}
+              compact
+              value={form.transport}
+              onValueChange={(v) => setF({ transport: v })}
+              options={[
+                { value: "stdio", title: "stdio（本地）", description: "本地起进程", icon: SquareTerminalIcon },
+                { value: "http", title: "http（远程）", description: "远程 Streamable HTTP", icon: GlobeIcon },
+                { value: "sse", title: "sse（旧版）", description: "旧版远程协议", icon: PlugZapIcon },
+              ]}
             />
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={form.insecure} onCheckedChange={(v) => setF({ insecure: v === true })} />
-              跳过 TLS 证书校验（自签证书）
-            </label>
           </div>
-        )}
-        {/* FOFA 专属配置面板：端点 URL + Keys 多行（每行一个 key，key-only 轮换）。
+          <ValidatedField label="名称" htmlFor="m-name" error={fieldErrors.name}>
+            <Input
+              id="m-name"
+              placeholder="filesystem"
+              value={form.name}
+              onChange={(e) => setF({ name: e.target.value })}
+            />
+          </ValidatedField>
+          <Reveal open={form.transport === "stdio"} className="grid gap-4">
+            <div className="grid gap-4">
+              <ValidatedField label="命令" htmlFor="m-cmd" error={fieldErrors.command}>
+                <Input
+                  id="m-cmd"
+                  className="font-mono"
+                  placeholder="npx"
+                  value={form.command}
+                  onChange={(e) => setF({ command: e.target.value })}
+                />
+              </ValidatedField>
+              <div className="grid gap-2">
+                <Label htmlFor="m-args">参数（空格分隔）</Label>
+                <Input
+                  id="m-args"
+                  className="font-mono"
+                  placeholder="-y @modelcontextprotocol/server-filesystem /data"
+                  value={form.args}
+                  onChange={(e) => setF({ args: e.target.value })}
+                />
+              </div>
+            </div>
+          </Reveal>
+          <Reveal open={form.transport !== "stdio"} className="grid gap-4">
+            <div className="grid gap-4">
+              <ValidatedField label="远程 URL" htmlFor="m-url" error={fieldErrors.url}>
+                <Input
+                  id="m-url"
+                  className="font-mono"
+                  placeholder="https://mcp.example.com/mcp"
+                  value={form.url}
+                  onChange={(e) => setF({ url: e.target.value })}
+                />
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={form.insecure} onCheckedChange={(v) => setF({ insecure: v === true })} />
+                  跳过 TLS 证书校验（自签证书）
+                </label>
+              </ValidatedField>
+            </div>
+          </Reveal>
+          {/* FOFA 专属配置面板：端点 URL + Keys 多行（每行一个 key，key-only 轮换）。
             仍是单一事实源 form.env：这里改的是 env 里对应 KEY，高级编辑器照常可用。 */}
-        {form.transport === "stdio" && form.name === "fofa" && (
-          <div className="grid gap-3 rounded-md border bg-muted/30 p-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="m-fofa-base">端点 URL（中转站，可留空 = 官方 fofa.info）</Label>
-              <Input
-                id="m-fofa-base"
-                className="font-mono text-sm"
-                placeholder="https://fofazhongzhuan.com/api/v1/"
-                value={envValue(form.env, "FOFA_BASE_URL")}
-                onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_BASE_URL", e.target.value) })}
-              />
-              <span className="text-muted-foreground text-xs">
-                填站点根（https://relay.example.com）会自动补 /api/v1/search/all；协议兼容官方即可。
-              </span>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="m-fofa-keys">Keys（每行一个，轮换使用；key-only 模式，可不配邮箱）</Label>
-              <Textarea
-                id="m-fofa-keys"
-                className="min-h-20 font-mono"
-                placeholder={"key-1111...\nkey-2222...\nkey-3333..."}
-                value={envValue(form.env, "FOFA_KEYS")}
-                onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_KEYS", e.target.value) })}
-              />
-              <span className="text-muted-foreground text-xs">
-                每行一个 FOFA Key，触发限流自动换下一个；与下方环境变量里的 FOFA_EMAIL/FOFA_KEY 成对配置并存（重复 key
-                只留一个）。
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button type="button" variant="outline" onClick={() => void testFofa()} disabled={fofaTesting}>
-                {fofaTesting ? "测试中…" : "测试连接"}
-              </Button>
-              {fofaTestMsg && (
-                <span className={fofaTestMsg.ok ? "text-success text-xs" : "text-destructive text-xs"}>
-                  {fofaTestMsg.text}
+          <Reveal open={form.transport === "stdio" && form.name === "fofa"}>
+            <div className="grid gap-3 rounded-md bg-surface-2/50 p-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="m-fofa-base">端点 URL（中转站，可留空 = 官方 fofa.info）</Label>
+                <Input
+                  id="m-fofa-base"
+                  className="font-mono text-sm"
+                  placeholder="https://fofazhongzhuan.com/api/v1/"
+                  value={envValue(form.env, "FOFA_BASE_URL")}
+                  onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_BASE_URL", e.target.value) })}
+                />
+                <span className="text-muted-foreground text-xs">
+                  填站点根（https://relay.example.com）会自动补 /api/v1/search/all；协议兼容官方即可。
                 </span>
-              )}
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="m-fofa-keys">Keys（每行一个，轮换使用；key-only 模式，可不配邮箱）</Label>
+                <Textarea
+                  id="m-fofa-keys"
+                  className="min-h-20 font-mono"
+                  placeholder={"key-1111...\nkey-2222...\nkey-3333..."}
+                  value={envValue(form.env, "FOFA_KEYS")}
+                  onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_KEYS", e.target.value) })}
+                />
+                <span className="text-muted-foreground text-xs">
+                  每行一个 FOFA Key，触发限流自动换下一个；与下方环境变量里的 FOFA_EMAIL/FOFA_KEY 成对配置并存（重复 key
+                  只留一个）。
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void testFofa()}
+                  loading={fofaTesting}
+                  loadingLabel="测试中…"
+                >
+                  测试连接
+                </Button>
+                {fofaTestMsg && (
+                  <span className={fofaTestMsg.ok ? "text-success text-xs" : "text-destructive text-xs"}>
+                    {fofaTestMsg.text}
+                  </span>
+                )}
+              </div>
             </div>
+          </Reveal>
+          <div className="grid gap-2">
+            <Label htmlFor="m-env">
+              {form.transport !== "stdio"
+                ? "请求头（每行 KEY=VALUE，如 Authorization=Bearer xxx）"
+                : "环境变量（每行 KEY=VALUE）"}
+            </Label>
+            <Textarea
+              id="m-env"
+              className="font-mono"
+              placeholder={form.transport !== "stdio" ? "Authorization=Bearer xxxx" : "API_KEY=xxxx\nFOO=bar"}
+              value={form.env}
+              onChange={(e) => setF({ env: e.target.value })}
+            />
+            {presetEnv ? (
+              <p className="text-muted-foreground text-xs">
+                补全预设模板「<code className="font-mono">{presetEnv.trim()}</code>
+                」的值即可；无需的变量行可删掉。
+              </p>
+            ) : null}
+            {presetTools.length > 0 ? (
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                官方工具（连接后以实际发现为准）：
+                <span className="font-mono">{presetTools.join("、")}</span>
+              </p>
+            ) : null}
           </div>
-        )}
-        <div className="grid gap-2">
-          <Label htmlFor="m-env">
-            {form.transport !== "stdio"
-              ? "请求头（每行 KEY=VALUE，如 Authorization=Bearer xxx）"
-              : "环境变量（每行 KEY=VALUE）"}
-          </Label>
-          <Textarea
-            id="m-env"
-            className="font-mono"
-            placeholder={form.transport !== "stdio" ? "Authorization=Bearer xxxx" : "API_KEY=xxxx\nFOO=bar"}
-            value={form.env}
-            onChange={(e) => setF({ env: e.target.value })}
-          />
-          {presetEnv ? (
-            <p className="text-muted-foreground text-xs">
-              补全预设模板「<code className="font-mono">{presetEnv.trim()}</code>
-              」的值即可；无需的变量行可删掉。
-            </p>
-          ) : null}
-          {presetTools.length > 0 ? (
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              官方工具（连接后以实际发现为准）：
-              <span className="font-mono">{presetTools.join("、")}</span>
-            </p>
-          ) : null}
         </div>
-      </div>
+      </AttemptProvider>
     );
   }
 
@@ -679,8 +684,14 @@ export default function MCPPage() {
       <div className="flex flex-col gap-3 py-4">
         <div className="flex items-center justify-between">
           <span className="text-muted-foreground text-sm">{tf("mcp.toolsN", "{n} 个工具", { n: tools.length })}</span>
-          <Button size="sm" variant="outline" disabled={refreshing} onClick={refreshTools}>
-            <RefreshCwIcon className={refreshing ? "motion-safe:animate-spin" : ""} /> 刷新
+          <Button
+            size="sm"
+            variant="outline"
+            loading={refreshing}
+            loadingLabel="刷新中…"
+            onClick={() => void refreshTools()}
+          >
+            <RefreshCwIcon /> 刷新
           </Button>
         </div>
         {toolsLoading ? (
@@ -840,9 +851,7 @@ export default function MCPPage() {
               <TabsContent value="config" className="min-h-0 flex-1 overflow-y-auto">
                 {renderForm()}
                 <div className="flex gap-2 pt-2 pb-6">
-                  <Button onClick={saveForm} disabled={saving}>
-                    保存
-                  </Button>
+                  <SaveButton action={saveAction} label="保存" />
                 </div>
               </TabsContent>
               <TabsContent value="tools" className="min-h-0 flex-1 overflow-y-auto">
@@ -853,9 +862,15 @@ export default function MCPPage() {
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
               {renderForm()}
               <div className="pt-2 pb-6">
-                <Button onClick={saveForm} disabled={saving}>
-                  <PlusIcon /> 添加
-                </Button>
+                <SaveButton
+                  action={saveAction}
+                  label={
+                    <>
+                      <PlusIcon /> 添加
+                    </>
+                  }
+                  successLabel="已添加"
+                />
               </div>
             </div>
           )}

@@ -2,9 +2,10 @@
 
 import * as React from "react";
 
-import { Loader2Icon, PlugZapIcon, PlusIcon, RotateCcwIcon, StarIcon, Trash2Icon, ZapIcon } from "lucide-react";
+import { PlugZapIcon, PlusIcon, RotateCcwIcon, StarIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,13 +34,6 @@ import { ProfileSheet } from "./_components/profile-sheet";
 import { LLMQuotaPanel } from "./_components/quota";
 import { RetryPolicyPanel } from "./_components/retry";
 import { humanizeTestError } from "./_components/shared";
-
-// 卡片上协议徽章的配色：anthropic 橙 / openai 绿 / responses 蓝，一眼区分协议族。
-const FORMAT_BADGE_CLS: Record<string, string> = {
-  anthropic: "border-warning/40 text-warning",
-  openai: "border-success/40 text-success",
-  "openai-responses": "border-info/40 text-info",
-};
 
 // 「视觉」徽标的 hover 说明：结论是怎么来的（实测 / 用户指定 / 预设 / 名字推断）。
 const VISION_SOURCE_LABELS: Record<string, string> = {
@@ -169,110 +163,108 @@ function PoolSheet({
             />
           </div>
 
-          {enabled && (
-            <>
-              <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
-                <div className="grid gap-0.5">
-                  <Label className="text-sm">指定模型失败时也兜底</Label>
-                  <p className="text-muted-foreground text-xs">
-                    默认关闭：Agent 或任务指定了某个配置就只用它，失败即失败（不会悄悄换成别的模型）。
-                    开启后，指定的配置失败时也会回落到下面的轮询链。
-                  </p>
-                </div>
-                <Switch
-                  checked={pool?.bind_fallback ?? false}
-                  disabled={busy}
-                  onCheckedChange={(v) => void toggle({ llm_pool_bind_fallback: v })}
-                  aria-label="绑定配置失败兜底开关"
-                />
+          <Reveal open={enabled} className="grid gap-4">
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <div className="grid gap-0.5">
+                <Label className="text-sm">指定模型失败时也兜底</Label>
+                <p className="text-muted-foreground text-xs">
+                  默认关闭：Agent 或任务指定了某个配置就只用它，失败即失败（不会悄悄换成别的模型）。
+                  开启后，指定的配置失败时也会回落到下面的轮询链。
+                </p>
               </div>
+              <Switch
+                checked={pool?.bind_fallback ?? false}
+                disabled={busy}
+                onCheckedChange={(v) => void toggle({ llm_pool_bind_fallback: v })}
+                aria-label="绑定配置失败兜底开关"
+              />
+            </div>
 
-              <Separator />
+            <Separator />
 
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between">
-                  <Label className="text-sm">轮询顺序</Label>
-                  {tripped.length > 0 && (
-                    <Button size="sm" variant="ghost" onClick={() => void recover()}>
-                      <RotateCcwIcon /> 全部恢复
-                    </Button>
-                  )}
-                </div>
-                {inChain.length < 2 && (
-                  <p className="text-muted-foreground text-xs">
-                    当前只有 {inChain.length} 个可用配置，轮询不会生效——至少需要 2 个已填 API Key 且参与轮询的配置。
-                  </p>
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm">轮询顺序</Label>
+                {tripped.length > 0 && (
+                  <Button size="sm" variant="ghost" onClick={() => void recover()}>
+                    <RotateCcwIcon /> 全部恢复
+                  </Button>
                 )}
-                {chain.map((m) => {
-                  const excluded = m.excluded && !m.active;
-                  const order = excluded ? null : inChain.findIndex((x) => x.profile_id === m.profile_id) + 1;
-                  return (
-                    <div
-                      key={m.profile_id}
-                      className={cn(
-                        "grid gap-1 rounded-lg border p-2.5 text-sm",
-                        excluded && "opacity-55",
-                        m.state === "tripped" && "border-destructive/40",
+              </div>
+              {inChain.length < 2 && (
+                <p className="text-muted-foreground text-xs">
+                  当前只有 {inChain.length} 个可用配置，轮询不会生效——至少需要 2 个已填 API Key 且参与轮询的配置。
+                </p>
+              )}
+              {chain.map((m) => {
+                const excluded = m.excluded && !m.active;
+                const order = excluded ? null : inChain.findIndex((x) => x.profile_id === m.profile_id) + 1;
+                return (
+                  <div
+                    key={m.profile_id}
+                    className={cn(
+                      "grid gap-1 rounded-lg border p-2.5 text-sm",
+                      excluded && "opacity-55",
+                      m.state === "tripped" && "border-destructive/40",
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="w-5 shrink-0 text-center font-mono text-muted-foreground text-xs">
+                        {order ?? "—"}
+                      </span>
+                      <span className="font-medium">{m.name}</span>
+                      {m.active && (
+                        <Badge variant="outline" className="border-warning/50 text-warning">
+                          激活
+                        </Badge>
                       )}
-                    >
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="w-5 shrink-0 text-center font-mono text-muted-foreground text-xs">
-                          {order ?? "—"}
-                        </span>
-                        <span className="font-medium">{m.name}</span>
-                        {m.active && (
-                          <Badge variant="outline" className="border-warning/50 text-warning">
-                            激活
-                          </Badge>
+                      {excluded && <Badge variant="outline">不参与轮询</Badge>}
+                      <div className="ml-auto flex items-center gap-2">
+                        {m.state === "tripped" && m.cooldown_secs > 0 && (
+                          <span className="text-muted-foreground text-xs">冷却 {cooldownText(m.cooldown_secs)}</span>
                         )}
-                        {excluded && <Badge variant="outline">不参与轮询</Badge>}
-                        <div className="ml-auto flex items-center gap-2">
-                          {m.state === "tripped" && m.cooldown_secs > 0 && (
-                            <span className="text-muted-foreground text-xs">冷却 {cooldownText(m.cooldown_secs)}</span>
-                          )}
-                          {m.state === "degraded" && (
-                            <span className="text-muted-foreground text-xs">连续失败 {m.fails} 次</span>
-                          )}
-                          {m.state !== "ok" && (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="size-7"
-                              aria-label="立即恢复"
-                              title="立即恢复：清除熔断，下次调用重试该配置"
-                              onClick={() => void recover(m.profile_id)}
-                            >
-                              <RotateCcwIcon className="size-3.5" />
-                            </Button>
-                          )}
-                        </div>
+                        {m.state === "degraded" && (
+                          <span className="text-muted-foreground text-xs">连续失败 {m.fails} 次</span>
+                        )}
+                        {m.state !== "ok" && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            aria-label="立即恢复"
+                            title="立即恢复：清除熔断，下次调用重试该配置"
+                            onClick={() => void recover(m.profile_id)}
+                          >
+                            <RotateCcwIcon className="size-3.5" />
+                          </Button>
+                        )}
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-3 pl-7 text-muted-foreground text-xs">
-                        <code className="truncate font-mono">{m.model}</code>
-                        {!m.active && <span>优先级 {m.priority}</span>}
-                      </div>
-                      {m.last_error && (
-                        <p className="truncate pl-7 font-mono text-muted-foreground text-xs" title={m.last_error}>
-                          {m.last_error}
-                        </p>
-                      )}
                     </div>
-                  );
-                })}
-                {chain.length === 0 && (
-                  <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground text-sm">
-                    暂无配置
+                    <div className="flex flex-wrap items-center gap-x-3 pl-7 text-muted-foreground text-xs">
+                      <code className="truncate font-mono">{m.model}</code>
+                      {!m.active && <span>优先级 {m.priority}</span>}
+                    </div>
+                    {m.last_error && (
+                      <p className="truncate pl-7 font-mono text-muted-foreground text-xs" title={m.last_error}>
+                        {m.last_error}
+                      </p>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })}
+              {chain.length === 0 && (
+                <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground text-sm">
+                  暂无配置
+                </div>
+              )}
+            </div>
 
-              <div className="rounded-lg border border-dashed p-3 text-muted-foreground text-xs leading-relaxed">
-                激活配置恒为第 1 顺位，其余按优先级从高到低（在各配置里设置）。某个配置失败后进入冷却 （60s → 5min →
-                30min），冷却期内被跳过，恢复后自动切回。上下文窗口装不下当前请求的配置会被跳过。 指定了模型的 Agent
-                与任务默认不参与轮询。
-              </div>
-            </>
-          )}
+            <div className="rounded-lg border border-dashed p-3 text-muted-foreground text-xs leading-relaxed">
+              激活配置恒为第 1 顺位，其余按优先级从高到低（在各配置里设置）。某个配置失败后进入冷却 （60s → 5min →
+              30min），冷却期内被跳过，恢复后自动切回。上下文窗口装不下当前请求的配置会被跳过。 指定了模型的 Agent
+              与任务默认不参与轮询。
+            </div>
+          </Reveal>
         </div>
       </SheetContent>
     </Sheet>
@@ -441,7 +433,8 @@ export default function LLMPage() {
                   }}
                   className={cn(
                     "cursor-pointer gap-0 py-4 outline-none transition-colors hover:border-foreground/30",
-                    p.is_default && "border-warning/50 bg-warning/5",
+                    // 选中语义（全局激活）改主色 tint；健康/熔断才是状态语义色。
+                    p.is_default && "border-primary/45 bg-primary/[0.06]",
                   )}
                 >
                   <CardContent className="grid gap-2 px-4">
@@ -449,13 +442,13 @@ export default function LLMPage() {
                       <StarIcon
                         className={cn(
                           "mt-0.5 size-4 shrink-0",
-                          p.is_default ? "fill-warning text-warning" : "text-muted-foreground",
+                          p.is_default ? "text-primary" : "text-muted-foreground",
                         )}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-medium text-sm">{p.name}</span>
-                          <Badge variant="outline" className={cn("uppercase", FORMAT_BADGE_CLS[p.format])}>
+                          <Badge variant="secondary" className="uppercase">
                             {p.format}
                           </Badge>
                           {p.prompt?.trim() && (
@@ -511,13 +504,13 @@ export default function LLMPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={quickTesting === p.id}
+                        loading={quickTesting === p.id}
                         onClick={(e) => {
                           e.stopPropagation();
                           void quickTest(p);
                         }}
                       >
-                        {quickTesting === p.id ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugZapIcon />}
+                        <PlugZapIcon />
                         {t("llm.test")}
                       </Button>
                       <Button

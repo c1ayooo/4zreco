@@ -38,7 +38,7 @@ export function ScopeTextEditor({
   }, [parsed.rules]);
 
   return (
-    <Field data-invalid={parsed.errors.length > 0}>
+    <Field data-invalid={parsed.errors.length > 0} className="rounded-lg border border-hairline bg-surface-2/50 p-3">
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <FieldDescription>{description}</FieldDescription>
       <Textarea

@@ -5,6 +5,8 @@ import * as React from "react";
 import { CableIcon, PlayIcon, PlusIcon, RefreshCwIcon, SquareIcon, Trash2Icon, UploadCloudIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,6 +44,7 @@ export default function EgressPage() {
     auth_kind: "key",
     secret: "",
   });
+  const addAttempt = useAttempt();
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -59,11 +62,14 @@ export default function EgressPage() {
     void load();
   }, [load]);
 
+  // host / user / 凭据必填（与原 toast 同一规则），缺省错误内联展示。
+  const hostError = form.host.trim() ? null : "必填";
+  const userError = form.user.trim() ? null : "必填";
+  const secretError = form.secret.trim() ? null : "必填";
+
   const add = async () => {
-    if (!form.host.trim() || !form.user.trim() || !form.secret.trim()) {
-      toast.error("host / user / 私钥或密码必填");
-      return;
-    }
+    addAttempt.markAttempted();
+    if (hasFieldErrors({ host: hostError, user: userError, secret: secretError })) return;
     setSaving(true);
     try {
       await api.createSSHProvider({
@@ -111,10 +117,11 @@ export default function EgressPage() {
       setBusyId(null);
     }
   };
-  const use = async (row: SSHProvider) => {
+  const addToPool = async (row: SSHProvider) => {
     if (busyId !== null) return;
     setBusyId(row.id);
     try {
+      // biome-ignore lint/correctness/useHookAtTopLevel: useSSHProvider 是 API 方法（SSH 出口加入代理池），不是 React Hook
       const r = await api.useSSHProvider(row.id);
       toast.success(`已加入代理池：${r.socks_addr}（socks5 上游已允许）`);
     } catch (e) {
@@ -146,7 +153,7 @@ export default function EgressPage() {
         <CardHeader className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <CardTitle className="flex items-center gap-2">
-              <CableIcon className="size-5" /> SSH 跳板
+              <CableIcon aria-hidden="true" className="size-4 text-muted-foreground" /> SSH 跳板
             </CardTitle>
             <p className="mt-1 text-muted-foreground text-sm">
               用已授权主机做 SOCKS5 出口：启动后把 <code>socks5://127.0.0.1:port</code> 加进代理池即可。
@@ -215,7 +222,7 @@ export default function EgressPage() {
                             size="icon"
                             title="加入代理池"
                             disabled={busyId === r.id}
-                            onClick={() => void use(r)}
+                            onClick={() => void addToPool(r)}
                           >
                             <UploadCloudIcon className="size-4" />
                           </Button>
@@ -255,64 +262,76 @@ export default function EgressPage() {
             <DialogTitle>登记 SSH 跳板</DialogTitle>
             <DialogDescription>仅登记你已获得授权的主机。私钥/密码会加密存进凭据保险库。</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>名称（可选）</Label>
+          <AttemptProvider attempted={addAttempt.attempted}>
+            <div className="grid gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>名称（可选）</Label>
+                  <Input
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="香港跳板"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>认证方式</Label>
+                  <Select value={form.auth_kind} onValueChange={(v) => setForm({ ...form, auth_kind: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="key">私钥</SelectItem>
+                      <SelectItem value="password">密码</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <ValidatedField label="Host" error={hostError} className="col-span-2 space-y-1.5">
+                  <Input
+                    value={form.host}
+                    onChange={(e) => setForm({ ...form, host: e.target.value })}
+                    placeholder="1.2.3.4"
+                    aria-invalid={hostError ? true : undefined}
+                  />
+                </ValidatedField>
+                <div className="space-y-1.5">
+                  <Label>端口</Label>
+                  <Input value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} />
+                </div>
+              </div>
+              <ValidatedField label="用户" error={userError} className="space-y-1.5">
                 <Input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="香港跳板"
+                  value={form.user}
+                  onChange={(e) => setForm({ ...form, user: e.target.value })}
+                  aria-invalid={userError ? true : undefined}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label>认证方式</Label>
-                <Select value={form.auth_kind} onValueChange={(v) => setForm({ ...form, auth_kind: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="key">私钥</SelectItem>
-                    <SelectItem value="password">密码</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              </ValidatedField>
+              {/* 凭据行随认证方式切换（标签/占位/行高都不同），key 变更重挂载以播放入场动画 */}
+              <Reveal open key={form.auth_kind} className="fade-in-0 slide-in-from-top-1 animate-in duration-200">
+                <ValidatedField
+                  label={form.auth_kind === "key" ? "私钥（PEM）" : "密码"}
+                  error={secretError}
+                  className="space-y-1.5"
+                >
+                  <Textarea
+                    rows={form.auth_kind === "key" ? 6 : 2}
+                    className="font-mono text-xs"
+                    value={form.secret}
+                    onChange={(e) => setForm({ ...form, secret: e.target.value })}
+                    placeholder={form.auth_kind === "key" ? "-----BEGIN OPENSSH PRIVATE KEY-----" : ""}
+                    aria-invalid={secretError ? true : undefined}
+                  />
+                </ValidatedField>
+              </Reveal>
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2 space-y-1.5">
-                <Label>Host</Label>
-                <Input
-                  value={form.host}
-                  onChange={(e) => setForm({ ...form, host: e.target.value })}
-                  placeholder="1.2.3.4"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>端口</Label>
-                <Input value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>用户</Label>
-              <Input value={form.user} onChange={(e) => setForm({ ...form, user: e.target.value })} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{form.auth_kind === "key" ? "私钥（PEM）" : "密码"}</Label>
-              <Textarea
-                rows={form.auth_kind === "key" ? 6 : 2}
-                className="font-mono text-xs"
-                value={form.secret}
-                onChange={(e) => setForm({ ...form, secret: e.target.value })}
-                placeholder={form.auth_kind === "key" ? "-----BEGIN OPENSSH PRIVATE KEY-----" : ""}
-              />
-            </div>
-          </div>
+          </AttemptProvider>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>
               取消
             </Button>
-            <Button onClick={() => void add()} disabled={saving}>
-              {saving ? "保存中…" : "保存"}
+            <Button onClick={() => void add()} disabled={saving} loading={saving} loadingLabel="保存中…">
+              保存
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,7 +68,8 @@ function buildTree(entries: string[]): TreeNode[] {
   const dirMap = new Map<string, TreeNode>();
 
   function ensureDir(dirPath: string, _parentNodes: TreeNode[]): TreeNode[] {
-    if (dirMap.has(dirPath)) return dirMap.get(dirPath)!.children;
+    const existing = dirMap.get(dirPath);
+    if (existing) return existing.children;
     const parts = dirPath.split("/");
     let nodes = root;
     let cur = "";
@@ -77,6 +80,7 @@ function buildTree(entries: string[]): TreeNode[] {
         nodes.push(d);
         dirMap.set(cur, d);
       }
+      // biome-ignore lint/style/noNonNullAssertion: 上一行刚 set，必然存在
       nodes = dirMap.get(cur)!.children;
     }
     return nodes;
@@ -98,6 +102,7 @@ function buildTree(entries: string[]): TreeNode[] {
           nodes.push(d);
           dirMap.set(cur, d);
         }
+        // biome-ignore lint/style/noNonNullAssertion: 上一行刚 set，必然存在
         nodes = dirMap.get(cur)!.children;
       }
       const fname = parts[parts.length - 1];
@@ -321,7 +326,6 @@ export default function SkillsPage() {
   const [fileContent, setFileContent] = React.useState("");
   const [fileLoading, setFileLoading] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
 
   // inline create — using a ref to avoid stale closure in onBlur
   const [creating, setCreating] = React.useState<Creating>(null);
@@ -340,9 +344,14 @@ export default function SkillsPage() {
   const [newMcps, setNewMcps] = React.useState<string[]>([]);
   const [newVisibility, setNewVisibility] = React.useState<string[]>([]);
   const [mcpOptions, setMcpOptions] = React.useState<MCPServer[]>([]);
-  const [creatingSkill, setCreatingSkill] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const uploadRef = React.useRef<HTMLInputElement>(null);
+  const { attempted, markAttempted } = useAttempt();
+  // 新建表单的内联校验：文案与原 toast 逐字一致。
+  const newSkillErrors = {
+    name: newName.trim() ? null : "请填写 name",
+    desc: newDesc.trim() ? null : "description 为必填项",
+  };
 
   // skill detail — MCP edit state (optimistic, rolls back on error)
   const [detailMcps, setDetailMcps] = React.useState<string[]>([]);
@@ -582,19 +591,17 @@ export default function SkillsPage() {
     }
   }
 
-  async function saveFile() {
+  const saveFileAction = useSaveAction(async () => {
     if (!selected || selected.path === null) return;
-    setSaving(true);
     try {
       await api.writeSkillFile(selected.skill, selected.path, fileContent);
       toast.success("已保存");
       setDirty(false);
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function toggleSkillMcp(skillName: string, mcpName: string, mcpOn: boolean) {
     const next = mcpOn ? [...detailMcps, mcpName] : detailMcps.filter((n) => n !== mcpName);
@@ -622,16 +629,11 @@ export default function SkillsPage() {
     }
   }
 
-  async function createNewSkill() {
-    if (!newName.trim()) {
-      toast.error("请填写 name");
-      return;
+  const createSkillAction = useSaveAction(async () => {
+    if (hasFieldErrors(newSkillErrors)) {
+      markAttempted();
+      throw new Error("invalid");
     }
-    if (!newDesc.trim()) {
-      toast.error("description 为必填项");
-      return;
-    }
-    setCreatingSkill(true);
     try {
       const name = newName.trim();
       await api.createSkill({
@@ -656,10 +658,9 @@ export default function SkillsPage() {
       load();
     } catch (e) {
       toast.error(`创建失败：${(e as Error).message}`);
-    } finally {
-      setCreatingSkill(false);
+      throw e;
     }
-  }
+  });
 
   // ── Inline input JSX helper (NOT a React component — avoids remount on re-render) ──
   // Defined as a plain function returning JSX so React never sees a new component type.
@@ -667,7 +668,7 @@ export default function SkillsPage() {
     return (
       <div key="__inline_create__" className="flex items-center gap-1 py-0.5 pr-2" style={{ paddingLeft: indent }}>
         {creating?.kind === "dir" ? (
-          <FolderIcon className="size-3.5 shrink-0 text-warning" />
+          <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
         ) : (
           <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
         )}
@@ -717,9 +718,9 @@ export default function SkillsPage() {
               >
                 <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
                 {open ? (
-                  <FolderOpenIcon className="size-3.5 shrink-0 text-warning" />
+                  <FolderOpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
                 ) : (
-                  <FolderIcon className="size-3.5 shrink-0 text-warning" />
+                  <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
                 )}
                 <span className="min-w-0 flex-1 truncate">{node.name}</span>
               </button>
@@ -866,12 +867,13 @@ export default function SkillsPage() {
               size="sm"
               variant="outline"
               className="w-full"
-              disabled={uploading}
+              loading={uploading}
+              loadingLabel={tf("sk.uploading", "上传中…")}
               onClick={() => uploadRef.current?.click()}
               title="上传包含 SKILL.md 的 .zip 压缩包"
             >
               <UploadIcon className="size-3.5" />
-              {uploading ? tf("sk.uploading", "上传中…") : t("sk.uploadZip")}
+              {t("sk.uploadZip")}
             </Button>
           </div>
           {/* Radix viewport wraps children in a display:table div that grows with
@@ -900,9 +902,9 @@ export default function SkillsPage() {
                         className={cn("size-3.5 shrink-0 transition-transform", isOpen && "rotate-90")}
                       />
                       {isOpen ? (
-                        <FolderOpenIcon className="size-3.5 shrink-0 text-info" />
+                        <FolderOpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
                       ) : (
-                        <FolderIcon className="size-3.5 shrink-0 text-info" />
+                        <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
                       )}
                       <span className="min-w-0 flex-1 truncate font-semibold" title={s.name}>
                         {s.name}
@@ -1134,9 +1136,7 @@ export default function SkillsPage() {
                 <span className="font-medium text-foreground">{selected.skill}</span>
                 <span>/</span>
                 <span className="font-mono">{selected.path}</span>
-                <Button size="sm" className="ml-auto" onClick={saveFile} disabled={!dirty || saving}>
-                  {saving ? "保存中…" : "保存"}
-                </Button>
+                <SaveButton action={saveFileAction} label="保存" className="ml-auto" disabled={!dirty} />
               </div>
               {fileLoading ? (
                 <p className="text-muted-foreground text-xs">加载中…</p>
@@ -1224,61 +1224,73 @@ export default function SkillsPage() {
               value="basic"
               className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-4 data-[state=inactive]:hidden"
             >
-              <div className="grid gap-1.5">
-                <Label htmlFor="sk-name">
-                  名称 <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="sk-name"
-                  placeholder="sqli-deepdive"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                />
-                <p className="text-muted-foreground text-xs">小写字母 / 数字 / 连字符，1–64 字符</p>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="sk-desc">
-                  描述 <span className="text-destructive">*</span>
-                </Label>
-                <Textarea
-                  id="sk-desc"
-                  rows={2}
-                  className="resize-none"
-                  placeholder="这个 skill 做什么、何时使用。"
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-1.5">
-                  <Label className="text-muted-foreground text-xs">license</Label>
+              <AttemptProvider attempted={attempted}>
+                <ValidatedField
+                  label={
+                    <>
+                      名称 <span className="text-destructive">*</span>
+                    </>
+                  }
+                  htmlFor="sk-name"
+                  error={newSkillErrors.name}
+                  hint="小写字母 / 数字 / 连字符，1–64 字符"
+                >
                   <Input
-                    placeholder="MIT / Proprietary"
-                    value={newLicense}
-                    onChange={(e) => setNewLicense(e.target.value)}
+                    id="sk-name"
+                    placeholder="sqli-deepdive"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
+                </ValidatedField>
+                <ValidatedField
+                  label={
+                    <>
+                      描述 <span className="text-destructive">*</span>
+                    </>
+                  }
+                  htmlFor="sk-desc"
+                  error={newSkillErrors.desc}
+                >
+                  <Textarea
+                    id="sk-desc"
+                    rows={2}
+                    className="resize-none"
+                    placeholder="这个 skill 做什么、何时使用。"
+                    value={newDesc}
+                    onChange={(e) => setNewDesc(e.target.value)}
+                  />
+                </ValidatedField>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-1.5">
+                    <Label className="text-muted-foreground text-xs">license</Label>
+                    <Input
+                      placeholder="MIT / Proprietary"
+                      value={newLicense}
+                      onChange={(e) => setNewLicense(e.target.value)}
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label className="text-muted-foreground text-xs">compatibility</Label>
+                    <Input
+                      placeholder="需要 sqlmap、python3"
+                      value={newCompat}
+                      onChange={(e) => setNewCompat(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+                  <Label htmlFor="sk-inst">
+                    正文 <span className="font-normal text-muted-foreground text-xs">（留空自动生成骨架）</span>
+                  </Label>
+                  <Textarea
+                    id="sk-inst"
+                    className="min-h-40 flex-1 resize-none font-mono text-sm leading-relaxed"
+                    placeholder={"## 执行方法\n\n1. 先探测错误\n2. 区分盲注类型\n\n脚本放 scripts/ 目录。"}
+                    value={newInst}
+                    onChange={(e) => setNewInst(e.target.value)}
                   />
                 </div>
-                <div className="grid gap-1.5">
-                  <Label className="text-muted-foreground text-xs">compatibility</Label>
-                  <Input
-                    placeholder="需要 sqlmap、python3"
-                    value={newCompat}
-                    onChange={(e) => setNewCompat(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-                <Label htmlFor="sk-inst">
-                  正文 <span className="font-normal text-muted-foreground text-xs">（留空自动生成骨架）</span>
-                </Label>
-                <Textarea
-                  id="sk-inst"
-                  className="min-h-40 flex-1 resize-none font-mono text-sm leading-relaxed"
-                  placeholder={"## 执行方法\n\n1. 先探测错误\n2. 区分盲注类型\n\n脚本放 scripts/ 目录。"}
-                  value={newInst}
-                  onChange={(e) => setNewInst(e.target.value)}
-                />
-              </div>
+              </AttemptProvider>
             </TabsContent>
 
             {/* 关联 MCP */}
@@ -1330,9 +1342,7 @@ export default function SkillsPage() {
             <Button variant="outline" onClick={() => setNewOpen(false)}>
               取消
             </Button>
-            <Button onClick={createNewSkill} disabled={creatingSkill}>
-              {creatingSkill ? "创建中…" : "创建"}
-            </Button>
+            <SaveButton action={createSkillAction} label="创建" loadingLabel="创建中…" successLabel="已创建" />
           </SheetFooter>
         </SheetContent>
       </Sheet>

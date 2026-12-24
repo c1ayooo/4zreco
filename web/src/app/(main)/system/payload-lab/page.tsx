@@ -2,9 +2,11 @@
 
 import * as React from "react";
 
-import { DownloadIcon, PlayIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
+import { DownloadIcon, HistoryIcon, PlayIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,8 +33,16 @@ export default function PayloadLabPage() {
   const [buildRow, setBuildRow] = React.useState<PayloadBuildRow | null>(null);
   const [builds, setBuilds] = React.useState<PayloadBuildRow[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const buildAttempt = useAttempt();
 
   const tpl = templates.find((t) => t.id === templateId);
+  // 模板参数必填（与原 toast 同一规则），缺省错误内联展示。
+  const paramErrors: Record<string, string | null> = {};
+  if (tpl) {
+    for (const p of tpl.params) {
+      paramErrors[p] = params[p]?.trim() ? null : "必填";
+    }
+  }
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -66,12 +76,8 @@ export default function PayloadLabPage() {
   // 生成前自检闸门（前端先行校验参数完整性；后端还有内容级自检并拒绝落盘）。
   const build = async () => {
     if (!tpl) return;
-    for (const p of tpl.params) {
-      if (!params[p]?.trim()) {
-        toast.error(`参数 ${p} 必填`);
-        return;
-      }
-    }
+    buildAttempt.markAttempted();
+    if (hasFieldErrors(paramErrors)) return;
     const encoders = encoder === "none" ? [] : encoder === "xor" ? [`xor:${xorKey}`] : [encoder];
     setBuilding(true);
     try {
@@ -107,103 +113,110 @@ export default function PayloadLabPage() {
       />
       <Card>
         <CardContent className="grid gap-4 pt-4 lg:grid-cols-2">
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>模板</Label>
-                <Select value={templateId} onValueChange={choose}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="选择模板" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {templates.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>
-                        {t.name}（{t.language}）
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>绑定任务（可选）</Label>
-                <Input value={taskId} onChange={(e) => setTaskId(e.target.value)} placeholder="任务 ID" />
-              </div>
-            </div>
-            {tpl && <p className="text-muted-foreground text-xs">{tpl.description}</p>}
-            {tpl?.params.map((p) => (
-              <div key={p} className="space-y-1.5">
-                <Label>{p}</Label>
-                <Input
-                  value={params[p] || ""}
-                  onChange={(e) => setParams({ ...params, [p]: e.target.value })}
-                  placeholder={p === "url" ? "https://example.com/stage.txt" : "c"}
-                  className="font-mono text-xs"
-                />
-              </div>
-            ))}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>编码</Label>
-                <Select value={encoder} onValueChange={setEncoder}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">不编码</SelectItem>
-                    <SelectItem value="base64">base64</SelectItem>
-                    <SelectItem value="hex">hex</SelectItem>
-                    <SelectItem value="xor">xor</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {encoder === "xor" && (
+          <AttemptProvider attempted={buildAttempt.attempted}>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label>XOR key</Label>
-                  <Input value={xorKey} onChange={(e) => setXorKey(e.target.value)} />
+                  <Label>模板</Label>
+                  <Select value={templateId} onValueChange={choose}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="选择模板" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {templates.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.name}（{t.language}）
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>绑定任务（可选）</Label>
+                  <Input value={taskId} onChange={(e) => setTaskId(e.target.value)} placeholder="任务 ID" />
+                </div>
+              </div>
+              {tpl && <p className="text-muted-foreground text-xs">{tpl.description}</p>}
+              {tpl?.params.map((p) => (
+                <ValidatedField key={p} label={p} error={paramErrors[p]} className="space-y-1.5">
+                  <Input
+                    value={params[p] || ""}
+                    onChange={(e) => setParams({ ...params, [p]: e.target.value })}
+                    placeholder={p === "url" ? "https://example.com/stage.txt" : "c"}
+                    className="font-mono text-xs"
+                    aria-invalid={paramErrors[p] ? true : undefined}
+                  />
+                </ValidatedField>
+              ))}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>编码</Label>
+                  <Select value={encoder} onValueChange={setEncoder}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">不编码</SelectItem>
+                      <SelectItem value="base64">base64</SelectItem>
+                      <SelectItem value="hex">hex</SelectItem>
+                      <SelectItem value="xor">xor</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Reveal open={encoder === "xor"}>
+                  <div className="space-y-1.5">
+                    <Label>XOR key</Label>
+                    <Input value={xorKey} onChange={(e) => setXorKey(e.target.value)} />
+                  </div>
+                </Reveal>
+              </div>
+              <Button
+                onClick={() => void build()}
+                disabled={building || !tpl}
+                loading={building}
+                loadingLabel="生成中…"
+              >
+                <PlayIcon className="size-4" /> 生成载荷
+              </Button>
+              {result && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant={result.scan.clean ? "default" : "destructive"}>
+                    <ShieldCheckIcon className="mr-1 size-3" />
+                    {result.scan.clean ? "自检通过" : "自检有问题"}
+                  </Badge>
+                  <Badge variant="outline" className="font-mono">
+                    {result.sha256.slice(0, 16)}…
+                  </Badge>
+                  <span className="text-muted-foreground">{result.size} B</span>
+                  {buildRow && (
+                    <Button size="sm" variant="outline" asChild>
+                      <a href={api.payloadDownloadUrl(buildRow.id)}>
+                        <DownloadIcon className="size-4" /> 下载
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              )}
+              {result && result.scan.findings.length > 0 && (
+                <div className="space-y-1 rounded-md border-hairline bg-surface-2/50 p-2 text-xs">
+                  {result.scan.findings.map((f, i) => (
+                    <div key={i} className="flex gap-2">
+                      <Badge
+                        variant={f.level === "high" ? "destructive" : f.level === "warn" ? "secondary" : "outline"}
+                        className="h-5 shrink-0"
+                      >
+                        {f.level}
+                      </Badge>
+                      <span className="min-w-0 break-words">
+                        {f.message}
+                        {f.line ? `（第 ${f.line} 行）` : ""}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
-            <Button onClick={() => void build()} disabled={building || !tpl}>
-              <PlayIcon className="size-4" /> {building ? "生成中…" : "生成载荷"}
-            </Button>
-            {result && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge variant={result.scan.clean ? "default" : "destructive"}>
-                  <ShieldCheckIcon className="mr-1 size-3" />
-                  {result.scan.clean ? "自检通过" : "自检有问题"}
-                </Badge>
-                <Badge variant="outline" className="font-mono">
-                  {result.sha256.slice(0, 16)}…
-                </Badge>
-                <span className="text-muted-foreground">{result.size} B</span>
-                {buildRow && (
-                  <Button size="sm" variant="outline" asChild>
-                    <a href={api.payloadDownloadUrl(buildRow.id)}>
-                      <DownloadIcon className="size-4" /> 下载
-                    </a>
-                  </Button>
-                )}
-              </div>
-            )}
-            {result && result.scan.findings.length > 0 && (
-              <div className="space-y-1 rounded border bg-muted/20 p-2 text-xs">
-                {result.scan.findings.map((f, i) => (
-                  <div key={i} className="flex gap-2">
-                    <Badge
-                      variant={f.level === "high" ? "destructive" : f.level === "warn" ? "secondary" : "outline"}
-                      className="h-5 shrink-0"
-                    >
-                      {f.level}
-                    </Badge>
-                    <span className="min-w-0 break-words">
-                      {f.message}
-                      {f.line ? `（第 ${f.line} 行）` : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          </AttemptProvider>
           <div className="space-y-1.5">
             <Label>生成结果</Label>
             <Textarea
@@ -219,7 +232,10 @@ export default function PayloadLabPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">构建历史</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            <HistoryIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            构建历史
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <Table className="w-full table-fixed">

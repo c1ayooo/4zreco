@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import {
   ActivityIcon,
   ChevronLeftIcon,
@@ -14,9 +15,9 @@ import {
   SearchIcon,
   ShieldAlertIcon,
   SquareIcon,
+  StarIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { toast } from "sonner";
 import {
   Bar,
   BarChart,
@@ -24,18 +25,21 @@ import {
   Cell,
   Pie,
   PieChart,
+  Tooltip as RTooltip,
   Scatter,
   ScatterChart,
-  Tooltip as RTooltip,
   XAxis,
   YAxis,
   ZAxis,
 } from "recharts";
+import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -43,13 +47,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
-import type {
-  ReconStatus,
-  VulnIntelDetailResp,
-  VulnIntelHit,
-  VulnIntelOverview,
-  VulnIntelStatus,
-} from "@/lib/types";
+import type { ReconStatus, VulnIntelDetailResp, VulnIntelHit, VulnIntelOverview, VulnIntelStatus } from "@/lib/types";
 
 const SOURCE_LABEL: Record<string, string> = {
   nvd: "NVD(CVE 全量/增量)",
@@ -117,7 +115,9 @@ function shortSHA(s?: string): string {
 function SeverityBadge({ severity }: { severity: string }) {
   const s = (severity || "UNKNOWN").toUpperCase();
   return (
-    <span className={`font-mono text-[10px] font-semibold uppercase tracking-wider ${SEV_TEXT[s] ?? "text-muted-foreground"}`}>
+    <span
+      className={`font-mono font-semibold text-[10px] uppercase tracking-wider ${SEV_TEXT[s] ?? "text-muted-foreground"}`}
+    >
       {s}
     </span>
   );
@@ -180,7 +180,7 @@ function VulnDetailSheet({ cve, onOpenChange }: { cve: string; onOpenChange: (op
                   ))}
                 </div>
               )}
-              <p className="leading-relaxed text-muted-foreground">{v.description}</p>
+              <p className="text-muted-foreground leading-relaxed">{v.description}</p>
               {data?.products && data.products.length > 0 && (
                 <div>
                   <p className="mb-1 font-medium text-xs">受影响产品（CPE 索引）</p>
@@ -208,14 +208,18 @@ function VulnDetailSheet({ cve, onOpenChange }: { cve: string; onOpenChange: (op
                       <tbody>
                         {v.version_ranges.map((r, i) => (
                           <tr key={i} className="border-b last:border-0">
-                            <td className="px-2 py-1.5 font-mono">{r.vendor}/{r.product}</td>
+                            <td className="px-2 py-1.5 font-mono">
+                              {r.vendor}/{r.product}
+                            </td>
                             <td className="px-2 py-1.5 font-mono text-[11px]">
                               {[
                                 r.start_including && `>= ${r.start_including}`,
                                 r.start_excluding && `> ${r.start_excluding}`,
                                 r.end_including && `<= ${r.end_including}`,
                                 r.end_excluding && `< ${r.end_excluding}`,
-                              ].filter(Boolean).join(" ") || "—"}
+                              ]
+                                .filter(Boolean)
+                                .join(" ") || "—"}
                             </td>
                             <td className="px-2 py-1.5 font-mono">{r.source || "nvd"}</td>
                           </tr>
@@ -231,7 +235,12 @@ function VulnDetailSheet({ cve, onOpenChange }: { cve: string; onOpenChange: (op
                   <ul className="space-y-1 text-xs">
                     {v.references.slice(0, 15).map((u) => (
                       <li key={u} className="truncate">
-                        <a href={u} target="_blank" rel="noreferrer" className="underline decoration-border hover:decoration-foreground">
+                        <a
+                          href={u}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline decoration-border hover:decoration-foreground"
+                        >
                           {u}
                         </a>
                       </li>
@@ -245,10 +254,19 @@ function VulnDetailSheet({ cve, onOpenChange }: { cve: string; onOpenChange: (op
                   <ul className="space-y-1 text-xs">
                     {data.pocs.slice(0, 10).map((p) => (
                       <li key={p.url} className="flex items-center justify-between gap-2">
-                        <a href={p.url} target="_blank" rel="noreferrer" className="truncate underline decoration-border hover:decoration-foreground">
+                        <a
+                          href={p.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="truncate underline decoration-border hover:decoration-foreground"
+                        >
                           {p.title || p.url}
                         </a>
-                        <span className="shrink-0 font-mono text-muted-foreground">{p.source} ★{p.stars}</span>
+                        <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-muted-foreground">
+                          {p.source}
+                          <StarIcon className="size-3" aria-hidden="true" />
+                          {p.stars}
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -281,7 +299,9 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
   const [kevOnly, setKevOnly] = React.useState(false);
   const [days, setDays] = React.useState(0);
   const [page, setPage] = React.useState(1);
-  const [list, setList] = React.useState<{ items: VulnIntelHit[]; total: number; page: number; limit: number } | null>(null);
+  const [list, setList] = React.useState<{ items: VulnIntelHit[]; total: number; page: number; limit: number } | null>(
+    null,
+  );
   const [listLoading, setListLoading] = React.useState(false);
   const [listError, setListError] = React.useState("");
 
@@ -289,7 +309,10 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
     setLoading(true);
     Promise.all([
       api.vulnintelOverview().then(setOverview),
-      api.reconStatus().then(setRecon).catch(() => setRecon(null)),
+      api
+        .reconStatus()
+        .then(setRecon)
+        .catch(() => setRecon(null)),
     ])
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
@@ -371,14 +394,20 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
 
   const totalPages = list ? Math.max(1, Math.ceil(list.total / list.limit)) : 1;
 
-  const ScatterTip = ({ active, payload }: { active?: boolean; payload?: Array<{ payload?: { cve_id: string; cvss?: number; epss?: number; kev: boolean } }> }) => {
+  const ScatterTip = ({
+    active,
+    payload,
+  }: {
+    active?: boolean;
+    payload?: Array<{ payload?: { cve_id: string; cvss?: number; epss?: number; kev: boolean } }>;
+  }) => {
     if (!active || !payload || payload.length === 0 || !payload[0].payload) return null;
     const p = payload[0].payload;
     return (
       <div className="rounded-lg border bg-background px-2 py-1 text-xs shadow-sm">
         <div className="font-mono font-semibold">{p.cve_id}</div>
         <div className="text-muted-foreground">
-          CVSS {p.cvss?.toFixed(1) ?? "—"} · EPSS {p.epss != null ? (p.epss * 100).toFixed(1) + "%" : "—"}
+          CVSS {p.cvss?.toFixed(1) ?? "—"} · EPSS {p.epss != null ? `${(p.epss * 100).toFixed(1)}%` : "—"}
           {p.kev ? " · KEV" : ""}
         </div>
       </div>
@@ -393,7 +422,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <CardTitle className="flex items-center gap-2 font-medium text-muted-foreground text-xs">
               <DatabaseIcon className="size-4" /> {t("vi.cveRecords")}
             </CardTitle>
           </CardHeader>
@@ -404,7 +433,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">{t("vi.kev")}</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">{t("vi.kev")}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl text-destructive tabular-nums">{fmtNum(overview?.kev)}</p>
@@ -413,7 +442,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">近 7 天新增</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">近 7 天新增</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl tabular-nums">{fmtNum(overview?.recent7)}</p>
@@ -422,7 +451,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">{t("vi.epssScored")}</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">{t("vi.epssScored")}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl tabular-nums">{fmtNum(epssScored)}</p>
@@ -431,7 +460,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">版本区间覆盖</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">版本区间覆盖</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl tabular-nums">{rangePct.toFixed(1)}%</p>
@@ -440,7 +469,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">{t("vi.pocRepo")}</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">{t("vi.pocRepo")}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl tabular-nums">{fmtNum(overview?.pocs)}</p>
@@ -449,20 +478,22 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">指纹 / POC 模板</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">指纹 / POC 模板</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl tabular-nums">
               {recon?.engine.loaded ? `${fmtNum(recon.engine.fingers)} / ${fmtNum(recon.engine.pocs)}` : "—"}
             </p>
             <p className="text-muted-foreground text-xs">
-              {recon?.engine.loaded ? `知识 ${fmtNum(recon.engine.entries)} · ${shortSHA(recon.sync.commit)}` : recon?.engine.error || "模板未同步"}
+              {recon?.engine.loaded
+                ? `知识 ${fmtNum(recon.engine.entries)} · ${shortSHA(recon.sync.commit)}`
+                : recon?.engine.error || "模板未同步"}
             </p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardTitle className="text-xs font-medium text-muted-foreground">GHSA 补充</CardTitle>
+            <CardTitle className="font-medium text-muted-foreground text-xs">GHSA 补充</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="font-mono font-semibold text-2xl tabular-nums">{fmtNum(overview?.ghsa)}</p>
@@ -475,7 +506,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">近 30 天新增漏洞（按严重度堆叠）</CardTitle>
+            <CardTitle className="font-medium text-sm">近 30 天新增漏洞（按严重度堆叠）</CardTitle>
           </CardHeader>
           <CardContent>
             {loading ? (
@@ -483,7 +514,9 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                 <Loader2Icon className="mr-1 size-4 animate-spin" /> 加载中…
               </div>
             ) : trendData.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center text-muted-foreground text-xs">暂无趋势数据</div>
+              <div className="flex h-[220px] items-center justify-center text-muted-foreground text-xs">
+                暂无趋势数据
+              </div>
             ) : (
               <ChartContainer config={trendConfig} className="h-[220px] w-full">
                 <BarChart data={trendData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} maxBarSize={40}>
@@ -510,7 +543,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">严重度分布</CardTitle>
+            <CardTitle className="font-medium text-sm">严重度分布</CardTitle>
           </CardHeader>
           <CardContent>
             {severityData.length === 0 ? (
@@ -532,7 +565,15 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                         />
                       }
                     />
-                    <Pie data={severityData} dataKey="count" nameKey="severity" innerRadius={48} outerRadius={78} paddingAngle={1} strokeWidth={0}>
+                    <Pie
+                      data={severityData}
+                      dataKey="count"
+                      nameKey="severity"
+                      innerRadius={48}
+                      outerRadius={78}
+                      paddingAngle={1}
+                      strokeWidth={0}
+                    >
                       {severityData.map((entry) => (
                         <Cell key={entry.severity} fill={SEV_COLOR[entry.severity] ?? "var(--chart-3)"} />
                       ))}
@@ -543,8 +584,11 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                   {severityData.map((s) => (
                     <li key={s.severity} className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5">
-                        <span className="inline-block size-2 rounded-sm" style={{ background: SEV_COLOR[s.severity] }} />
-                        <span className="font-mono text-[10px] font-semibold tracking-wider">{s.severity}</span>
+                        <span
+                          className="inline-block size-2 rounded-sm"
+                          style={{ background: SEV_COLOR[s.severity] }}
+                        />
+                        <span className="font-mono font-semibold text-[10px] tracking-wider">{s.severity}</span>
                       </span>
                       <span className="font-mono tabular-nums">{fmtNum(s.count)}</span>
                     </li>
@@ -560,16 +604,39 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">CVSS × EPSS 风险象限</CardTitle>
+            <CardTitle className="font-medium text-sm">CVSS × EPSS 风险象限</CardTitle>
             <CardDescription className="text-xs">近 500 条双评分 CVE；红点=KEV 在野利用</CardDescription>
           </CardHeader>
           <CardContent>
             {overview && overview.scatter.length > 0 ? (
-              <ChartContainer config={{ kev: { label: "KEV", color: "var(--destructive)" }, other: { label: "其他", color: "var(--chart-1)" } }} className="h-[220px] w-full">
+              <ChartContainer
+                config={{
+                  kev: { label: "KEV", color: "var(--destructive)" },
+                  other: { label: "其他", color: "var(--chart-1)" },
+                }}
+                className="h-[220px] w-full"
+              >
                 <ScatterChart margin={{ top: 6, right: 8, bottom: 4, left: 0 }}>
                   <CartesianGrid />
-                  <XAxis dataKey="cvss" type="number" domain={[0, 10]} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} name="CVSS" />
-                  <YAxis dataKey="epss" type="number" domain={[0, 1]} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={36} name="EPSS" />
+                  <XAxis
+                    dataKey="cvss"
+                    type="number"
+                    domain={[0, 10]}
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                    name="CVSS"
+                  />
+                  <YAxis
+                    dataKey="epss"
+                    type="number"
+                    domain={[0, 1]}
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                    width={36}
+                    name="EPSS"
+                  />
                   <ZAxis range={[14, 14]} />
                   <RTooltip content={<ScatterTip />} />
                   <Scatter name="other" data={scatterOther} fill="var(--chart-1)" fillOpacity={0.45} />
@@ -577,14 +644,16 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                 </ScatterChart>
               </ChartContainer>
             ) : (
-              <div className="flex h-[220px] items-center justify-center text-muted-foreground text-xs">暂无 EPSS 评分数据（开启 EPSS 同步后出现）</div>
+              <div className="flex h-[220px] items-center justify-center text-muted-foreground text-xs">
+                暂无 EPSS 评分数据（开启 EPSS 同步后出现）
+              </div>
             )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">EPSS 利用概率分布</CardTitle>
+            <CardTitle className="font-medium text-sm">EPSS 利用概率分布</CardTitle>
           </CardHeader>
           <CardContent>
             <ChartContainer config={{ count: { label: "CVE", color: "var(--chart-2)" } }} className="h-[220px] w-full">
@@ -601,11 +670,14 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Top CWE 弱点</CardTitle>
+            <CardTitle className="font-medium text-sm">Top CWE 弱点</CardTitle>
           </CardHeader>
           <CardContent>
             {overview && overview.top_cwe.length > 0 ? (
-              <ChartContainer config={{ count: { label: "CVE", color: "var(--chart-3)" } }} className="h-[220px] w-full">
+              <ChartContainer
+                config={{ count: { label: "CVE", color: "var(--chart-3)" } }}
+                className="h-[220px] w-full"
+              >
                 <BarChart
                   data={overview.top_cwe.map((c) => ({ name: c.cwe.replace("CWE-", ""), full: c.cwe, count: c.count }))}
                   layout="vertical"
@@ -613,14 +685,23 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                   maxBarSize={14}
                 >
                   <XAxis type="number" hide />
-                  <YAxis dataKey="name" type="category" width={42} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+                  <YAxis
+                    dataKey="name"
+                    type="category"
+                    width={42}
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                  />
                   <ChartTooltip
                     cursor={false}
                     content={
                       <ChartTooltipContent
                         formatter={(value, _name, item) => (
                           <div className="flex w-full items-center justify-between gap-4">
-                            <span className="font-mono">{(item?.payload as { full?: string } | undefined)?.full ?? ""}</span>
+                            <span className="font-mono">
+                              {(item?.payload as { full?: string } | undefined)?.full ?? ""}
+                            </span>
                             <span className="font-mono font-semibold tabular-nums">{fmtNum(Number(value))}</span>
                           </div>
                         )}
@@ -631,7 +712,9 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                 </BarChart>
               </ChartContainer>
             ) : (
-              <div className="flex h-[220px] items-center justify-center text-muted-foreground text-xs">暂无 CWE 数据</div>
+              <div className="flex h-[220px] items-center justify-center text-muted-foreground text-xs">
+                暂无 CWE 数据
+              </div>
             )}
           </CardContent>
         </Card>
@@ -641,12 +724,15 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Top 受影响产品</CardTitle>
+            <CardTitle className="font-medium text-sm">Top 受影响产品</CardTitle>
             <CardDescription className="text-xs">按关联 CVE 数量（CPE 索引）</CardDescription>
           </CardHeader>
           <CardContent>
             {overview && overview.top_products.length > 0 ? (
-              <ChartContainer config={{ count: { label: "CVE", color: "var(--chart-1)" } }} className="h-[300px] w-full">
+              <ChartContainer
+                config={{ count: { label: "CVE", color: "var(--chart-1)" } }}
+                className="h-[300px] w-full"
+              >
                 <BarChart
                   data={overview.top_products.map((p) => ({
                     name: p.vendor ? `${p.vendor}/${p.product}` : p.product,
@@ -657,20 +743,29 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                   maxBarSize={12}
                 >
                   <XAxis type="number" hide />
-                  <YAxis dataKey="name" type="category" width={130} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+                  <YAxis
+                    dataKey="name"
+                    type="category"
+                    width={130}
+                    tick={{ fontSize: 10 }}
+                    tickLine={false}
+                    axisLine={false}
+                  />
                   <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
                   <Bar dataKey="count" fill="var(--color-count)" radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ChartContainer>
             ) : (
-              <div className="flex h-[300px] items-center justify-center text-muted-foreground text-xs">暂无产品数据</div>
+              <div className="flex h-[300px] items-center justify-center text-muted-foreground text-xs">
+                暂无产品数据
+              </div>
             )}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">最近进入 KEV 的在野利用漏洞</CardTitle>
+            <CardTitle className="font-medium text-sm">最近进入 KEV 的在野利用漏洞</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
@@ -693,16 +788,22 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                       onClick={() => setCveDetail(k.cve_id)}
                     >
                       <td className="py-1.5 pr-2 font-mono">{k.cve_id}</td>
-                      <td className="py-1.5 pr-2"><SeverityBadge severity={k.severity} /></td>
+                      <td className="py-1.5 pr-2">
+                        <SeverityBadge severity={k.severity} />
+                      </td>
                       <td className="py-1.5 pr-2 font-mono tabular-nums">{k.cvss_score?.toFixed(1) ?? "—"}</td>
-                      <td className="py-1.5 pr-2 font-mono tabular-nums">{k.epss != null ? (k.epss * 100).toFixed(1) + "%" : "—"}</td>
+                      <td className="py-1.5 pr-2 font-mono tabular-nums">
+                        {k.epss != null ? `${(k.epss * 100).toFixed(1)}%` : "—"}
+                      </td>
                       <td className="max-w-[220px] truncate py-1.5 pr-2 text-muted-foreground">{k.title}</td>
                       <td className="py-1.5 font-mono text-[11px]">{k.kev_date_added || "—"}</td>
                     </tr>
                   ))}
                   {(overview?.recent_kev ?? []).length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-3 text-muted-foreground">暂无 KEV 数据（同步 KEV 源后出现）</td>
+                      <td colSpan={6} className="py-3 text-muted-foreground">
+                        暂无 KEV 数据（同步 KEV 源后出现）
+                      </td>
                     </tr>
                   )}
                 </tbody>
@@ -716,7 +817,7 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
       <Card>
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-sm font-medium">CVE 检索</CardTitle>
+            <CardTitle className="font-medium text-sm">CVE 检索</CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative">
                 <SearchIcon className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -730,7 +831,10 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
               <select
                 className="h-7 rounded-md border bg-background px-2 text-xs"
                 value={severity}
-                onChange={(e) => { setSeverity(e.target.value); setPage(1); }}
+                onChange={(e) => {
+                  setSeverity(e.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">全部严重度</option>
                 <option value="CRITICAL">CRITICAL</option>
@@ -742,7 +846,10 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
               <select
                 className="h-7 rounded-md border bg-background px-2 text-xs"
                 value={days}
-                onChange={(e) => { setDays(Number(e.target.value)); setPage(1); }}
+                onChange={(e) => {
+                  setDays(Number(e.target.value));
+                  setPage(1);
+                }}
               >
                 <option value={0}>全部时间</option>
                 <option value={7}>近 7 天</option>
@@ -750,16 +857,17 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                 <option value={90}>近 90 天</option>
               </select>
               <label className="flex items-center gap-1.5 text-xs">
-                <input
-                  type="checkbox"
-                  className="size-3.5 accent-destructive"
+                <Checkbox
                   checked={kevOnly}
-                  onChange={(e) => { setKevOnly(e.target.checked); setPage(1); }}
+                  onCheckedChange={(v) => {
+                    setKevOnly(v === true);
+                    setPage(1);
+                  }}
                 />
                 仅 KEV
               </label>
-              <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-                <RefreshCwIcon className={"mr-1 size-3.5" + (loading ? " animate-spin" : "")} />
+              <Button variant="outline" size="sm" onClick={load} loading={loading} loadingLabel="刷新">
+                <RefreshCwIcon className="size-3.5" />
                 刷新
               </Button>
             </div>
@@ -788,11 +896,17 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
                     onClick={() => setCveDetail(it.cve_id)}
                   >
                     <td className="py-1.5 pr-2 font-mono">{it.cve_id}</td>
-                    <td className="py-1.5 pr-2"><SeverityBadge severity={it.severity} /></td>
+                    <td className="py-1.5 pr-2">
+                      <SeverityBadge severity={it.severity} />
+                    </td>
                     <td className="py-1.5 pr-2 font-mono tabular-nums">{it.cvss_score?.toFixed(1) ?? "—"}</td>
-                    <td className="py-1.5 pr-2 font-mono tabular-nums">{it.epss != null ? (it.epss * 100).toFixed(1) + "%" : "—"}</td>
+                    <td className="py-1.5 pr-2 font-mono tabular-nums">
+                      {it.epss != null ? `${(it.epss * 100).toFixed(1)}%` : "—"}
+                    </td>
                     <td className="py-1.5 pr-2">{it.kev ? <Badge variant="destructive">KEV</Badge> : "—"}</td>
-                    <td className="py-1.5 pr-2 font-mono text-[11px]">{it.published ? it.published.slice(0, 10) : "—"}</td>
+                    <td className="py-1.5 pr-2 font-mono text-[11px]">
+                      {it.published ? it.published.slice(0, 10) : "—"}
+                    </td>
                     <td className="max-w-[320px] truncate py-1.5 text-muted-foreground">{it.title}</td>
                   </tr>
                 ))}
@@ -816,13 +930,23 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
           <div className="mt-2 flex items-center justify-between text-muted-foreground text-xs">
             <span>共 {fmtNum(list?.total)} 条</span>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" disabled={page <= 1 || listLoading} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1 || listLoading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
                 <ChevronLeftIcon className="size-3.5" />
               </Button>
               <span className="font-mono tabular-nums">
                 {page} / {totalPages}
               </span>
-              <Button variant="outline" size="sm" disabled={page >= totalPages || listLoading} onClick={() => setPage((p) => p + 1)}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= totalPages || listLoading}
+                onClick={() => setPage((p) => p + 1)}
+              >
                 <ChevronRightIcon className="size-3.5" />
               </Button>
             </div>
@@ -830,24 +954,27 @@ function OverviewTab({ t }: { t: (k: string) => string }) {
         </CardContent>
       </Card>
 
-      <VulnDetailSheet cve={cveDetail} onOpenChange={(o) => { if (!o) setCveDetail(""); }} />
+      <VulnDetailSheet
+        cve={cveDetail}
+        onOpenChange={(o) => {
+          if (!o) setCveDetail("");
+        }}
+      />
     </div>
   );
 }
 
 // ── 配置页签：同步配置 + 源状态 + 模板仓（4zrecon + nuclei） + 连通性自检 ────
-function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallback: string) => string }) {
+function ConfigTab({ t }: { t: (k: string) => string }) {
   const [status, setStatus] = React.useState<VulnIntelStatus | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
-  const [saving, setSaving] = React.useState(false);
   const [syncing, setSyncing] = React.useState(false);
   const [cancelling, setCancelling] = React.useState(false);
   const [probing, setProbing] = React.useState(false);
   const [probeRows, setProbeRows] = React.useState<ProbeRow[]>([]);
 
   const [recon, setRecon] = React.useState<ReconStatus | null>(null);
-  const [reconSaving, setReconSaving] = React.useState(false);
   const [reconSyncing, setReconSyncing] = React.useState(false);
   const [rRepo, setRRepo] = React.useState("");
   const [rRef, setRRef] = React.useState("");
@@ -901,8 +1028,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
   }, []);
   React.useEffect(loadRecon, [loadRecon]);
 
-  const saveConfig = async () => {
-    setSaving(true);
+  const saveConfigAction = useSaveAction(async () => {
     try {
       await api.vulnintelSaveConfig({
         enabled: status?.enabled,
@@ -917,11 +1043,10 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       toast.success("配置已保存，下一轮同步生效");
       load();
     } catch (e) {
-      toast.error("保存失败: " + e);
-    } finally {
-      setSaving(false);
+      toast.error(`保存失败: ${e}`);
+      throw e;
     }
-  };
+  });
 
   const syncNow = async () => {
     setSyncing(true);
@@ -929,7 +1054,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       await api.vulnintelSyncNow();
       toast.success("已触发同步，稍后刷新查看水位");
     } catch (e) {
-      toast.error("触发失败: " + e);
+      toast.error(`触发失败: ${e}`);
     } finally {
       setSyncing(false);
     }
@@ -941,7 +1066,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       await api.vulnintelSyncCancel();
       toast.success("已发出中断请求，正在收尾");
     } catch (e) {
-      toast.error("中断失败: " + e);
+      toast.error(`中断失败: ${e}`);
     } finally {
       setCancelling(false);
     }
@@ -956,7 +1081,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       if (bad === 0) toast.success("所有数据源连通正常");
       else toast.warning(`${bad} 个数据源不可用，展开看修复建议`);
     } catch (e) {
-      toast.error("检测失败: " + e);
+      toast.error(`检测失败: ${e}`);
     } finally {
       setProbing(false);
     }
@@ -968,12 +1093,11 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       toast.success(on ? "已开启同步" : "已关闭同步");
       load();
     } catch (e) {
-      toast.error("设置失败: " + e);
+      toast.error(`设置失败: ${e}`);
     }
   };
 
-  const saveRecon = async () => {
-    setReconSaving(true);
+  const saveReconAction = useSaveAction(async () => {
     try {
       await api.reconSaveConfig({
         repo: rRepo.trim(),
@@ -985,11 +1109,10 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       toast.success("模板仓配置已保存，下一趟同步生效");
       loadRecon();
     } catch (e) {
-      toast.error("保存失败: " + e);
-    } finally {
-      setReconSaving(false);
+      toast.error(`保存失败: ${e}`);
+      throw e;
     }
-  };
+  });
 
   const reconSyncNow = async () => {
     setReconSyncing(true);
@@ -998,7 +1121,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       toast.success("已触发模板同步（含 nuclei/），稍后刷新查看状态");
       setTimeout(loadRecon, 1500);
     } catch (e) {
-      toast.error("触发失败: " + e);
+      toast.error(`触发失败: ${e}`);
     } finally {
       setReconSyncing(false);
     }
@@ -1010,17 +1133,17 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       toast.success("已发出中断请求");
       setTimeout(loadRecon, 800);
     } catch (e) {
-      toast.error("中断失败: " + e);
+      toast.error(`中断失败: ${e}`);
     }
   };
 
   const reconRollback = async () => {
     try {
       const r = await api.reconRollback();
-      toast.success(`已触发回退${r.commit ? " → " + shortSHA(r.commit) : ""}`);
+      toast.success(`已触发回退${r.commit ? ` → ${shortSHA(r.commit)}` : ""}`);
       setTimeout(loadRecon, 1500);
     } catch (e) {
-      toast.error("回退失败: " + e);
+      toast.error(`回退失败: ${e}`);
     }
   };
 
@@ -1034,7 +1157,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
         <CardHeader className="pb-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-sm font-medium">{t("vi.syncStatus")}</CardTitle>
+              <CardTitle className="font-medium text-sm">{t("vi.syncStatus")}</CardTitle>
               {status && (
                 <Badge variant={status.enabled ? "default" : "secondary"}>
                   {status.enabled ? t("vi.syncOn") : t("vi.syncOff")}
@@ -1048,22 +1171,29 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={probe} disabled={probing}>
-                <PlugZapIcon className={"mr-1 size-4" + (probing ? " animate-pulse" : "")} />
+              <Button variant="outline" size="sm" onClick={probe} loading={probing} loadingLabel={t("vi.testConn")}>
+                <PlugZapIcon className="size-4" />
                 {t("vi.testConn")}
               </Button>
               {status?.sync_running && (
-                <Button variant="outline" size="sm" className="text-destructive" onClick={cancelSync} disabled={cancelling}>
-                  <SquareIcon className="mr-1 size-4" />
-                  {cancelling ? t("vi.stopping") : t("vi.stopSync")}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive"
+                  onClick={cancelSync}
+                  loading={cancelling}
+                  loadingLabel={t("vi.stopping")}
+                >
+                  <SquareIcon className="size-4" />
+                  {t("vi.stopSync")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={syncNow} disabled={syncing}>
-                <RefreshCwIcon className={"mr-1 size-4" + (syncing ? " animate-spin" : "")} />
+              <Button variant="outline" size="sm" onClick={syncNow} loading={syncing} loadingLabel={t("vi.syncNow")}>
+                <RefreshCwIcon className="size-4" />
                 {t("vi.syncNow")}
               </Button>
-              <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-                <RefreshCwIcon className={"mr-1 size-4" + (loading ? " animate-spin" : "")} />
+              <Button variant="outline" size="sm" onClick={load} loading={loading} loadingLabel={t("common.refresh")}>
+                <RefreshCwIcon className="size-4" />
                 {t("common.refresh")}
               </Button>
             </div>
@@ -1102,9 +1232,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
                               有错误
                             </Badge>
                             <p className="max-w-xl text-muted-foreground text-xs">{s.last_error}</p>
-                            {s.error_hint && (
-                              <p className="max-w-xl text-xs text-warning">建议：{s.error_hint}</p>
-                            )}
+                            {s.error_hint && <p className="max-w-xl text-warning text-xs">建议：{s.error_hint}</p>}
                           </div>
                         ) : (
                           <Badge variant="default">{t("vi.ok")}</Badge>
@@ -1121,7 +1249,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium">{t("vi.syncConfig")}</CardTitle>
+          <CardTitle className="font-medium text-sm">{t("vi.syncConfig")}</CardTitle>
           <CardDescription className="text-xs">
             凭据只写不读：留空表示保持当前值不变。改完点「{t("vi.saveConfig")}」，下一轮同步生效。
           </CardDescription>
@@ -1218,22 +1346,28 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
             </div>
           </div>
           <div className="flex justify-end">
-            <Button size="sm" onClick={saveConfig} disabled={saving}>
-              <SaveIcon className="mr-1 size-4" />
-              {t("vi.saveConfig")}
-            </Button>
+            <SaveButton
+              action={saveConfigAction}
+              label={
+                <>
+                  <SaveIcon className="size-4" />
+                  {t("vi.saveConfig")}
+                </>
+              }
+              size="sm"
+            />
           </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-sm font-medium">
+          <CardTitle className="flex items-center gap-2 font-medium text-sm">
             <FolderGitIcon className="size-4" /> 模板仓（4zrecon：指纹 / POC / 知识 / nuclei 模板）
           </CardTitle>
           <CardDescription className="text-xs">
-            一个仓统一管理：fingers/ pocs/ entries/ aliases/ + nuclei/（官方 nuclei-templates 镜像）。
-            按 commit 同步；token 只写不读。
+            一个仓统一管理：fingers/ pocs/ entries/ aliases/ + nuclei/（官方 nuclei-templates 镜像）。 按 commit
+            同步；token 只写不读。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -1243,7 +1377,8 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {recon.engine.loaded ? (
                   <Badge variant="default">
-                    引擎已加载 · 指纹 {recon.engine.fingers.toLocaleString()} · POC {recon.engine.pocs.toLocaleString()} · 知识 {recon.engine.entries.toLocaleString()}
+                    引擎已加载 · 指纹 {recon.engine.fingers.toLocaleString()} · POC {recon.engine.pocs.toLocaleString()}{" "}
+                    · 知识 {recon.engine.entries.toLocaleString()}
                   </Badge>
                 ) : (
                   <Badge variant="secondary">引擎未加载</Badge>
@@ -1255,7 +1390,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
                   </Badge>
                 )}
                 {recon.sync.commit && (
-                  <span className="text-muted-foreground font-mono">
+                  <span className="font-mono text-muted-foreground">
                     commit {shortSHA(recon.sync.commit)} · {recon.sync.file_count} 文件
                   </span>
                 )}
@@ -1263,7 +1398,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
                   <span className="text-muted-foreground">上次同步 {fmtTime(recon.sync.synced_at)}</span>
                 )}
                 {recon.sync.previous_commit && (
-                  <span className="text-muted-foreground font-mono">可回退 {shortSHA(recon.sync.previous_commit)}</span>
+                  <span className="font-mono text-muted-foreground">可回退 {shortSHA(recon.sync.previous_commit)}</span>
                 )}
               </div>
               {(recon.engine.error || recon.sync.state_error) && (
@@ -1274,26 +1409,62 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
               )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="recon-repo" className="text-xs">模板仓（owner/repo 或 GitHub URL）</Label>
-                  <Input id="recon-repo" value={rRepo} onChange={(e) => setRRepo(e.target.value)} placeholder={recon.defaults.repo} />
+                  <Label htmlFor="recon-repo" className="text-xs">
+                    模板仓（owner/repo 或 GitHub URL）
+                  </Label>
+                  <Input
+                    id="recon-repo"
+                    value={rRepo}
+                    onChange={(e) => setRRepo(e.target.value)}
+                    placeholder={recon.defaults.repo}
+                  />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="recon-ref" className="text-xs">分支 / tag（留空=默认分支）</Label>
-                  <Input id="recon-ref" value={rRef} onChange={(e) => setRRef(e.target.value)} placeholder={recon.defaults.ref} />
+                  <Label htmlFor="recon-ref" className="text-xs">
+                    分支 / tag（留空=默认分支）
+                  </Label>
+                  <Input
+                    id="recon-ref"
+                    value={rRef}
+                    onChange={(e) => setRRef(e.target.value)}
+                    placeholder={recon.defaults.ref}
+                  />
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="recon-token" className="text-xs">
-                    GitHub Token{recon.config.token_set ? "（已配置）" : "（未配置，留空回退漏洞情报 token / 环境变量）"}
+                    GitHub Token
+                    {recon.config.token_set ? "（已配置）" : "（未配置，留空回退漏洞情报 token / 环境变量）"}
                   </Label>
-                  <Input id="recon-token" type="password" value={rToken} onChange={(e) => setRToken(e.target.value)} placeholder={recon.config.token_set ? "••••••••" : "ghp_...（读私有仓用）"} />
+                  <Input
+                    id="recon-token"
+                    type="password"
+                    value={rToken}
+                    onChange={(e) => setRToken(e.target.value)}
+                    placeholder={recon.config.token_set ? "••••••••" : "ghp_...（读私有仓用）"}
+                  />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="recon-proxy" className="text-xs">同步代理（留空=跟随漏洞情报/维护代理）</Label>
-                  <Input id="recon-proxy" value={rProxy} onChange={(e) => setRProxy(e.target.value)} placeholder={recon.config.maintenance_proxy || "http://proxy.example:3128"} />
+                  <Label htmlFor="recon-proxy" className="text-xs">
+                    同步代理（留空=跟随漏洞情报/维护代理）
+                  </Label>
+                  <Input
+                    id="recon-proxy"
+                    value={rProxy}
+                    onChange={(e) => setRProxy(e.target.value)}
+                    placeholder={recon.config.maintenance_proxy || "http://proxy.example:3128"}
+                  />
                 </div>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="recon-interval" className="text-xs">自动检查间隔（分钟，0=仅手动）</Label>
-                  <Input id="recon-interval" type="number" min={0} value={rInterval} onChange={(e) => setRInterval(Math.max(0, Number(e.target.value) || 0))} />
+                  <Label htmlFor="recon-interval" className="text-xs">
+                    自动检查间隔（分钟，0=仅手动）
+                  </Label>
+                  <Input
+                    id="recon-interval"
+                    type="number"
+                    min={0}
+                    value={rInterval}
+                    onChange={(e) => setRInterval(Math.max(0, Number(e.target.value) || 0))}
+                  />
                 </div>
                 <div className="grid gap-1.5">
                   <Label className="text-xs">nuclei 模板树（随模板仓 nuclei/ 同步）</Label>
@@ -1304,12 +1475,26 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" onClick={saveRecon} disabled={reconSaving}>
-                  <SaveIcon className="mr-1 size-4" />
-                  {reconSaving ? "保存中…" : "保存模板仓配置"}
-                </Button>
-                <Button variant="outline" size="sm" onClick={reconSyncNow} disabled={reconSyncing || recon.sync.running}>
-                  <RefreshCwIcon className={"mr-1 size-4" + (reconSyncing ? " animate-spin" : "")} />
+                <SaveButton
+                  action={saveReconAction}
+                  label={
+                    <>
+                      <SaveIcon className="size-4" />
+                      保存模板仓配置
+                    </>
+                  }
+                  loadingLabel="保存中…"
+                  size="sm"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={reconSyncNow}
+                  disabled={recon.sync.running}
+                  loading={reconSyncing}
+                  loadingLabel="立即同步模板"
+                >
+                  <RefreshCwIcon className="size-4" />
                   立即同步模板
                 </Button>
                 {recon.sync.running && (
@@ -1337,7 +1522,7 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
       {probeRows.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium">
+            <CardTitle className="flex items-center gap-2 font-medium text-sm">
               <ActivityIcon className="size-4" /> {t("vi.connCheck")}
             </CardTitle>
           </CardHeader>
@@ -1381,14 +1566,14 @@ function ConfigTab({ t, tf }: { t: (k: string) => string; tf: (k: string, fallba
 }
 
 export default function VulnintelPage() {
-  const { t, tf } = useT();
+  const { t } = useT();
   const [tab, setTab] = React.useState("overview");
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ShieldAlertIcon className="size-5" />
-          <h1 className="text-lg font-semibold">{t("vi.title")}</h1>
+          <ShieldAlertIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+          <h1 className="font-semibold text-lg">{t("vi.title")}</h1>
         </div>
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
@@ -1397,7 +1582,7 @@ export default function VulnintelPage() {
           </TabsList>
         </Tabs>
       </div>
-      {tab === "overview" ? <OverviewTab t={t} /> : <ConfigTab t={t} tf={tf} />}
+      {tab === "overview" ? <OverviewTab t={t} /> : <ConfigTab t={t} />}
     </div>
   );
 }

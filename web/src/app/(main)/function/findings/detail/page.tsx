@@ -26,6 +26,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
@@ -111,8 +112,12 @@ function FindingRegressionCard({ findingId, readOnly }: { findingId: string; rea
             {reg.last_note ? <p className="text-muted-foreground text-xs">{reg.last_note}</p> : null}
             <div className="flex flex-wrap items-center gap-3">
               {!safe ? (
-                <label className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={allowWrite} onChange={(e) => setAllowWrite(e.target.checked)} />
+                <label htmlFor="allow-write-replay" className="flex items-center gap-2 text-xs">
+                  <Checkbox
+                    id="allow-write-replay"
+                    checked={allowWrite}
+                    onCheckedChange={(v) => setAllowWrite(v === true)}
+                  />
                   允许重放状态变更请求（{reg.method}）
                 </label>
               ) : null}
@@ -579,17 +584,17 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
               {candidates.map((a) => {
                 const checked = pickSelected.includes(a.id);
                 return (
-                  <label
+                  <div
                     key={a.id}
                     className={`relative flex cursor-pointer flex-col overflow-hidden rounded-md border text-left ${
                       checked ? "ring-2 ring-primary" : ""
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      className="absolute top-1.5 left-1.5 z-10 size-4 accent-primary"
+                    <Checkbox
+                      aria-label="选择该附件"
+                      className="absolute top-1.5 left-1.5 z-10 rounded bg-black/55"
                       checked={checked}
-                      onChange={() =>
+                      onCheckedChange={() =>
                         setPickSelected((cur) => (cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id]))
                       }
                     />
@@ -620,7 +625,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                       {a.kind === "image" ? "" : `${docLabel(a)} · `}
                       {a.name}
                     </span>
-                  </label>
+                  </div>
                 );
               })}
             </div>

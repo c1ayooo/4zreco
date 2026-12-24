@@ -236,14 +236,11 @@ function Composer({
               size="icon"
               variant="ghost"
               onClick={() => fileInputRef.current?.click()}
-              disabled={disabled || uploading}
-              title="上传文件"
+              loading={uploading}
+              disabled={disabled}
+              title={uploading ? "上传中…" : "上传文件"}
             >
-              {uploading ? (
-                <Loader2Icon className="size-4 motion-safe:animate-spin" />
-              ) : (
-                <PaperclipIcon className="size-4" />
-              )}
+              <PaperclipIcon className="size-4" />
             </Button>
           </>
         )}

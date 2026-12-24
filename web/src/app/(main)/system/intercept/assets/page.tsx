@@ -5,6 +5,8 @@ import * as React from "react";
 import { BanIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -93,7 +95,9 @@ export default function AssetInterceptPage() {
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<AssetInterceptRule | null>(null);
   const [form, setForm] = React.useState<RuleForm>(defaultForm());
-  const [saving, setSaving] = React.useState(false);
+  const { attempted, markAttempted } = useAttempt();
+  // 与 frontValidate 同源的实时校验：渲染期算出错误，内联展示（文案逐字一致）。
+  const patternError = frontValidate(form);
 
   const load = React.useCallback(async () => {
     try {
@@ -125,14 +129,12 @@ export default function AssetInterceptPage() {
     setOpen(true);
   }
 
-  async function handleSave() {
-    const err = frontValidate(form);
-    if (err) {
-      toast.error(err);
-      return;
+  const saveAction = useSaveAction(async () => {
+    if (frontValidate(form)) {
+      markAttempted();
+      throw new Error("invalid");
     }
     const payload = { ...form, pattern: form.pattern.trim() };
-    setSaving(true);
     try {
       if (editing) {
         await api.updateAssetInterceptRule(editing.id, payload);
@@ -145,10 +147,9 @@ export default function AssetInterceptPage() {
       await load();
     } catch (e) {
       toast.error((e as Error).message);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function handleDelete(rule: AssetInterceptRule) {
     const ok = await confirm({
@@ -182,7 +183,7 @@ export default function AssetInterceptPage() {
     <div className="flex flex-1 flex-col gap-5 p-6">
       {/* header */}
       <div className="flex items-center gap-2.5">
-        <BanIcon className="h-5 w-5 shrink-0" />
+        <BanIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <div>
           <h1 className="font-semibold text-lg leading-tight">资产拦截</h1>
         </div>
@@ -278,73 +279,75 @@ export default function AssetInterceptPage() {
             <SheetDescription className="text-xs">命中此规则的目标资产会被全局拦截</SheetDescription>
           </SheetHeader>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-            <Field label="匹配类型">
-              <Select value={form.kind} onValueChange={(v) => set({ kind: v as AssetInterceptKind })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {KIND_GROUPS.map((g) => (
-                    <React.Fragment key={g}>
-                      <div className="px-2 py-1 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                        {g}
-                      </div>
-                      {KIND_OPTIONS.filter((o) => o.group === g).map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </React.Fragment>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+          <AttemptProvider attempted={attempted}>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+              <Field label="匹配类型">
+                <Select value={form.kind} onValueChange={(v) => set({ kind: v as AssetInterceptKind })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {KIND_GROUPS.map((g) => (
+                      <React.Fragment key={g}>
+                        <div className="px-2 py-1 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+                          {g}
+                        </div>
+                        {KIND_OPTIONS.filter((o) => o.group === g).map((o) => (
+                          <SelectItem key={o.value} value={o.value}>
+                            {o.label}
+                          </SelectItem>
+                        ))}
+                      </React.Fragment>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
 
-            <Field
-              label="匹配内容"
-              hint={
-                form.kind === "cidr"
-                  ? "CIDR 网段，形如 192.168.0.0/16"
-                  : form.kind.startsWith("fuzzy_")
-                    ? "模糊匹配：目标包含此内容即命中"
-                    : "全等匹配：目标需与此内容完全一致"
-              }
-            >
-              <Input
-                placeholder={placeholder}
-                value={form.pattern}
-                onChange={(e) => set({ pattern: e.target.value })}
-              />
-            </Field>
+              <Field label="匹配内容">
+                <ValidatedField
+                  error={patternError}
+                  hint={
+                    form.kind === "cidr"
+                      ? "CIDR 网段，形如 192.168.0.0/16"
+                      : form.kind.startsWith("fuzzy_")
+                        ? "模糊匹配：目标包含此内容即命中"
+                        : "全等匹配：目标需与此内容完全一致"
+                  }
+                >
+                  <Input
+                    placeholder={placeholder}
+                    value={form.pattern}
+                    onChange={(e) => set({ pattern: e.target.value })}
+                  />
+                </ValidatedField>
+              </Field>
 
-            <Field label="备注（可选）">
-              <Textarea
-                placeholder="说明这条规则的用途"
-                value={form.note}
-                onChange={(e) => set({ note: e.target.value })}
-                rows={2}
-                className="resize-none"
-              />
-            </Field>
+              <Field label="备注（可选）">
+                <Textarea
+                  placeholder="说明这条规则的用途"
+                  value={form.note}
+                  onChange={(e) => set({ note: e.target.value })}
+                  rows={2}
+                  className="resize-none"
+                />
+              </Field>
 
-            <Separator />
+              <Separator />
 
-            <div className="flex items-center gap-3">
-              <Switch id="asset-rule-enabled" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} />
-              <Label htmlFor="asset-rule-enabled" className="cursor-pointer">
-                启用此规则
-              </Label>
+              <div className="flex items-center gap-3">
+                <Switch id="asset-rule-enabled" checked={form.enabled} onCheckedChange={(v) => set({ enabled: v })} />
+                <Label htmlFor="asset-rule-enabled" className="cursor-pointer">
+                  启用此规则
+                </Label>
+              </div>
             </div>
-          </div>
+          </AttemptProvider>
 
           <SheetFooter className="flex-row justify-end gap-2 border-t px-6 py-4">
             <Button variant="outline" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button onClick={handleSave} disabled={saving}>
-              {saving ? "保存中…" : "保存"}
-            </Button>
+            <SaveButton action={saveAction} label="保存" />
           </SheetFooter>
         </SheetContent>
       </Sheet>

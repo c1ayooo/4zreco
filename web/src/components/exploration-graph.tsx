@@ -649,7 +649,7 @@ function ExplorationGraphInner({
           nodeBorderRadius={4}
         />
         <Panel position="top-left">
-          <div className="flex flex-col gap-2.5 rounded-lg border bg-card/95 p-3 text-xs shadow-sm backdrop-blur">
+          <div className="flex flex-col gap-2.5 rounded-lg border border-hairline bg-card p-3 text-xs shadow-sm">
             {isEmpty && <span className="text-muted-foreground">{emptyHint}</span>}
             <div className="flex flex-wrap gap-x-3 gap-y-1.5">
               {(["begin", "goal", "intent", "fact", "finding", "hint", "digest"] as ExploreKind[]).map((k) => {

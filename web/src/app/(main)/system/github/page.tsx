@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -180,8 +182,14 @@ export default function GithubIntelPage() {
               <SquareIcon /> 取消
             </Button>
           ) : null}
-          <Button size="sm" onClick={runNow} disabled={!meta || meta.running}>
-            {meta?.running ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlayIcon />} 立即运行
+          <Button
+            size="sm"
+            onClick={runNow}
+            disabled={!meta || meta.running}
+            loading={!!meta?.running}
+            loadingLabel="运行中…"
+          >
+            <PlayIcon /> 立即运行
           </Button>
           <Button variant="ghost" size="icon" aria-label="刷新" onClick={reloadMeta}>
             <RefreshCwIcon />
@@ -810,11 +818,11 @@ function RuleDialog({
   const [pattern, setPattern] = React.useState("");
   const [entropy, setEntropy] = React.useState("0");
   const [enabled, setEnabled] = React.useState(true);
-  const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [sample, setSample] = React.useState("");
   const [hits, setHits] = React.useState<{ rule_name: string; match: string; line: number }[] | null>(null);
   const [testing, setTesting] = React.useState(false);
+  const { attempted, markAttempted } = useAttempt();
 
   React.useEffect(() => {
     if (!open) return;
@@ -829,8 +837,8 @@ function RuleDialog({
     setSample("");
   }, [open, rule]);
 
-  async function save() {
-    setSaving(true);
+  const saveAction = useSaveAction(async () => {
+    markAttempted();
     setError(null);
     const payload = {
       name: name.trim(),
@@ -851,10 +859,9 @@ function RuleDialog({
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function test() {
     setTesting(true);
@@ -876,112 +883,115 @@ function RuleDialog({
           <DialogTitle>{isEdit ? "编辑规则" : "新建规则"}</DialogTitle>
           <DialogDescription>正则使用 Go RE2 语法；熵阈值用于过滤随机串误报，0 表示不做熵校验。</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="gh-rule-name">名称</Label>
-              <Input id="gh-rule-name" value={name} onChange={(e) => setName(e.target.value)} />
+        <AttemptProvider attempted={attempted}>
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="gh-rule-name">名称</Label>
+                <Input id="gh-rule-name" value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="gh-rule-cat">类别</Label>
+                <Select value={category} onValueChange={setCategory}>
+                  <SelectTrigger id="gh-rule-cat">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="credential">凭据</SelectItem>
+                    <SelectItem value="asset">资产</SelectItem>
+                    <SelectItem value="keyword">关键词</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="gh-rule-sev">级别</Label>
+                <Select value={severity} onValueChange={setSeverity}>
+                  <SelectTrigger id="gh-rule-sev">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="critical">严重</SelectItem>
+                    <SelectItem value="high">高危</SelectItem>
+                    <SelectItem value="medium">中危</SelectItem>
+                    <SelectItem value="low">低危</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="gh-rule-entropy">熵阈值（0-8）</Label>
+                <Input
+                  id="gh-rule-entropy"
+                  type="number"
+                  min="0"
+                  max="8"
+                  step="0.1"
+                  value={entropy}
+                  onChange={(e) => setEntropy(e.target.value)}
+                />
+              </div>
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="gh-rule-cat">类别</Label>
-              <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger id="gh-rule-cat">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="credential">凭据</SelectItem>
-                  <SelectItem value="asset">资产</SelectItem>
-                  <SelectItem value="keyword">关键词</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="gh-rule-sev">级别</Label>
-              <Select value={severity} onValueChange={setSeverity}>
-                <SelectTrigger id="gh-rule-sev">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="critical">严重</SelectItem>
-                  <SelectItem value="high">高危</SelectItem>
-                  <SelectItem value="medium">中危</SelectItem>
-                  <SelectItem value="low">低危</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="gh-rule-entropy">熵阈值（0-8）</Label>
-              <Input
-                id="gh-rule-entropy"
-                type="number"
-                min="0"
-                max="8"
-                step="0.1"
-                value={entropy}
-                onChange={(e) => setEntropy(e.target.value)}
+              <Label htmlFor="gh-rule-pattern">正则</Label>
+              <Textarea
+                id="gh-rule-pattern"
+                value={pattern}
+                onChange={(e) => setPattern(e.target.value)}
+                className="font-mono text-xs"
+                rows={3}
               />
             </div>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="gh-rule-pattern">正则</Label>
-            <Textarea
-              id="gh-rule-pattern"
-              value={pattern}
-              onChange={(e) => setPattern(e.target.value)}
-              className="font-mono text-xs"
-              rows={3}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch id="gh-rule-enabled" checked={enabled} onCheckedChange={setEnabled} />
-            <Label htmlFor="gh-rule-enabled">启用</Label>
-          </div>
-
-          <div className="rounded-lg border border-dashed p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-medium text-muted-foreground text-xs">样本试跑（不保存）</span>
-              <Button variant="outline" size="xs" onClick={() => void test()} disabled={testing || !pattern || !sample}>
-                {testing ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 试跑
-              </Button>
+            <div className="flex items-center gap-2">
+              <Switch id="gh-rule-enabled" checked={enabled} onCheckedChange={setEnabled} />
+              <Label htmlFor="gh-rule-enabled">启用</Label>
             </div>
-            <Textarea
-              value={sample}
-              onChange={(e) => setSample(e.target.value)}
-              placeholder="粘贴一段样本文本，验证正则能否命中"
-              rows={3}
-              className="font-mono text-xs"
-            />
-            {hits !== null ? (
-              <div className="mt-2 space-y-1 text-xs">
-                {hits.length === 0 ? (
-                  <p className="text-muted-foreground">没有命中。正则太严或样本不含目标格式。</p>
-                ) : (
-                  hits.slice(0, 10).map((h, i) => (
-                    <p key={i} className="break-all font-mono">
-                      <span className="text-muted-foreground">行 {h.line}：</span>
-                      {h.match}
-                    </p>
-                  ))
-                )}
-              </div>
-            ) : null}
-          </div>
 
-          {error ? (
-            <p className="text-destructive text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
+            <div className="rounded-lg bg-surface-2/50 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-medium text-muted-foreground text-xs">样本试跑（不保存）</span>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => void test()}
+                  disabled={!pattern || !sample}
+                  loading={testing}
+                  loadingLabel="试跑中…"
+                >
+                  试跑
+                </Button>
+              </div>
+              <Textarea
+                value={sample}
+                onChange={(e) => setSample(e.target.value)}
+                placeholder="粘贴一段样本文本，验证正则能否命中"
+                rows={3}
+                className="font-mono text-xs"
+              />
+              {hits !== null ? (
+                <div className="mt-2 space-y-1 text-xs">
+                  {hits.length === 0 ? (
+                    <p className="text-muted-foreground">没有命中。正则太严或样本不含目标格式。</p>
+                  ) : (
+                    hits.slice(0, 10).map((h, i) => (
+                      <p key={i} className="break-all font-mono">
+                        <span className="text-muted-foreground">行 {h.line}：</span>
+                        {h.match}
+                      </p>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {error ? <ValidatedField error={error} /> : null}
+          </div>
+        </AttemptProvider>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={() => void save()} disabled={saving || !name.trim() || !pattern.trim()}>
-            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存
-          </Button>
+          <SaveButton action={saveAction} label="保存" disabled={!name.trim() || !pattern.trim()} />
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1158,8 +1168,8 @@ function QueryDialog({
   const [kind, setKind] = React.useState<GithubQueryKind>("code");
   const [limit, setLimit] = React.useState("20");
   const [notify, setNotify] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const { attempted, markAttempted } = useAttempt();
 
   React.useEffect(() => {
     if (!open) return;
@@ -1171,8 +1181,8 @@ function QueryDialog({
     setError(null);
   }, [open, query]);
 
-  async function save() {
-    setSaving(true);
+  const saveAction = useSaveAction(async () => {
+    markAttempted();
     setError(null);
     const payload: GithubQueryInput = {
       name: name.trim(),
@@ -1192,10 +1202,9 @@ function QueryDialog({
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -1204,66 +1213,62 @@ function QueryDialog({
           <DialogTitle>{isEdit ? "编辑查询" : "新建查询"}</DialogTitle>
           <DialogDescription>语法原样传给 GitHub 检索，如：AES key filename:.env language:yaml</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="gh-q-name">名称</Label>
-            <Input id="gh-q-name" value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="gh-q-syntax">检索语法</Label>
-            <Textarea
-              id="gh-q-syntax"
-              value={syntax}
-              onChange={(e) => setSyntax(e.target.value)}
-              rows={2}
-              className="font-mono text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+        <AttemptProvider attempted={attempted}>
+          <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="gh-q-kind">类型</Label>
-              <Select value={kind} onValueChange={(v) => setKind(v as GithubQueryKind)}>
-                <SelectTrigger id="gh-q-kind">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(KIND_LABEL) as GithubQueryKind[]).map((k) => (
-                    <SelectItem key={k} value={k}>
-                      {KIND_LABEL[k]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="gh-q-name">名称</Label>
+              <Input id="gh-q-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="gh-q-limit">单轮上限（1-100）</Label>
-              <Input
-                id="gh-q-limit"
-                type="number"
-                min="1"
-                max="100"
-                value={limit}
-                onChange={(e) => setLimit(e.target.value)}
+              <Label htmlFor="gh-q-syntax">检索语法</Label>
+              <Textarea
+                id="gh-q-syntax"
+                value={syntax}
+                onChange={(e) => setSyntax(e.target.value)}
+                rows={2}
+                className="font-mono text-xs"
               />
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="gh-q-kind">类型</Label>
+                <Select value={kind} onValueChange={(v) => setKind(v as GithubQueryKind)}>
+                  <SelectTrigger id="gh-q-kind">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(KIND_LABEL) as GithubQueryKind[]).map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {KIND_LABEL[k]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="gh-q-limit">单轮上限（1-100）</Label>
+                <Input
+                  id="gh-q-limit"
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={limit}
+                  onChange={(e) => setLimit(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch id="gh-q-notify" checked={notify} onCheckedChange={setNotify} />
+              <Label htmlFor="gh-q-notify">命中时发送通知</Label>
+            </div>
+            {error ? <ValidatedField error={error} /> : null}
           </div>
-          <div className="flex items-center gap-2">
-            <Switch id="gh-q-notify" checked={notify} onCheckedChange={setNotify} />
-            <Label htmlFor="gh-q-notify">命中时发送通知</Label>
-          </div>
-          {error ? (
-            <p className="text-destructive text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
+        </AttemptProvider>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button onClick={() => void save()} disabled={saving || !name.trim() || !syntax.trim()}>
-            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存
-          </Button>
+          <SaveButton action={saveAction} label="保存" disabled={!name.trim() || !syntax.trim()} />
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1279,11 +1284,9 @@ function TokensPanel({
 }) {
   const [label, setLabel] = React.useState("");
   const [token, setToken] = React.useState("");
-  const [adding, setAdding] = React.useState(false);
   const [deleteTarget, setDeleteTarget] = React.useState<string | null>(null);
 
-  async function add() {
-    setAdding(true);
+  const addAction = useSaveAction(async () => {
     try {
       await api.githubSaveTokens({ add: [{ label: label.trim(), token: token.trim() }] });
       toast.success("令牌已加入池");
@@ -1292,10 +1295,9 @@ function TokensPanel({
       reloadMeta();
     } catch (e) {
       toast.error(`添加失败：${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setAdding(false);
+      throw e;
     }
-  }
+  });
 
   async function remove(labelId: string) {
     setDeleteTarget(null);
@@ -1342,9 +1344,16 @@ function TokensPanel({
             placeholder="GitHub Personal Access Token"
             className="flex-1"
           />
-          <Button onClick={() => void add()} disabled={adding || !label.trim() || !token.trim()}>
-            {adding ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlusIcon />} 加入
-          </Button>
+          <SaveButton
+            action={addAction}
+            label={
+              <>
+                <PlusIcon /> 加入
+              </>
+            }
+            successLabel="已加入"
+            disabled={!label.trim() || !token.trim()}
+          />
         </div>
         {tokens.items.length === 0 ? (
           <p className="text-muted-foreground text-xs">还没有令牌。没有令牌时检索会走匿名限额，很快耗尽。</p>
@@ -1412,7 +1421,6 @@ function TokensPanel({
 function MonitorSettingsPanel({ meta, reloadMeta }: { meta: GithubMeta | null; reloadMeta: () => void }) {
   const [enabled, setEnabled] = React.useState(false);
   const [interval, setInterval] = React.useState("60");
-  const [saving, setSaving] = React.useState(false);
   const [confirmReset, setConfirmReset] = React.useState(false);
   const [dirty, setDirty] = React.useState(false);
 
@@ -1422,8 +1430,7 @@ function MonitorSettingsPanel({ meta, reloadMeta }: { meta: GithubMeta | null; r
     setInterval(String(meta.interval_minutes));
   }, [meta, dirty]);
 
-  async function save() {
-    setSaving(true);
+  const saveAction = useSaveAction(async () => {
     try {
       await api.githubSaveSettings({
         enabled,
@@ -1434,10 +1441,9 @@ function MonitorSettingsPanel({ meta, reloadMeta }: { meta: GithubMeta | null; r
       reloadMeta();
     } catch (e) {
       toast.error(`保存失败：${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  });
 
   async function resetBaseline() {
     setConfirmReset(false);
@@ -1488,9 +1494,7 @@ function MonitorSettingsPanel({ meta, reloadMeta }: { meta: GithubMeta | null; r
               className="w-24"
             />
           </div>
-          <Button onClick={() => void save()} disabled={saving || !dirty} size="sm">
-            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存
-          </Button>
+          <SaveButton action={saveAction} label="保存" disabled={!dirty} size="sm" />
           <Button variant="outline" size="sm" onClick={() => setConfirmReset(true)}>
             重建基线
           </Button>

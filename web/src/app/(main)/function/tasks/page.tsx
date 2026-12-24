@@ -23,6 +23,7 @@ import {
   ArrowUpDownIcon,
   ArrowUpIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   EyeIcon,
   FolderInputIcon,
   FolderKanbanIcon,
@@ -48,6 +49,10 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { StepPanel, StepperNav, useStepper } from "@/components/forms/stepper";
+import { AttemptProvider, ValidatedField } from "@/components/forms/validated-field";
 import { StatHero } from "@/components/stat-hero";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
@@ -3613,12 +3618,21 @@ function CreateTaskSheet({
   const [sourceTaskIDs, setSourceTaskIDs] = React.useState<string[]>([]);
   const [companyIDs, setCompanyIDs] = React.useState<number[]>([]);
   const [llmProfileIDs, setLLMProfileIDs] = React.useState<string[]>([]);
-  const [creating, setCreating] = React.useState(false);
   const [timeoutMin, setTimeoutMin] = React.useState(""); // 任务级超时(分钟);空/0 = 不限时
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner 心跳(分钟);默认10,下限10(与后端一致)
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // 创建时下发种子意图,worker 免等首轮 planner 直接开跑;默认关闭,走标准先规划再执行
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // 资产覆盖度功能;默认开。关闭=不计算/展示覆盖度、不累积范围、隐藏范围类工具(company 关联不受影响)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // 任务级资产拦截规则(仅本任务生效,不进全局表)
+  // 四步创建流：基础信息 → 目标与关联 → 认证与规则 → 执行配置。长表单拆步 + 步内必填守卫。
+  const CREATE_STEPS = [
+    { id: "basic", title: "基础信息" },
+    { id: "target", title: "目标与关联" },
+    { id: "auth", title: "认证与规则" },
+    { id: "exec", title: "执行配置" },
+  ];
+  const stepper = useStepper(CREATE_STEPS);
+  // attempted：点过「下一步/创建任务」后展开 inline 校验错误；创建成功后随表单一起重置。
+  const [attempted, setAttempted] = React.useState(false);
   // 任务级目标登录凭据（v0.4.8）：worker 先登录再测；密码/TOTP 只进 DB，不回显。
   const [authCfg, setAuthCfg] = React.useState<TaskAuthConfigInput>({
     enabled: false,
@@ -3679,9 +3693,10 @@ function CreateTaskSheet({
   }
 
   async function createTask() {
+    // 必填兜底（正常路径由「下一步」守卫拦截）：校验失败 throw，inline 错误随 attempted 展开。
     if (!description.trim() || !goal.trim()) {
-      toast.error("请填写描述与目标");
-      return;
+      setAttempted(true);
+      throw new Error("invalid");
     }
     if (!boundProjectId) {
       // 强绑定：任务必须挂项目；零项目新部署引导先建项目。
@@ -3702,7 +3717,6 @@ function CreateTaskSheet({
       toast.error(`最多关联 ${MAX_SOURCE_TASKS} 个来源任务`);
       return;
     }
-    setCreating(true);
     try {
       const timeoutSec = Math.max(0, Math.floor(Number(timeoutMin) || 0)) * 60;
       const heartbeatSec = Math.max(10, Math.floor(Number(heartbeatMin) || 10)) * 60; // 下限 10min，与后端归一一致
@@ -3743,14 +3757,32 @@ function CreateTaskSheet({
       setInterceptRules([]);
       setUploadCount(0);
       draftIdRef.current = "";
+      setAttempted(false);
+      stepper.goTo(0);
       setOpen(false);
       onCreated();
     } catch (e) {
       toast.error(`创建失败：${(e as Error).message}`);
-    } finally {
-      setCreating(false);
+      throw e; // rethrow 让 SaveButton 回到 idle，不误报成功
     }
   }
+  const createAction = useSaveAction(createTask);
+
+  // 「下一步」步内守卫：必填字段在离开当前步前拦截，inline 错误随 attempted 展开。
+  const goNext = () => {
+    const from = stepper.index;
+    stepper.next(() => {
+      if (from === 0 && !description.trim()) {
+        setAttempted(true);
+        return "描述不能为空";
+      }
+      if (from === 1 && !goal.trim()) {
+        setAttempted(true);
+        return "目标不能为空";
+      }
+      return null;
+    });
+  };
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -3772,323 +3804,384 @@ function CreateTaskSheet({
         </SheetHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
-          <div className="grid gap-5">
-            {noProjectsAtAll && (
-              <div className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/15 p-4">
-                <div className="flex-1 text-sm">
-                  <div className="font-medium text-warning">还没有项目</div>
-                  <div className="text-muted-foreground">任务必须挂在项目下——先创建一个项目，再回来新建任务。</div>
-                </div>
-                <Button size="sm" asChild>
-                  <Link href="/function/projects?create=1">去创建项目</Link>
-                </Button>
-              </div>
-            )}
-            {allViewBlocked && (
-              <Alert variant="destructive">
-                <AlertTitle>当前处于「全部」视图，不能创建任务</AlertTitle>
-                <AlertDescription>请先在顶栏项目切换器选择一个具体项目，再回来新建任务。</AlertDescription>
-              </Alert>
-            )}
-            {boundProject && (
-              <Field>
-                <FieldLabel>归属项目</FieldLabel>
-                <div className="text-sm">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <FolderKanbanIcon className="size-3.5 text-primary" />
-                    {boundProject.name}
-                  </span>
-                  <FieldDescription>
-                    创建后自动挂到当前项目（不可改）；项目范围（域名/网段）种成本任务的初始任务范围。
-                  </FieldDescription>
-                </div>
-              </Field>
-            )}
-            <TaskTemplateControls
-              description={description}
-              goal={goal}
-              categoryID={categoryID}
-              interceptRules={interceptRules}
-              selectedTemplateID={selectedTemplateID}
-              onSelectedTemplateIDChange={setSelectedTemplateID}
-              onApply={(template) => {
-                setDescription(template.description);
-                setGoal(template.goal);
-                setCategoryID(template.category_id ?? undefined);
-                setInterceptRules(template.intercept_rules ?? []);
-                setUploadCount(0);
-              }}
-              portalContainer={sheetContentRef}
-            />
-            <div className="grid gap-2">
-              <Label htmlFor="name">名称（可选）</Label>
-              <Input
-                id="name"
-                placeholder="给任务起个便于识别的名字，例如：Acme 官网渗透"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+          <AttemptProvider attempted={attempted}>
+            <div className="grid gap-5">
+              <StepperNav
+                steps={CREATE_STEPS}
+                index={stepper.index}
+                maxVisited={stepper.maxVisited}
+                onStepClick={stepper.goTo}
+                className="border-hairline border-b pb-4"
               />
-            </div>
-            <Field>
-              <FieldLabel htmlFor="task-category">任务分类</FieldLabel>
-              <CategoryPicker
-                categories={categories}
-                value={categoryID}
-                onValueChange={setCategoryID}
-                onCategoryCreated={onCategoriesChanged}
-                portalContainer={sheetContentRef}
-              />
-              <FieldDescription>可选，单个分类；用于任务列表筛选和归档，不影响 Agent 执行。</FieldDescription>
-            </Field>
-            <div className="grid gap-2">
-              <Label htmlFor="description">描述</Label>
-              <Textarea
-                id="description"
-                className="min-h-32"
-                placeholder="测试对象与背景，例如：测试 example.com 这个站点"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-              {/* 上传文件(可多选):暂存到 drafts/,把绝对路径追加进上方描述,worker 据此 Read/Bash 打开。 */}
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => void pickFiles(e.target.files)}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploading}
-                >
-                  {uploading ? <Loader2Icon className="motion-safe:animate-spin" /> : <PaperclipIcon />}
-                  上传文件
-                </Button>
-                <span className="text-muted-foreground text-xs">
-                  {uploadCount > 0
-                    ? `已上传 ${uploadCount} 个文件，绝对路径已追加到描述末尾（可编辑）`
-                    : "可多选；上传后把文件的绝对路径追加到描述，供 worker 用 Read/Bash 打开"}
-                </span>
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="goal">目标</Label>
-              <Textarea
-                id="goal"
-                className="min-h-32"
-                placeholder="要达成什么，例如：拿下后台管理权限、获取服务器权限"
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-              />
-            </div>
-            <Field>
-              <FieldLabel htmlFor="source-tasks">关联任务</FieldLabel>
-              <SourceTaskPicker
-                tasks={tasks}
-                value={sourceTaskIDs}
-                onValueChange={setSourceTaskIDs}
-                portalContainer={sheetContentRef}
-              />
-              <FieldDescription>
-                最多关联 {MAX_SOURCE_TASKS}{" "}
-                个任务。实时只读继承所选任务的持久化黑板、资产范围及相关流量；新任务写入独立黑板。
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-companies">关联企业资产范围</FieldLabel>
-              <CompanyPicker
-                companies={companies}
-                value={companyIDs}
-                onValueChange={setCompanyIDs}
-                portalContainer={sheetContentRef}
-              />
-              <FieldDescription>
-                创建任务时会将所选企业当前已有资产加入“测试资产”，并将域名、IP、CIDR、ICP 和企业关键词提供给 Agent
-                作为范围上下文；不会自动生成意图或强制改变执行目标。
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-auth-url">目标登录凭据（可选）</FieldLabel>
-              <div className="grid gap-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={authCfg.enabled}
-                    onCheckedChange={(v) => setAuthCfg((c) => ({ ...c, enabled: !!v }))}
-                  />
-                  启用登录（worker 先登录、在会话内保持认证后再测试）
-                </label>
-                {authCfg.enabled && (
-                  <div className="grid gap-2 rounded-md border p-3">
-                    <Input
-                      placeholder="登录地址，如 https://target.example.com/api/login"
-                      value={authCfg.login_url}
-                      onChange={(e) => setAuthCfg((c) => ({ ...c, login_url: e.target.value }))}
+              <StepPanel dir={stepper.dir} stepKey={stepper.index}>
+                {stepper.index === 0 && (
+                  <div className="grid gap-5">
+                    {noProjectsAtAll && (
+                      <div className="flex items-center gap-3 rounded-lg border border-warning/50 bg-warning/15 p-4">
+                        <div className="flex-1 text-sm">
+                          <div className="font-medium text-warning">还没有项目</div>
+                          <div className="text-muted-foreground">
+                            任务必须挂在项目下——先创建一个项目，再回来新建任务。
+                          </div>
+                        </div>
+                        <Button size="sm" asChild>
+                          <Link href="/function/projects?create=1">去创建项目</Link>
+                        </Button>
+                      </div>
+                    )}
+                    {allViewBlocked && (
+                      <Alert variant="destructive">
+                        <AlertTitle>当前处于「全部」视图，不能创建任务</AlertTitle>
+                        <AlertDescription>请先在顶栏项目切换器选择一个具体项目，再回来新建任务。</AlertDescription>
+                      </Alert>
+                    )}
+                    {boundProject && (
+                      <Field>
+                        <FieldLabel>归属项目</FieldLabel>
+                        <div className="text-sm">
+                          <span className="inline-flex items-center gap-1.5 font-medium">
+                            <FolderKanbanIcon className="size-3.5 text-primary" />
+                            {boundProject.name}
+                          </span>
+                          <FieldDescription>
+                            创建后自动挂到当前项目（不可改）；项目范围（域名/网段）种成本任务的初始任务范围。
+                          </FieldDescription>
+                        </div>
+                      </Field>
+                    )}
+                    <TaskTemplateControls
+                      description={description}
+                      goal={goal}
+                      categoryID={categoryID}
+                      interceptRules={interceptRules}
+                      selectedTemplateID={selectedTemplateID}
+                      onSelectedTemplateIDChange={setSelectedTemplateID}
+                      onApply={(template) => {
+                        setDescription(template.description);
+                        setGoal(template.goal);
+                        setCategoryID(template.category_id ?? undefined);
+                        setInterceptRules(template.intercept_rules ?? []);
+                        setUploadCount(0);
+                      }}
+                      portalContainer={sheetContentRef}
                     />
-                    <div className="flex flex-wrap gap-2">
-                      <NativeSelect
-                        value={authCfg.method}
-                        onChange={(e) => setAuthCfg((c) => ({ ...c, method: e.target.value as "POST" | "GET" }))}
-                      >
-                        <NativeSelectOption value="POST">POST</NativeSelectOption>
-                        <NativeSelectOption value="GET">GET</NativeSelectOption>
-                      </NativeSelect>
-                      <NativeSelect
-                        value={authCfg.content_type}
-                        onChange={(e) => setAuthCfg((c) => ({ ...c, content_type: e.target.value as "json" | "form" }))}
-                      >
-                        <NativeSelectOption value="json">JSON</NativeSelectOption>
-                        <NativeSelectOption value="form">表单</NativeSelectOption>
-                      </NativeSelect>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="name">名称（可选）</Label>
                       <Input
-                        className="min-w-40 flex-1"
-                        placeholder="用户名字段名（默认 username）"
-                        value={authCfg.username_field ?? ""}
-                        onChange={(e) => setAuthCfg((c) => ({ ...c, username_field: e.target.value }))}
-                      />
-                      <Input
-                        className="min-w-40 flex-1"
-                        placeholder="密码字段名（默认 password）"
-                        value={authCfg.password_field ?? ""}
-                        onChange={(e) => setAuthCfg((c) => ({ ...c, password_field: e.target.value }))}
+                        id="name"
+                        placeholder="给任务起个便于识别的名字，例如：Acme 官网渗透"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
                       />
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Input
-                        className="min-w-40 flex-1"
-                        placeholder="用户名"
-                        value={authCfg.username ?? ""}
-                        onChange={(e) => setAuthCfg((c) => ({ ...c, username: e.target.value }))}
+                    <Field>
+                      <FieldLabel htmlFor="task-category">任务分类</FieldLabel>
+                      <CategoryPicker
+                        categories={categories}
+                        value={categoryID}
+                        onValueChange={setCategoryID}
+                        onCategoryCreated={onCategoriesChanged}
+                        portalContainer={sheetContentRef}
                       />
-                      <Input
-                        className="min-w-40 flex-1"
-                        type="password"
-                        placeholder="密码"
-                        value={authCfg.password ?? ""}
-                        onChange={(e) => setAuthCfg((c) => ({ ...c, password: e.target.value }))}
+                      <FieldDescription>可选，单个分类；用于任务列表筛选和归档，不影响 Agent 执行。</FieldDescription>
+                    </Field>
+                    <ValidatedField
+                      label="描述"
+                      htmlFor="description"
+                      error={description.trim() === "" ? "描述不能为空" : null}
+                    >
+                      <Textarea
+                        id="description"
+                        className="min-h-32"
+                        placeholder="测试对象与背景，例如：测试 example.com 这个站点"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
                       />
-                    </div>
-                    <Input
-                      placeholder="TOTP 密钥 Base32（可选，两步验证时填）"
-                      value={authCfg.totp_secret ?? ""}
-                      onChange={(e) => setAuthCfg((c) => ({ ...c, totp_secret: e.target.value }))}
-                    />
-                    <Input
-                      placeholder="成功判定：响应包含（可选，如 token / dashboard）"
-                      value={authCfg.success_contains ?? ""}
-                      onChange={(e) => setAuthCfg((c) => ({ ...c, success_contains: e.target.value }))}
-                    />
+                      {/* 上传文件(可多选):暂存到 drafts/,把绝对路径追加进上方描述,worker 据此 Read/Bash 打开。 */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => void pickFiles(e.target.files)}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => fileInputRef.current?.click()}
+                          loading={uploading}
+                          loadingLabel="上传中…"
+                        >
+                          <PaperclipIcon />
+                          上传文件
+                        </Button>
+                        <span className="text-muted-foreground text-xs">
+                          {uploadCount > 0
+                            ? `已上传 ${uploadCount} 个文件，绝对路径已追加到描述末尾（可编辑）`
+                            : "可多选；上传后把文件的绝对路径追加到描述，供 worker 用 Read/Bash 打开"}
+                        </span>
+                      </div>
+                    </ValidatedField>
                   </div>
                 )}
-              </div>
-              <FieldDescription>
-                凭据只保存在本机数据库，接口永不回传密码/TOTP；创建后在任务概览可「测试登录」验证。留空则不启用。
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="task-intercept-rules">任务级资产拦截 / 允许规则（可选）</FieldLabel>
-              <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
-              <FieldDescription>
-                仅对本任务生效，不写入全局规则。判定顺序：先按「拦截」规则（含全局）匹配，命中即禁止测试；未命中且本任务配置了「允许」规则时，须命中某条允许规则才放行，否则同样不允许测试；未配置任何允许规则则不启用白名单。
-              </FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="llm-profiles">LLM 配置链</FieldLabel>
-              <TaskLLMProfileChain
-                profiles={profiles}
-                value={llmProfileIDs}
-                onValueChange={setLLMProfileIDs}
-                inputId="llm-profiles"
-                portalContainer={sheetContentRef}
-              />
-              <FieldDescription>按列表顺序故障转移；第一项为当前配置，仅在明确额度不足时切换下一项。</FieldDescription>
-            </Field>
+                {stepper.index === 1 && (
+                  <div className="grid gap-5">
+                    <ValidatedField label="目标" htmlFor="goal" error={goal.trim() === "" ? "目标不能为空" : null}>
+                      <Textarea
+                        id="goal"
+                        className="min-h-32"
+                        placeholder="要达成什么，例如：拿下后台管理权限、获取服务器权限"
+                        value={goal}
+                        onChange={(e) => setGoal(e.target.value)}
+                      />
+                    </ValidatedField>
+                    <Field>
+                      <FieldLabel htmlFor="source-tasks">关联任务</FieldLabel>
+                      <SourceTaskPicker
+                        tasks={tasks}
+                        value={sourceTaskIDs}
+                        onValueChange={setSourceTaskIDs}
+                        portalContainer={sheetContentRef}
+                      />
+                      <FieldDescription>
+                        最多关联 {MAX_SOURCE_TASKS}{" "}
+                        个任务。实时只读继承所选任务的持久化黑板、资产范围及相关流量；新任务写入独立黑板。
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="task-companies">关联企业资产范围</FieldLabel>
+                      <CompanyPicker
+                        companies={companies}
+                        value={companyIDs}
+                        onValueChange={setCompanyIDs}
+                        portalContainer={sheetContentRef}
+                      />
+                      <FieldDescription>
+                        创建任务时会将所选企业当前已有资产加入“测试资产”，并将域名、IP、CIDR、ICP 和企业关键词提供给
+                        Agent 作为范围上下文；不会自动生成意图或强制改变执行目标。
+                      </FieldDescription>
+                    </Field>
+                  </div>
+                )}
+                {stepper.index === 2 && (
+                  <div className="grid gap-5">
+                    <Field>
+                      <FieldLabel htmlFor="task-auth-url">目标登录凭据（可选）</FieldLabel>
+                      <div className="grid gap-2">
+                        <label htmlFor="task-auth-enabled" className="flex items-center gap-2 text-sm">
+                          <Checkbox
+                            id="task-auth-enabled"
+                            checked={authCfg.enabled}
+                            onCheckedChange={(v) => setAuthCfg((c) => ({ ...c, enabled: !!v }))}
+                          />
+                          启用登录（worker 先登录、在会话内保持认证后再测试）
+                        </label>
+                        <Reveal open={authCfg.enabled}>
+                          <div className="grid gap-2 rounded-md bg-surface-2/50 p-3">
+                            <Input
+                              placeholder="登录地址，如 https://target.example.com/api/login"
+                              value={authCfg.login_url}
+                              onChange={(e) => setAuthCfg((c) => ({ ...c, login_url: e.target.value }))}
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <NativeSelect
+                                value={authCfg.method}
+                                onChange={(e) =>
+                                  setAuthCfg((c) => ({ ...c, method: e.target.value as "POST" | "GET" }))
+                                }
+                              >
+                                <NativeSelectOption value="POST">POST</NativeSelectOption>
+                                <NativeSelectOption value="GET">GET</NativeSelectOption>
+                              </NativeSelect>
+                              <NativeSelect
+                                value={authCfg.content_type}
+                                onChange={(e) =>
+                                  setAuthCfg((c) => ({ ...c, content_type: e.target.value as "json" | "form" }))
+                                }
+                              >
+                                <NativeSelectOption value="json">JSON</NativeSelectOption>
+                                <NativeSelectOption value="form">表单</NativeSelectOption>
+                              </NativeSelect>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <Input
+                                className="min-w-40 flex-1"
+                                placeholder="用户名字段名（默认 username）"
+                                value={authCfg.username_field ?? ""}
+                                onChange={(e) => setAuthCfg((c) => ({ ...c, username_field: e.target.value }))}
+                              />
+                              <Input
+                                className="min-w-40 flex-1"
+                                placeholder="密码字段名（默认 password）"
+                                value={authCfg.password_field ?? ""}
+                                onChange={(e) => setAuthCfg((c) => ({ ...c, password_field: e.target.value }))}
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <Input
+                                className="min-w-40 flex-1"
+                                placeholder="用户名"
+                                value={authCfg.username ?? ""}
+                                onChange={(e) => setAuthCfg((c) => ({ ...c, username: e.target.value }))}
+                              />
+                              <Input
+                                className="min-w-40 flex-1"
+                                type="password"
+                                placeholder="密码"
+                                value={authCfg.password ?? ""}
+                                onChange={(e) => setAuthCfg((c) => ({ ...c, password: e.target.value }))}
+                              />
+                            </div>
+                            <Input
+                              placeholder="TOTP 密钥 Base32（可选，两步验证时填）"
+                              value={authCfg.totp_secret ?? ""}
+                              onChange={(e) => setAuthCfg((c) => ({ ...c, totp_secret: e.target.value }))}
+                            />
+                            <Input
+                              placeholder="成功判定：响应包含（可选，如 token / dashboard）"
+                              value={authCfg.success_contains ?? ""}
+                              onChange={(e) => setAuthCfg((c) => ({ ...c, success_contains: e.target.value }))}
+                            />
+                          </div>
+                        </Reveal>
+                      </div>
+                      <FieldDescription>
+                        凭据只保存在本机数据库，接口永不回传密码/TOTP；创建后在任务概览可「测试登录」验证。留空则不启用。
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="task-intercept-rules">任务级资产拦截 / 允许规则（可选）</FieldLabel>
+                      <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
+                      <FieldDescription>
+                        仅对本任务生效，不写入全局规则。判定顺序：先按「拦截」规则（含全局）匹配，命中即禁止测试；未命中且本任务配置了「允许」规则时，须命中某条允许规则才放行，否则同样不允许测试；未配置任何允许规则则不启用白名单。
+                      </FieldDescription>
+                    </Field>
+                  </div>
+                )}
+                {stepper.index === 3 && (
+                  <div className="grid gap-5">
+                    <Field>
+                      <FieldLabel htmlFor="llm-profiles">LLM 配置链</FieldLabel>
+                      <TaskLLMProfileChain
+                        profiles={profiles}
+                        value={llmProfileIDs}
+                        onValueChange={setLLMProfileIDs}
+                        inputId="llm-profiles"
+                        portalContainer={sheetContentRef}
+                      />
+                      <FieldDescription>
+                        按列表顺序故障转移；第一项为当前配置，仅在明确额度不足时切换下一项。
+                      </FieldDescription>
+                      {profiles.length === 0 && (
+                        <p className="flex items-start gap-1 text-destructive text-xs leading-relaxed">
+                          <CircleAlertIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                          <span>尚未配置任何 LLM 通道——请先到「系统 → LLM」添加并设为激活，否则任务无法推进</span>
+                        </p>
+                      )}
+                    </Field>
 
-            {/* 高级参数默认折叠:超时/心跳/首个意图,展开才占空间,常用路径保持清爽。 */}
-            <Collapsible>
-              <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 font-medium text-sm">
-                <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
-                高级设置
-                <span className="ml-auto font-normal text-muted-foreground text-xs">超时 · 心跳 · 首个意图</span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="grid gap-5 pt-5">
-                <div className="grid gap-2">
-                  <Label htmlFor="timeout-min">任务超时（分钟，可选）</Label>
-                  <Input
-                    id="timeout-min"
-                    type="number"
-                    min={0}
-                    className="w-40"
-                    placeholder="留空 = 不限时"
-                    value={timeoutMin}
-                    onChange={(e) => setTimeoutMin(e.target.value)}
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    到点后触发优雅收尾（各 agent 写回 + planner 终局判定），任务进入 timeout 终态。
-                  </p>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="heartbeat-min">planner 心跳（分钟）</Label>
-                  <Input
-                    id="heartbeat-min"
-                    type="number"
-                    min={10}
-                    className="w-40"
-                    placeholder="默认 10"
-                    value={heartbeatMin}
-                    onChange={(e) => setHeartbeatMin(e.target.value)}
-                  />
-                  <p className="text-muted-foreground text-xs">
-                    距上轮规划结束/任务开始满该时长且期间无触发，自动触发一轮规划（兜底卡死 + 唤醒去监督在跑的
-                    worker）。下限 10 分钟。
-                  </p>
-                </div>
-                <div className="grid gap-2">
-                  <label htmlFor="seed-first-intent" className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      id="seed-first-intent"
-                      checked={seedFirstIntent}
-                      onCheckedChange={(v) => setSeedFirstIntent(!!v)}
-                    />
-                    直接下发首个意图（描述+目标）
-                  </label>
-                  <p className="text-muted-foreground text-xs">
-                    开启后创建即把「描述+目标」作为一条意图下发，worker 免等首轮规划直接开跑，跑完再由 planner
-                    接手判定/补充。CTF 等常一个 work 直接解决的场景推荐开启；关闭则走标准的先规划再执行。
-                  </p>
-                </div>
-                <div className="grid gap-2">
-                  <label htmlFor="coverage-enabled" className="flex items-center gap-2 text-sm">
-                    <Checkbox
-                      id="coverage-enabled"
-                      checked={coverageEnabled}
-                      onCheckedChange={(v) => setCoverageEnabled(!!v)}
-                    />
-                    资产覆盖度功能
-                  </label>
-                  <p className="text-muted-foreground text-xs">
-                    默认开启：计算并展示测试覆盖度、态势图显示测试进度、自动累积测试范围。关闭后不再计算/展示覆盖度，
-                    态势图仅展示资产不显示进度，agent 也不再获得范围类工具。关闭不影响「关联企业资产范围」。
-                  </p>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
+                    {/* 高级参数默认折叠:超时/心跳/首个意图,展开才占空间,常用路径保持清爽。 */}
+                    <Collapsible>
+                      <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 font-medium text-sm">
+                        <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-90" />
+                        高级设置
+                        <span className="ml-auto font-normal text-muted-foreground text-xs">
+                          超时 · 心跳 · 首个意图
+                        </span>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="grid gap-5 pt-5">
+                        <div className="grid gap-2">
+                          <Label htmlFor="timeout-min">任务超时（分钟，可选）</Label>
+                          <Input
+                            id="timeout-min"
+                            type="number"
+                            min={0}
+                            className="w-40"
+                            placeholder="留空 = 不限时"
+                            value={timeoutMin}
+                            onChange={(e) => setTimeoutMin(e.target.value)}
+                          />
+                          <p className="text-muted-foreground text-xs">
+                            到点后触发优雅收尾（各 agent 写回 + planner 终局判定），任务进入 timeout 终态。
+                          </p>
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor="heartbeat-min">planner 心跳（分钟）</Label>
+                          <Input
+                            id="heartbeat-min"
+                            type="number"
+                            min={10}
+                            className="w-40"
+                            placeholder="默认 10"
+                            value={heartbeatMin}
+                            onChange={(e) => setHeartbeatMin(e.target.value)}
+                          />
+                          <p className="text-muted-foreground text-xs">
+                            距上轮规划结束/任务开始满该时长且期间无触发，自动触发一轮规划（兜底卡死 + 唤醒去监督在跑的
+                            worker）。下限 10 分钟。
+                          </p>
+                        </div>
+                        <div className="grid gap-2">
+                          <label htmlFor="seed-first-intent" className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              id="seed-first-intent"
+                              checked={seedFirstIntent}
+                              onCheckedChange={(v) => setSeedFirstIntent(!!v)}
+                            />
+                            直接下发首个意图（描述+目标）
+                          </label>
+                          <p className="text-muted-foreground text-xs">
+                            开启后创建即把「描述+目标」作为一条意图下发，worker 免等首轮规划直接开跑，跑完再由 planner
+                            接手判定/补充。CTF 等常一个 work 直接解决的场景推荐开启；关闭则走标准的先规划再执行。
+                          </p>
+                        </div>
+                        <div className="grid gap-2">
+                          <label htmlFor="coverage-enabled" className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              id="coverage-enabled"
+                              checked={coverageEnabled}
+                              onCheckedChange={(v) => setCoverageEnabled(!!v)}
+                            />
+                            资产覆盖度功能
+                          </label>
+                          <p className="text-muted-foreground text-xs">
+                            默认开启：计算并展示测试覆盖度、态势图显示测试进度、自动累积测试范围。关闭后不再计算/展示覆盖度，
+                            态势图仅展示资产不显示进度，agent 也不再获得范围类工具。关闭不影响「关联企业资产范围」。
+                          </p>
+                        </div>
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </div>
+                )}
+              </StepPanel>
+            </div>
+          </AttemptProvider>
         </div>
 
-        <SheetFooter className="flex shrink-0 flex-row flex-wrap justify-end gap-2 border-t p-4">
-          <SheetClose asChild>
-            <Button variant="outline">取消</Button>
-          </SheetClose>
-          <Button onClick={createTask} disabled={creating || uploading || !boundProjectId}>
-            {creating && <Spinner data-icon="inline-start" />}
-            {creating ? "创建中" : "创建"}
+        <SheetFooter className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t p-4">
+          <Button type="button" variant="ghost" onClick={stepper.back} disabled={stepper.isFirst}>
+            上一步
           </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <SheetClose asChild>
+              <Button variant="ghost">取消</Button>
+            </SheetClose>
+            <Button type="button" variant="outline" onClick={goNext} disabled={stepper.isLast}>
+              下一步
+            </Button>
+            {stepper.isLast && (
+              <SaveButton
+                action={createAction}
+                label="创建任务"
+                loadingLabel="创建中…"
+                successLabel="已创建"
+                disabled={!boundProjectId || uploading}
+                onTrigger={() => setAttempted(true)}
+              />
+            )}
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>

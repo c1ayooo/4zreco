@@ -265,8 +265,8 @@ export function TrafficPickerDialog({
             <Button variant="outline" disabled={busy} onClick={onClose}>
               取消
             </Button>
-            <Button disabled={busy || selected.size === 0} onClick={() => void save()}>
-              {busy ? "保存中…" : `绑定 ${selected.size} 条流量`}
+            <Button loading={busy} loadingLabel="保存中…" disabled={selected.size === 0} onClick={() => void save()}>
+              绑定 {selected.size} 条流量
             </Button>
           </DialogFooter>
         </DialogContent>

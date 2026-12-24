@@ -14,6 +14,7 @@ import * as React from "react";
 import { Loader2Icon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -54,8 +55,7 @@ export const RETRY_LAYERS = {
   connect: {
     title: "建连重试",
     where: "SDK · 拿到 200 之前",
-    trigger:
-      "连不上或还没拿到 200：连接重置 / 读写超时 / DNS 失败等网络层错误，以及 HTTP 408、429、500、502、503、504。",
+    trigger: "还没拿到 200 就失败：网络层错误（连接重置 / 读写超时 / DNS）与 HTTP 408、429、5xx。",
     skips: "其余状态码（400 / 401 / 403 / 404 / 413 / 422 等）都是确定性拒绝，重发也一样失败，直接上抛。",
     desc: "原样重发同一个请求。流一旦开始（已经拿到 200），中途断开就不归这层管了。",
     attemptsLabel: "重试次数",
@@ -66,8 +66,7 @@ export const RETRY_LAYERS = {
   empty: {
     title: "空响应重试",
     where: "SDK · 仅 openai 格式",
-    trigger:
-      "HTTP 200、finish_reason 是正常 stop，但整条响应一个内容块都没有——网关空帧、思考字段丢帧、采样打嗝都会长这样。",
+    trigger: "HTTP 200 但整条响应一个内容块都没有：网关空帧、思考字段丢帧、采样打嗝。",
     skips: "因 max_tokens 截断而没有内容的不算（那要靠调高输出上限解决，重发只会再撞一次）。",
     desc: "重发整个 prompt，所以在长上下文上比较贵，次数不宜给大。",
     attemptsLabel: "重试次数",
@@ -78,8 +77,7 @@ export const RETRY_LAYERS = {
   stream: {
     title: "同 provider 安全窗口重试",
     where: "本项目 · 未交付输出前",
-    trigger:
-      "流已经建立（拿到 200）之后才出问题：连接中途断开、供应商 overloaded、流内的 429 / 5xx 错误事件——且一个 token 都还没交给调用方。",
+    trigger: "流建立（拿到 200）后才出错、且一个 token 都没交付：中途断开、供应商 overloaded、流内 429 / 5xx。",
     skips:
       "额度耗尽（402 / insufficient_quota，交给轮询换配置）、上下文过长（413 / context length，交给压缩）、400 / 401 / 403 / 404 / 422 确定性拒绝，都不重试。",
     desc: "在同一个配置上重放同一个请求。因为还没交付任何输出，重放不会重复模型输出或工具执行。",
@@ -91,8 +89,7 @@ export const RETRY_LAYERS = {
   breaker: {
     title: "轮询熔断",
     where: "本项目 · 进程级，全局一份",
-    trigger:
-      "瞬时失败（429、5xx、网络错误）连续累计到阈值时熔断；余额不足（402）、密钥失效（401 / 403）、模型不存在（404）这类确定性失败不看阈值，第一次就熔断。",
+    trigger: "瞬时失败（429 / 5xx / 网络错误）连续累计到阈值；确定性失败（402 / 401 / 403 / 404）第一次就熔断。",
     skips: "成功一次即清零，所以偶尔抽风的配置不会被慢慢攒到熔断。",
     desc: "熔断后进入冷却，冷却期内轮询直接跳过这个配置。状态落库，重启不丢。",
     attemptsLabel: "连续失败几次熔断",
@@ -103,8 +100,7 @@ export const RETRY_LAYERS = {
   intent: {
     title: "意图重跑",
     where: "本项目 · 进程级，全局一份",
-    trigger:
-      "前面几层都没兜住：worker 以 model_error 收场——内层重试全部用尽，或者流已经开始交付输出后才断掉（那时重放不安全，只能整条重来）。",
+    trigger: "内层全部用尽，或流已开始交付输出后才断（重放不安全，只能整条重来）。",
     skips: "额度耗尽已经由轮询换配置处理，不在这里重跑；任务被暂停 / 终止 / 进入收尾时立即让位，不占用退避时间。",
     desc: "整条意图从头再跑一遍。它是最外层，一次重跑意味着里面几层的次数会再乘一遍。",
     attemptsLabel: "重跑次数",
@@ -150,7 +146,7 @@ function NumField({
       id={id}
       type="number"
       min={min}
-      className="w-28 shrink-0"
+      className="w-28 shrink-0 font-mono"
       value={text}
       placeholder={placeholder}
       onChange={(e) => {
@@ -190,12 +186,17 @@ export function RetryRuleFields({
         <p className="text-muted-foreground text-xs">
           <span className="font-medium text-foreground">触发</span>：{meta.trigger}
         </p>
-        {!compact && meta.skips && (
-          <p className="text-muted-foreground text-xs">
-            <span className="font-medium text-foreground">不走这层</span>：{meta.skips}
-          </p>
+        {/* 不走这层的错误与执行细节收进 Note，卡片保持短句节奏。 */}
+        {!compact && (meta.skips || meta.desc) && (
+          <Note label="细则">
+            {meta.skips && (
+              <p>
+                <span className="font-medium text-foreground">不走这层</span>：{meta.skips}
+              </p>
+            )}
+            {meta.desc && <p>{meta.desc}</p>}
+          </Note>
         )}
-        {!compact && <p className="text-muted-foreground text-xs">{meta.desc}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-2">
@@ -238,16 +239,16 @@ export function ProfileRetryFields({
   onChange: (o: LLMRetryOverride) => void;
 }) {
   return (
-    <div className="grid gap-3 rounded-lg border p-3">
+    <div className="grid gap-3 rounded-lg bg-surface-2/50 p-3">
       <div className="grid gap-0.5">
         <Label className="text-sm">重试覆盖</Label>
         <p className="text-muted-foreground text-xs">
-          只对这个配置生效，覆盖「重试与退避」里的全局默认。每格留空 = 跟随全局；次数填 -1 = 关掉这层重试；
-          间隔填了就用固定间隔取代指数退避。熔断与意图重跑是进程级的，只能在全局那页调。
+          只对本配置生效，覆盖「重试与退避」里的全局默认：留空跟随全局，次数 -1 关掉这层，间隔填固定值取代指数退避。
+          熔断与意图重跑是进程级的，只能在全局页调。
         </p>
       </div>
       {(["connect", "empty", "stream"] as const).map((k) => (
-        <div key={k} className="border-t pt-3 first:border-t-0 first:pt-0">
+        <div key={k} className="border-hairline border-t pt-3 first:border-t-0 first:pt-0">
           <RetryRuleFields
             compact
             layer={k}
@@ -310,13 +311,15 @@ export function RetryPolicyPanel() {
 
   return (
     <div className="grid gap-4">
-      <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-xs leading-relaxed">
-        一次模型调用的失败会依次经过五层重试，由内到外：
+      <div className="text-muted-foreground text-xs leading-relaxed">
+        一次调用失败依次经过五层重试（由内到外）：
         <span className="text-foreground"> 建连 → 空响应 → 同 provider 安全窗口 → 轮询熔断 → 意图重跑</span>
-        。内层用尽才轮到外层，所以次数是
-        <span className="text-foreground">相乘</span>
-        的——把每层都拉满，一次抖动能烧掉几十次请求。
-        全部留空即当前默认值，与没有这页时的行为完全一致。前三层可以在每个模型配置里单独覆盖。
+        ；内层用尽才轮到外层，次数<span className="text-foreground">相乘</span>
+        ——全部拉满，一次抖动能烧掉几十次请求。
+        <Note className="mt-2">
+          <p>全部留空即当前默认值，与没有这页时的行为完全一致。</p>
+          <p>前三层跟着端点走，可以在每个模型配置里单独覆盖。</p>
+        </Note>
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -326,9 +329,8 @@ export function RetryPolicyPanel() {
       </div>
 
       <div className="flex gap-2">
-        <Button onClick={save} disabled={saving}>
-          {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <SaveIcon />}
-          保存
+        <Button onClick={save} loading={saving}>
+          <SaveIcon /> 保存
         </Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>
           全部恢复默认

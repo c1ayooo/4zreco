@@ -8,7 +8,6 @@ import {
   CheckCircle2Icon,
   DownloadIcon,
   ExternalLinkIcon,
-  Loader2Icon,
   PlugZapIcon,
   RefreshCwIcon,
   RotateCcwIcon,
@@ -393,18 +392,18 @@ export function UpdateCard() {
   const lastLine = info ? describeLastUpdate(info) : null;
 
   return (
-    // 设置页是多列瀑布流布局，卡片自己负责行间距并禁止跨列断开（见 page.tsx 的注释）。
-    <Card className="mb-4 break-inside-avoid md:mb-6">
+    // 设置页是两列栅格布局；卡片间距交给页面栅格。
+    <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <DownloadIcon className="size-4" />
+        <CardTitle className="flex items-center gap-2">
+          <DownloadIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           版本与更新
         </CardTitle>
         <CardDescription>从 GitHub 检查并安装新版本。更新会重启程序，正在运行的任务会被中断。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {/* 更新专用代理：只影响查版本/下载 Release，与目标流量/装机安装互不影响。 */}
-        <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+        <div className="flex flex-col gap-2 rounded-md bg-surface-2/50 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Label htmlFor="update-proxy" className="text-sm">
               更新专用代理
@@ -435,10 +434,12 @@ export function UpdateCard() {
               type="button"
               size="sm"
               variant="outline"
+              loading={testingProxy}
+              loadingLabel="测试中…"
               onClick={testUpdateProxy}
               disabled={!info || testingProxy || savingProxy}
             >
-              {testingProxy ? <Loader2Icon className="motion-safe:animate-spin" /> : <PlugZapIcon />}
+              <PlugZapIcon aria-hidden="true" />
               测试
             </Button>
             <Button
@@ -474,7 +475,7 @@ export function UpdateCard() {
         </div>
 
         {/* 更新镜像：只加速 zip 资产下载（弱网断点续传 + 多候选轮换）；校验清单恒走官方。 */}
-        <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+        <div className="flex flex-col gap-2 rounded-md bg-surface-2/50 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Label htmlFor="update-mirrors" className="text-sm">
               下载镜像候选

@@ -5,6 +5,10 @@ import * as React from "react";
 import { PlayIcon, RadioTower, RefreshCwIcon, SquareIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
+import { Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,13 +59,13 @@ export default function C2Page() {
   const [key, setKey] = React.useState("");
   const [iface, setIface] = React.useState("");
   const [hasPass, setHasPass] = React.useState(false);
-  const [savingCfg, setSavingCfg] = React.useState(false);
 
   // ── 监听器 ──
   const [listeners, setListeners] = React.useState<ListenerView[]>([]);
   const [name, setName] = React.useState("");
   const [port, setPort] = React.useState("");
   const [starting, setStarting] = React.useState(false);
+  const listenerAttempt = useAttempt();
   const [pendingStop, setPendingStop] = React.useState<ListenerView | null>(null);
   const [stopping, setStopping] = React.useState(false);
   const [expanded, setExpanded] = React.useState<string | null>(null);
@@ -104,7 +108,6 @@ export default function C2Page() {
   }, [loadCfg, loadListeners]);
 
   async function saveCfg() {
-    setSavingCfg(true);
     try {
       const patch: Record<string, string> = { mode };
       if (mode === "manual" || mode === "ssh") patch.host = host;
@@ -123,22 +126,25 @@ export default function C2Page() {
       toast.success("C2 出口配置已保存");
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSavingCfg(false);
+      throw e;
     }
   }
+  const saveCfgAction = useSaveAction(saveCfg);
+
+  // 监听器表单校验（文案与原 toast 逐字一致）。
+  const listenerNameError = name.trim() ? null : "请填写监听器名称";
+  const listenerPortError = (() => {
+    const p = Number(port);
+    return Number.isInteger(p) && p >= 1024 && p <= 65535
+      ? null
+      : "端口须为 1024-65535 的整数（低端口绑定为特权操作，走外部转发）";
+  })();
 
   async function startListener() {
+    listenerAttempt.markAttempted();
+    if (hasFieldErrors({ name: listenerNameError, port: listenerPortError })) return;
     const p = Number(port);
     const nm = name.trim();
-    if (!nm) {
-      toast.error("请填写监听器名称");
-      return;
-    }
-    if (!Number.isInteger(p) || p < 1024 || p > 65535) {
-      toast.error("端口须为 1024-65535 的整数（低端口绑定为特权操作，走外部转发）");
-      return;
-    }
     setStarting(true);
     try {
       const r = await api.startListener(nm, p);
@@ -176,17 +182,21 @@ export default function C2Page() {
       {/* ── C2 出口配置 ── */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <RadioTower className="size-4" /> C2 出口配置
+          <CardTitle className="flex items-center gap-2">
+            <RadioTower aria-hidden="true" className="size-4 text-muted-foreground" /> C2 出口配置
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
           <p className="text-muted-foreground text-sm">
-            决定反弹 shell / OOB 该连哪里：<b>direct</b>=本机可达（零配置）；
-            <b>ssh</b>=本机无公网+公网中转机，平台自动建 SSH 反向隧道（断线重连，随监听器启停）；
-            <b>manual</b>=已有手工转发，只展示中转地址。agent 调 <code>listener_start</code> 时
-            回连地址以此配置解析，无需自行判断网络形态。
+            决定反弹 shell / OOB 的回连地址：direct=本机可达（零配置）；ssh=平台在公网中转机上自动建 SSH
+            反向隧道；manual=已有手工转发，只展示中转地址。
           </p>
+          <Note className="-mt-2">
+            <p>
+              agent 调 <code>listener_start</code> 时回连地址以此配置解析，无需自行判断网络形态。
+            </p>
+            <p>SSH 中继断线自动重连，隧道随监听器启停。</p>
+          </Note>
           <div className="grid gap-2 sm:max-w-sm">
             <Label>{t("c2.mode")}</Label>
             <Select value={mode} onValueChange={setMode}>
@@ -200,14 +210,14 @@ export default function C2Page() {
               </SelectContent>
             </Select>
           </div>
-          {(mode === "ssh" || mode === "manual") && (
+          <Reveal open={mode === "ssh" || mode === "manual"}>
             <div className="grid gap-2 sm:max-w-sm">
               <Label>中转机公网地址（回显给目标的 LHOST）</Label>
               <Input value={host} onChange={(e) => setHost(e.target.value)} placeholder="例如 1.2.3.4" />
             </div>
-          )}
-          {mode === "ssh" && (
-            <>
+          </Reveal>
+          <Reveal open={mode === "ssh"}>
+            <div className="grid gap-4">
               <div className="grid gap-2 sm:max-w-sm">
                 <Label>中转机 SSH（user@host[:port]）</Label>
                 <Input value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="root@1.2.3.4:22" />
@@ -225,22 +235,24 @@ export default function C2Page() {
                 <Label>SSH 私钥路径（可选，与密码二选一）</Label>
                 <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="/root/.ssh/id_rsa" />
               </div>
-            </>
-          )}
-          {mode === "direct" && (
+            </div>
+          </Reveal>
+          <Reveal open={mode === "direct"}>
             <div className="grid gap-2 sm:max-w-sm">
               <Label>出口网卡（可选，留空自动取默认路由源地址）</Label>
               <Input value={iface} onChange={(e) => setIface(e.target.value)} placeholder="例如 eth0" />
             </div>
-          )}
+          </Reveal>
           <div>
-            <Button onClick={saveCfg} disabled={savingCfg}>
-              {savingCfg ? tf("common.saving", "保存中…") : t("c2.saveConfig")}
-            </Button>
+            <SaveButton
+              action={saveCfgAction}
+              label={t("c2.saveConfig")}
+              loadingLabel={tf("common.saving", "保存中…")}
+            />
             {cfg && (
               <span className="ml-3 text-muted-foreground text-sm">
                 {t("c2.current")}
-                <b>{MODE_LABEL[cfg.mode] ?? cfg.mode}</b>
+                <span className="font-medium">{MODE_LABEL[cfg.mode] ?? cfg.mode}</span>
                 {cfg.ssh ? ` · ${cfg.ssh}` : ""}
               </span>
             )}
@@ -251,9 +263,10 @@ export default function C2Page() {
       {/* ── 监听器 ── */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center justify-between text-base">
+          <CardTitle className="flex items-center justify-between">
             <span className="flex items-center gap-2">
-              <RadioTower className="size-4" /> {tf("c2.receiversN", "回连接收器（{n}）", { n: listeners.length })}
+              <RadioTower aria-hidden="true" className="size-4 text-muted-foreground" />
+              {tf("c2.receiversN", "回连接收器（{n}）", { n: listeners.length })}
             </span>
             <Button size="sm" variant="outline" onClick={() => void loadListeners()} disabled={refreshing}>
               <RefreshCwIcon className={refreshing ? "motion-safe:animate-spin" : ""} /> {t("common.refresh")}
@@ -261,19 +274,37 @@ export default function C2Page() {
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <div className="grid items-end gap-2 sm:grid-cols-[1fr_140px_auto]">
-            <div className="grid gap-1">
-              <Label>{t("c2.listenerName")}</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 shell-main" />
+          <AttemptProvider attempted={listenerAttempt.attempted}>
+            <div className="grid items-end gap-2 sm:grid-cols-[1fr_140px_auto]">
+              <ValidatedField label={t("c2.listenerName")} error={listenerNameError} className="grid gap-1">
+                <Input
+                  id="c2-listener-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="例如 shell-main"
+                  aria-invalid={listenerNameError ? true : undefined}
+                />
+              </ValidatedField>
+              <ValidatedField label={t("c2.port")} error={listenerPortError} className="grid gap-1">
+                <Input
+                  id="c2-listener-port"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  placeholder="4444"
+                  inputMode="numeric"
+                  aria-invalid={listenerPortError ? true : undefined}
+                />
+              </ValidatedField>
+              <Button
+                onClick={() => void startListener()}
+                disabled={starting}
+                loading={starting}
+                loadingLabel={tf("c2.starting", "启动中…")}
+              >
+                <PlayIcon /> {t("c2.startListener")}
+              </Button>
             </div>
-            <div className="grid gap-1">
-              <Label>{t("c2.port")}</Label>
-              <Input value={port} onChange={(e) => setPort(e.target.value)} placeholder="4444" inputMode="numeric" />
-            </div>
-            <Button onClick={() => void startListener()} disabled={starting}>
-              <PlayIcon /> {starting ? tf("c2.starting", "启动中…") : t("c2.startListener")}
-            </Button>
-          </div>
+          </AttemptProvider>
 
           {listeners.length === 0 && <p className="text-muted-foreground text-sm">{t("c2.emptyListeners")}</p>}
 

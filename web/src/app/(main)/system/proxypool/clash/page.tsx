@@ -10,16 +10,21 @@ import {
   GaugeIcon,
   PlayIcon,
   RefreshCwIcon,
+  RouteIcon,
+  RssIcon,
   SearchIcon,
   SquareIcon,
   ZapIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Reveal } from "@/components/forms/option-cards";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -94,7 +99,7 @@ const okDelay = (d?: DelayInfo): boolean => !!d && d.ms > 0 && !d.err;
 // 延迟排序的可用值：失败/未测统一排到最后（ms=0 是失败，不是最快）。
 function delayRank(delays: Record<string, DelayInfo>, name: string): number {
   const d = delays[name];
-  return okDelay(d) ? d!.ms : Number.MAX_SAFE_INTEGER;
+  return okDelay(d) ? d?.ms : Number.MAX_SAFE_INTEGER;
 }
 
 function delayBadge(info?: DelayInfo) {
@@ -107,7 +112,7 @@ function delayBadge(info?: DelayInfo) {
     );
   }
   const cls = info.ms < 150 ? "bg-success" : info.ms < 400 ? "bg-warning" : "bg-primary";
-  return <Badge className={`${cls}tabular-nums`}>{info.ms} ms</Badge>;
+  return <Badge className={`${cls} tabular-nums`}>{info.ms} ms</Badge>;
 }
 
 export default function ClashNodesPage() {
@@ -133,6 +138,10 @@ export default function ClashNodesPage() {
   const [testingOne, setTestingOne] = React.useState("");
   const [usePool, setUsePool] = React.useState(true);
   const [applied, setApplied] = React.useState<AppliedPlan | null>(null);
+  // 订阅地址必填的 attempt 标记（拉取按钮触发）。
+  const subAttempt = useAttempt();
+  // 出口策略的 attempt 标记（应用按钮触发）：分组/节点/勾选节点的缺省错误内联展示。
+  const applyAttempt = useAttempt();
 
   const nodes = sub?.nodes ?? [];
   const groups = sub?.groups ?? [];
@@ -156,6 +165,7 @@ export default function ClashNodesPage() {
 
   React.useEffect(load, [load]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 仅挂载执行一次；fetchSub/loadRunningConfig 每次渲染都是新引用，进 deps 会在首拉后触发无限重拉
   React.useEffect(() => {
     const restored = readJSON<AppliedPlan | null>(PLAN_KEY, null);
     setApplied(restored);
@@ -178,7 +188,6 @@ export default function ClashNodesPage() {
       // 避免节点页空着且按钮无解释地置灰。
       void loadRunningConfig(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 订阅没加载完之前不能写盘：这两个 effect 在挂载时就会跑一次，此时 selected 还是
@@ -345,18 +354,11 @@ export default function ClashNodesPage() {
       toast.error("先在右侧拉取 Clash 订阅");
       return;
     }
-    if (mode === "group" && !groupPick) {
-      toast.error("订阅里没有可用分组");
-      return;
-    }
-    if (mode === "node" && !nodePick) {
-      toast.error("订阅里没有可用节点");
-      return;
-    }
-    if ((mode === "load-balance" || mode === "url-test" || mode === "fallback") && selected.size === 0) {
-      toast.error("该模式需要至少勾选一个节点");
-      return;
-    }
+    applyAttempt.markAttempted();
+    // 以下三种缺省错误均已内联展示（与原 toast 文案一致），点了不满足就直接返回。
+    if (mode === "group" && !groupPick) return;
+    if (mode === "node" && !nodePick) return;
+    if ((mode === "load-balance" || mode === "url-test" || mode === "fallback") && selected.size === 0) return;
     setBusy(true);
     try {
       const nodesArr = mode === "load-balance" || mode === "url-test" || mode === "fallback" ? [...selected] : [];
@@ -444,6 +446,15 @@ export default function ClashNodesPage() {
   // 有搜索过滤时只测可见节点（按钮文案同步改），否则测全部；超大订阅可以靠过滤分批。
   const delayTargets = search.trim() ? visible : nodes;
 
+  // 内联校验（文案与原 toast 一致）；显示时机由 AttemptProvider + ValidatedField 控制。
+  const subURLError = subURL.trim() ? null : "请填写订阅地址";
+  const groupError = mode === "group" && !groupPick ? "订阅里没有可用分组" : null;
+  const nodeError = mode === "node" && !nodePick ? "订阅里没有可用节点" : null;
+  const multiNodeError =
+    (mode === "load-balance" || mode === "url-test" || mode === "fallback") && selected.size === 0
+      ? "该模式需要至少勾选一个节点"
+      : null;
+
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -514,20 +525,36 @@ export default function ClashNodesPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <Card className="min-w-0">
           <CardHeader className="pb-2">
-            <CardTitle className="font-medium text-sm">订阅与节点</CardTitle>
+            <CardTitle className="flex items-center gap-2 font-medium text-sm">
+              <RssIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+              订阅与节点
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <Input
-                className="min-w-0 flex-1 font-mono text-xs"
-                value={subURL}
-                onChange={(e) => setSubURL(e.target.value)}
-                placeholder="https://example.com/api/v1/client/subscribe?token=..."
-              />
-              <Button size="sm" onClick={() => void fetchSub(subURL)} disabled={subLoading}>
-                {subLoading ? "拉取中…" : sub ? "重新拉取" : "拉取订阅"}
-              </Button>
-            </div>
+            <AttemptProvider attempted={subAttempt.attempted}>
+              <ValidatedField error={subURLError}>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    className="min-w-0 flex-1 font-mono text-xs"
+                    aria-invalid={subURLError ? true : undefined}
+                    value={subURL}
+                    onChange={(e) => setSubURL(e.target.value)}
+                    placeholder="https://example.com/api/v1/client/subscribe?token=..."
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      subAttempt.markAttempted();
+                      void fetchSub(subURL);
+                    }}
+                    loading={subLoading}
+                    loadingLabel="拉取中…"
+                  >
+                    {sub ? "重新拉取" : "拉取订阅"}
+                  </Button>
+                </div>
+              </ValidatedField>
+            </AttemptProvider>
             {sub ? (
               <>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -568,10 +595,12 @@ export default function ClashNodesPage() {
                     size="sm"
                     variant="secondary"
                     disabled={testing || busy || delayTargets.length === 0}
+                    loading={testing}
+                    loadingLabel="测速中…"
                     onClick={() => void runDelays(delayTargets.map((n) => n.name))}
                   >
-                    <GaugeIcon className={`mr-1 size-4 ${testing ? "motion-safe:animate-pulse" : ""}`} />
-                    {testing ? "测速中…" : search.trim() ? `测速当前 ${delayTargets.length} 个` : "全部测速"}
+                    <GaugeIcon className="mr-1 size-4" />
+                    {search.trim() ? `测速当前 ${delayTargets.length} 个` : "全部测速"}
                   </Button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -613,22 +642,23 @@ export default function ClashNodesPage() {
                   {visible.length === 0 ? (
                     <p className="p-3 text-muted-foreground text-sm">没有匹配的节点</p>
                   ) : (
-                    visible.map((n) => {
+                    visible.map((n, idx) => {
                       const d = delays[n.name];
                       const active = activeNodes.has(n.name);
                       return (
                         <label
                           key={n.name}
+                          htmlFor={`clash-node-${idx}`}
                           className={
-                            "flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm last:border-0 hover:bg-muted/40 " +
+                            "flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm last:border-0 hover:bg-muted/40" +
                             (selected.has(n.name) ? "bg-primary/5" : "")
                           }
                         >
-                          <input
-                            type="checkbox"
-                            className="size-4 shrink-0 accent-primary"
+                          <Checkbox
+                            id={`clash-node-${idx}`}
+                            className="shrink-0"
                             checked={selected.has(n.name)}
-                            onChange={() => toggleSelected(n.name)}
+                            onCheckedChange={() => toggleSelected(n.name)}
                           />
                           <span className="min-w-0 flex-1 truncate" title={n.name}>
                             {n.name}
@@ -677,161 +707,175 @@ export default function ClashNodesPage() {
 
         <Card className="min-w-0">
           <CardHeader className="pb-2">
-            <CardTitle className="font-medium text-sm">出口策略</CardTitle>
+            <CardTitle className="flex items-center gap-2 font-medium text-sm">
+              <RouteIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+              出口策略
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {!sub && (
-              <Alert variant={subError ? "destructive" : "default"}>
-                <AlertTitle>{subLoading ? "正在加载订阅…" : subError ? "订阅尚未加载" : "还没有订阅"}</AlertTitle>
-                <AlertDescription>
-                  {subError ? `拉取失败：${subError}。` : ""}
-                  应用策略需要完整订阅 YAML；先在上方拉取订阅，或使用上次启动的配置。
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void fetchSub(subURL, false)}
-                      disabled={subLoading || !subURL.trim()}
-                    >
-                      重新拉取
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void loadRunningConfig(false)}
-                      disabled={subLoading}
-                    >
-                      使用上次启动的配置
-                    </Button>
-                  </div>
-                </AlertDescription>
-              </Alert>
-            )}
-            {sub && subFallback && (
-              <Alert>
-                <AlertTitle>正在使用上次启动的配置</AlertTitle>
-                <AlertDescription>
-                  {subError ? `订阅源暂不可用（${subError}）。` : ""}
-                  节点和分组来自上次成功启动的 mihomo 配置；订阅恢复后可重新拉取。
-                  <div className="mt-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void fetchSub(subURL, false)}
-                      disabled={subLoading || !subURL.trim()}
-                    >
-                      重新拉取订阅
-                    </Button>
-                  </div>
-                </AlertDescription>
-              </Alert>
-            )}
-            <div className="grid gap-1.5">
-              <Label className="text-xs">策略</Label>
-              <Select value={mode} onValueChange={(v) => setMode(v as PlanMode)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {MODES.map((m) => (
-                    <SelectItem key={m.value} value={m.value}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-muted-foreground text-xs">{MODES.find((m) => m.value === mode)?.hint}</p>
-            </div>
-
-            {mode === "group" && (
+            <AttemptProvider attempted={applyAttempt.attempted}>
+              {!sub && (
+                <Alert variant={subError ? "destructive" : "default"}>
+                  <AlertTitle>{subLoading ? "正在加载订阅…" : subError ? "订阅尚未加载" : "还没有订阅"}</AlertTitle>
+                  <AlertDescription>
+                    {subError ? `拉取失败：${subError}。` : ""}
+                    应用策略需要完整订阅 YAML；先在上方拉取订阅，或使用上次启动的配置。
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void fetchSub(subURL, false)}
+                        disabled={subLoading || !subURL.trim()}
+                      >
+                        重新拉取
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void loadRunningConfig(false)}
+                        disabled={subLoading}
+                      >
+                        使用上次启动的配置
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {sub && subFallback && (
+                <Alert>
+                  <AlertTitle>正在使用上次启动的配置</AlertTitle>
+                  <AlertDescription>
+                    {subError ? `订阅源暂不可用（${subError}）。` : ""}
+                    节点和分组来自上次成功启动的 mihomo 配置；订阅恢复后可重新拉取。
+                    <div className="mt-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void fetchSub(subURL, false)}
+                        disabled={subLoading || !subURL.trim()}
+                      >
+                        重新拉取订阅
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              )}
               <div className="grid gap-1.5">
-                <Label className="text-xs">分组</Label>
-                <Select value={groupPick} onValueChange={setGroupPick}>
+                <Label className="text-xs">策略</Label>
+                <Select value={mode} onValueChange={(v) => setMode(v as PlanMode)}>
                   <SelectTrigger>
-                    <SelectValue placeholder="选择订阅分组" />
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {groupNames.map((g) => (
-                      <SelectItem key={g} value={g}>
-                        {g}
+                    {MODES.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-muted-foreground text-xs">{MODES.find((m) => m.value === mode)?.hint}</p>
+              </div>
+
+              <Reveal open={mode === "group"}>
+                <ValidatedField label="分组" error={groupError} className="grid gap-1.5">
+                  <Select value={groupPick} onValueChange={setGroupPick}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="选择订阅分组" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {groupNames.map((g) => (
+                        <SelectItem key={g} value={g}>
+                          {g}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </ValidatedField>
                 {selectedGroup?.members?.length ? (
                   <p className="break-words text-muted-foreground text-xs">
                     组内 {selectedGroup.members.length} 个节点：{selectedGroup.members.slice(0, 8).join("、")}
                     {selectedGroup.members.length > 8 ? " …" : ""}
                   </p>
                 ) : null}
+              </Reveal>
+
+              <Reveal open={mode === "node"}>
+                <ValidatedField label="节点" error={nodeError} className="grid gap-1.5">
+                  <Select value={nodePick} onValueChange={setNodePick}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="选择节点" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[...nodes]
+                        .sort((a, b) => delayRank(delays, a.name) - delayRank(delays, b.name))
+                        .map((n) => (
+                          <SelectItem key={n.name} value={n.name}>
+                            {n.name}
+                            {delays[n.name]?.ms ? ` · ${delays[n.name].ms}ms` : ""}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </ValidatedField>
+              </Reveal>
+
+              <Reveal open={mode === "load-balance" || mode === "url-test" || mode === "fallback"}>
+                <ValidatedField error={multiNodeError}>
+                  <p className="text-muted-foreground text-xs">
+                    使用左侧勾选的 <span className="font-medium text-foreground">{selected.size}</span> 个节点
+                    {selected.size === 0 ? "（至少勾选一个）" : ""}
+                    {selected.size > 0
+                      ? `，其中已测速 ${[...selected].filter((n) => okDelay(delays[n])).length} 个`
+                      : ""}
+                    。
+                  </p>
+                </ValidatedField>
+              </Reveal>
+
+              <div className="flex items-center justify-between rounded-md bg-surface-2/50 px-3 py-2">
+                <div>
+                  <p className="text-sm">启动后接入代理池</p>
+                  <p className="text-muted-foreground text-xs">启用总开关并把 mihomo mixed-port 加入上游</p>
+                </div>
+                <Switch checked={usePool} onCheckedChange={setUsePool} />
               </div>
-            )}
 
-            {mode === "node" && (
-              <div className="grid gap-1.5">
-                <Label className="text-xs">节点</Label>
-                <Select value={nodePick} onValueChange={setNodePick}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="选择节点" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {[...nodes]
-                      .sort((a, b) => delayRank(delays, a.name) - delayRank(delays, b.name))
-                      .map((n) => (
-                        <SelectItem key={n.name} value={n.name}>
-                          {n.name}
-                          {delays[n.name]?.ms ? ` · ${delays[n.name].ms}ms` : ""}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+              <Button
+                className="w-full"
+                onClick={() => void applyAndStart()}
+                disabled={busy || !sub || testing}
+                loading={busy}
+                loadingLabel={status?.running ? "重启中…" : "启动中…"}
+              >
+                <PlayIcon className="mr-1 size-4" />
+                {status?.running ? "重启并应用策略" : "启动并应用策略"}
+              </Button>
 
-            {(mode === "load-balance" || mode === "url-test" || mode === "fallback") && (
-              <p className="text-muted-foreground text-xs">
-                使用左侧勾选的 <span className="font-medium text-foreground">{selected.size}</span> 个节点
-                {selected.size === 0 ? "（至少勾选一个）" : ""}
-                {selected.size > 0 ? `，其中已测速 ${[...selected].filter((n) => okDelay(delays[n])).length} 个` : ""}。
-              </p>
-            )}
-
-            <div className="flex items-center justify-between rounded-md border px-3 py-2">
-              <div>
-                <p className="text-sm">启动后接入代理池</p>
-                <p className="text-muted-foreground text-xs">启用总开关并把 mihomo mixed-port 加入上游</p>
-              </div>
-              <Switch checked={usePool} onCheckedChange={setUsePool} />
-            </div>
-
-            <Button className="w-full" onClick={() => void applyAndStart()} disabled={busy || !sub || testing}>
-              <PlayIcon className="mr-1 size-4" />
-              {status?.running ? "重启并应用策略" : "启动并应用策略"}
-            </Button>
-
-            {!sub && (
-              <p className="text-muted-foreground text-xs">
-                {subLoading
-                  ? "订阅加载中，完成后即可应用策略。"
-                  : subError
-                    ? "订阅拉取失败；修复订阅源或使用上次启动的配置后才能应用。"
-                    : "先在上方拉取 Clash 订阅，按钮才可点击。"}
-              </p>
-            )}
-
-            {applied && (
-              <div className="rounded-md border bg-muted/30 p-2 text-xs">
-                <p className="text-muted-foreground">
-                  上次应用：{new Date(applied.at).toLocaleString()} · 策略 {applied.mode} · 出口{" "}
-                  {applied.outbound || "—"}
+              {!sub && (
+                <p className="text-muted-foreground text-xs">
+                  {subLoading
+                    ? "订阅加载中，完成后即可应用策略。"
+                    : subError
+                      ? "订阅拉取失败；修复订阅源或使用上次启动的配置后才能应用。"
+                      : "先在上方拉取 Clash 订阅，按钮才可点击。"}
                 </p>
-                {applied.nodes.length > 0 && <p className="mt-1 break-words">节点：{applied.nodes.join("、")}</p>}
-              </div>
-            )}
-            <p className="text-muted-foreground text-xs">
-              每次启动都会重写配置（规则收敛为 MATCH,&lt;出口&gt;，去掉 GEO/rule-providers）， 避免受限网络下 MMDB
-              下载卡住启动。
-            </p>
+              )}
+
+              {applied && (
+                <div className="rounded-md bg-surface-2/50 p-2 text-xs">
+                  <p className="text-muted-foreground">
+                    上次应用：{new Date(applied.at).toLocaleString()} · 策略 {applied.mode} · 出口{" "}
+                    {applied.outbound || "—"}
+                  </p>
+                  {applied.nodes.length > 0 && <p className="mt-1 break-words">节点：{applied.nodes.join("、")}</p>}
+                </div>
+              )}
+              <p className="text-muted-foreground text-xs">
+                每次启动都会重写配置（规则收敛为 MATCH,&lt;出口&gt;，去掉 GEO/rule-providers）， 避免受限网络下 MMDB
+                下载卡住启动。
+              </p>
+            </AttemptProvider>
           </CardContent>
         </Card>
       </div>

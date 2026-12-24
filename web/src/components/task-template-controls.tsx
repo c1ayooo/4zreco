@@ -6,6 +6,8 @@ import { LibraryIcon, PlusIcon, SaveIcon, Settings2Icon, Trash2Icon } from "luci
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,7 +88,8 @@ function TaskTemplateManager({
 }: TaskTemplateManagerProps) {
   const [selectedID, setSelectedID] = React.useState<number | null>(null);
   const [draft, setDraft] = React.useState<TemplateDraft>(emptyDraft);
-  const [saving, setSaving] = React.useState(false);
+  // attempted：点过保存后展开 inline 必填错误；换模板/新建/重新打开时重置。
+  const [attempted, setAttempted] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
@@ -102,6 +105,7 @@ function TaskTemplateManager({
 
   React.useEffect(() => {
     if (open && !wasOpen.current) {
+      setAttempted(false);
       if (seed) {
         setSelectedID(null);
         setDraft({
@@ -125,11 +129,13 @@ function TaskTemplateManager({
   const selectTemplate = (template: TaskTemplate) => {
     setSelectedID(template.id);
     setDraft(templateDraft(template));
+    setAttempted(false);
   };
 
   const startNew = () => {
     setSelectedID(null);
     setDraft(emptyDraft());
+    setAttempted(false);
   };
 
   const updateDraft = (field: "name" | "description" | "goal", value: string) => {
@@ -140,7 +146,16 @@ function TaskTemplateManager({
     setDraft((current) => ({ ...current, ...patch }));
   };
 
+  // inline 必填校验：规则留在页面里，ValidatedField 负责展示时机与动效。
+  const nameError = draft.name.trim() === "" ? "模板名称不能为空" : null;
+  const descriptionError = draft.description.trim() === "" ? "描述不能为空" : null;
+  const goalError = draft.goal.trim() === "" ? "目标不能为空" : null;
+
   async function save() {
+    if (nameError || descriptionError || goalError) {
+      setAttempted(true);
+      throw new Error("invalid");
+    }
     const input = {
       name: draft.name.trim(),
       description: draft.description.trim(),
@@ -150,11 +165,6 @@ function TaskTemplateManager({
         .map((r) => ({ ...r, pattern: r.pattern.trim() }))
         .filter((r) => r.pattern !== ""),
     };
-    if (!input.name || !input.description || !input.goal) {
-      toast.error("请填写模板名称、描述和目标");
-      return;
-    }
-    setSaving(true);
     try {
       if (selectedID == null) {
         const created = await api.createTaskTemplate(input);
@@ -170,10 +180,10 @@ function TaskTemplateManager({
       }
     } catch (error) {
       toast.error(`保存失败：${(error as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw error; // rethrow 让 SaveButton 回到 idle
     }
   }
+  const saveAction = useSaveAction(save);
 
   async function remove() {
     if (selectedID == null) return;
@@ -198,16 +208,15 @@ function TaskTemplateManager({
     }
   }
 
-  let saveLabel = saving ? "保存中" : "保存修改";
-  if (!saving && selectedID == null) saveLabel = "创建模板";
-
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
           <SheetHeader className="border-b px-6 py-5">
             <SheetTitle>任务模板管理</SheetTitle>
-            <SheetDescription>模板保存描述、目标、分类与任务级拦截/允许规则；修改不会影响已经创建的任务。</SheetDescription>
+            <SheetDescription>
+              模板保存描述、目标、分类与任务级拦截/允许规则；修改不会影响已经创建的任务。
+            </SheetDescription>
           </SheetHeader>
           <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
             <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
@@ -238,67 +247,66 @@ function TaskTemplateManager({
               </ScrollArea>
             </div>
             <ScrollArea className="min-h-0">
-              <FieldGroup className="p-6">
-                <Field>
-                  <FieldLabel htmlFor="task-template-name">模板名称</FieldLabel>
-                  <Input
-                    id="task-template-name"
-                    value={draft.name}
-                    maxLength={120}
-                    placeholder="例如：外部 Web 渗透"
-                    onChange={(event) => updateDraft("name", event.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="task-template-description">描述</FieldLabel>
-                  <Textarea
-                    id="task-template-description"
-                    className="min-h-28"
-                    value={draft.description}
-                    placeholder="测试对象与背景"
-                    onChange={(event) => updateDraft("description", event.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="task-template-goal">目标</FieldLabel>
-                  <Textarea
-                    id="task-template-goal"
-                    className="min-h-28"
-                    value={draft.goal}
-                    placeholder="任务需要达成的目标"
-                    onChange={(event) => updateDraft("goal", event.target.value)}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="task-template-category">任务分类</FieldLabel>
-                  <NativeSelect
-                    id="task-template-category"
-                    className="w-full"
-                    value={draft.categoryID == null ? "" : String(draft.categoryID)}
-                    onChange={(event) =>
-                      patchDraft({ categoryID: event.target.value === "" ? null : Number(event.target.value) })
-                    }
-                  >
-                    <NativeSelectOption value="">未分类</NativeSelectOption>
-                    {categories.map((c) => (
-                      <NativeSelectOption key={c.id} value={String(c.id)}>
-                        {c.name}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                  <FieldDescription>应用模板时预填此分类（可再改）。</FieldDescription>
-                </Field>
-                <Field>
-                  <FieldLabel>任务级拦截 / 允许规则</FieldLabel>
-                  <AssetInterceptRulesEditor
-                    value={draft.interceptRules}
-                    onChange={(rules) => patchDraft({ interceptRules: rules })}
-                  />
-                  <FieldDescription>
-                    应用模板时预填这些任务级规则（拦截/允许，仅对新任务生效，不进全局）。
-                  </FieldDescription>
-                </Field>
-              </FieldGroup>
+              <AttemptProvider attempted={attempted}>
+                <FieldGroup className="p-6">
+                  <ValidatedField label="模板名称" htmlFor="task-template-name" error={nameError}>
+                    <Input
+                      id="task-template-name"
+                      value={draft.name}
+                      maxLength={120}
+                      placeholder="例如：外部 Web 渗透"
+                      onChange={(event) => updateDraft("name", event.target.value)}
+                    />
+                  </ValidatedField>
+                  <ValidatedField label="描述" htmlFor="task-template-description" error={descriptionError}>
+                    <Textarea
+                      id="task-template-description"
+                      className="min-h-28"
+                      value={draft.description}
+                      placeholder="测试对象与背景"
+                      onChange={(event) => updateDraft("description", event.target.value)}
+                    />
+                  </ValidatedField>
+                  <ValidatedField label="目标" htmlFor="task-template-goal" error={goalError}>
+                    <Textarea
+                      id="task-template-goal"
+                      className="min-h-28"
+                      value={draft.goal}
+                      placeholder="任务需要达成的目标"
+                      onChange={(event) => updateDraft("goal", event.target.value)}
+                    />
+                  </ValidatedField>
+                  <Field>
+                    <FieldLabel htmlFor="task-template-category">任务分类</FieldLabel>
+                    <NativeSelect
+                      id="task-template-category"
+                      className="w-full"
+                      value={draft.categoryID == null ? "" : String(draft.categoryID)}
+                      onChange={(event) =>
+                        patchDraft({ categoryID: event.target.value === "" ? null : Number(event.target.value) })
+                      }
+                    >
+                      <NativeSelectOption value="">未分类</NativeSelectOption>
+                      {categories.map((c) => (
+                        <NativeSelectOption key={c.id} value={String(c.id)}>
+                          {c.name}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                    <FieldDescription>应用模板时预填此分类（可再改）。</FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel>任务级拦截 / 允许规则</FieldLabel>
+                    <AssetInterceptRulesEditor
+                      value={draft.interceptRules}
+                      onChange={(rules) => patchDraft({ interceptRules: rules })}
+                    />
+                    <FieldDescription>
+                      应用模板时预填这些任务级规则（拦截/允许，仅对新任务生效，不进全局）。
+                    </FieldDescription>
+                  </Field>
+                </FieldGroup>
+              </AttemptProvider>
             </ScrollArea>
           </div>
           <SheetFooter className="border-t px-6 py-4 sm:flex-row sm:items-center">
@@ -311,10 +319,12 @@ function TaskTemplateManager({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               关闭
             </Button>
-            <Button type="button" disabled={saving} onClick={() => void save()}>
-              {saving ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
-              {saveLabel}
-            </Button>
+            <SaveButton
+              action={saveAction}
+              label={selectedID == null ? "创建模板" : "保存修改"}
+              loadingLabel="保存中…"
+              onTrigger={() => setAttempted(true)}
+            />
           </SheetFooter>
         </SheetContent>
       </Sheet>
@@ -481,7 +491,10 @@ export function TaskTemplateControls({
             disabled={loading || templates.length === 0}
             showClear
           />
-          <ComboboxContent portalContainer={portalContainer} className="max-h-[min(20rem,var(--available-height,80vh))]">
+          <ComboboxContent
+            portalContainer={portalContainer}
+            className="max-h-[min(20rem,var(--available-height,80vh))]"
+          >
             <ComboboxEmpty>没有匹配的模板</ComboboxEmpty>
             <ComboboxList>
               {(template) => (

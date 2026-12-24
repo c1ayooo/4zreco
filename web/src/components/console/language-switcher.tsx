@@ -1,7 +1,5 @@
 "use client";
 
-import * as React from "react";
-
 import { GlobeIcon } from "lucide-react";
 
 import {
@@ -43,7 +41,7 @@ export function LanguageSwitcher() {
             className="flex items-center justify-between gap-2"
           >
             <span>{o.label}</span>
-            {o.value === locale ? <span className="text-primary">●</span> : null}
+            {o.value === locale ? <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" /> : null}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

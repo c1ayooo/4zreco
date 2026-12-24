@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { Note } from "@/components/forms/note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -315,8 +316,8 @@ export function TLSCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <LockIcon className="size-4" />
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <LockIcon className="size-4 text-muted-foreground" aria-hidden="true" />
           HTTPS 与证书
           {st && (
             <Badge variant={active ? "default" : "secondary"} className="ml-1">
@@ -330,12 +331,11 @@ export function TLSCard() {
           )}
         </CardTitle>
         <CardDescription>
-          默认<b>不启用 HTTPS</b>（纯 HTTP，下方可显式开启）。启用后 HTTPS 与 HTTP 共用同一端口（默认 8787）：远程
-          http:// 访问会被 301 到 https://，本机回环明文直通，不占用 80 端口。公网 IP 可申请 Let&apos;s Encrypt 免费 IP
-          证书；内网用自签；域名可导入现有证书或走 ACME。
+          默认不启用 HTTPS。启用后 HTTPS 与 HTTP 共用同一端口（默认 8787）：远程 http:// 访问 301 到
+          https://，本机回环明文直通。公网 IP 可申请 Let&apos;s Encrypt IP 证书；内网用自签；域名可导入证书或走 ACME。
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-1 flex-col gap-4">
         {loading && (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
             <Loader2Icon className="size-4 motion-safe:animate-spin" /> 读取中…
@@ -376,12 +376,14 @@ export function TLSCard() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" onClick={enableSelfSigned} disabled={busy !== null || st.acme.running}>
-                    {busy === "enable" ? (
-                      <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                    ) : (
-                      <LockIcon className="mr-1 size-4" />
-                    )}
+                  <Button
+                    size="sm"
+                    loading={busy === "enable"}
+                    loadingLabel="启用中…"
+                    onClick={enableSelfSigned}
+                    disabled={busy !== null || st.acme.running}
+                  >
+                    <LockIcon aria-hidden="true" />
                     启用 HTTPS（自签）
                   </Button>
                   <Button
@@ -405,7 +407,7 @@ export function TLSCard() {
             )}
 
             <div className="grid gap-3 text-sm sm:grid-cols-2">
-              <div className="rounded-md border border-border/60 p-3">
+              <div className="rounded-md bg-surface-2/50 p-3">
                 <div className="mb-1 font-medium">当前证书</div>
                 {cert ? (
                   <div className="space-y-1 text-muted-foreground">
@@ -439,7 +441,7 @@ export function TLSCard() {
                 )}
               </div>
 
-              <div className="rounded-md border border-border/60 p-3">
+              <div className="rounded-md bg-surface-2/50 p-3">
                 <div className="mb-1 font-medium">访问地址</div>
                 <div className="space-y-1 text-muted-foreground">
                   {(info?.urls || []).slice(0, 4).map((u) => (
@@ -501,10 +503,11 @@ export function TLSCard() {
                     <Button
                       type="button"
                       variant="outline"
+                      loading={busy === "reset-addr"}
+                      loadingLabel="清空中…"
                       onClick={resetAddr}
                       disabled={busy !== null || st.acme.running}
                     >
-                      {busy === "reset-addr" ? <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" /> : null}
                       恢复默认
                     </Button>
                   ) : null}
@@ -522,7 +525,7 @@ export function TLSCard() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 rounded-md border border-border/60 p-3">
+            <div className="flex flex-col gap-3 rounded-md bg-surface-2/50 p-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="font-medium text-sm">HSTS</div>
@@ -556,7 +559,7 @@ export function TLSCard() {
             </div>
 
             {mode === "selfsigned" && (
-              <div className="space-y-2 rounded-md border border-border/60 p-3">
+              <div className="space-y-2 rounded-md bg-surface-2/50 p-3">
                 <div className="font-medium text-sm">自签证书 SAN</div>
                 <Textarea
                   value={sansText}
@@ -565,19 +568,22 @@ export function TLSCard() {
                   placeholder={"留空自动包含主机名、127.0.0.1、::1 与本机网卡 IP；每行一个额外域名/IP"}
                   disabled={busy !== null}
                 />
-                <Button variant="outline" size="sm" onClick={regenerate} disabled={busy !== null}>
-                  {busy === "self" ? (
-                    <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                  ) : (
-                    <RefreshCwIcon className="mr-1 size-4" />
-                  )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={busy === "self"}
+                  loadingLabel="生成中…"
+                  onClick={regenerate}
+                  disabled={busy !== null}
+                >
+                  <RefreshCwIcon aria-hidden="true" />
                   重新生成自签证书
                 </Button>
               </div>
             )}
 
             {mode === "import" && (
-              <div className="space-y-2 rounded-md border border-border/60 p-3">
+              <div className="space-y-2 rounded-md bg-surface-2/50 p-3">
                 <div className="font-medium text-sm">导入证书（PEM，未加密私钥）</div>
                 <Textarea
                   value={certPEM}
@@ -593,19 +599,22 @@ export function TLSCard() {
                   placeholder="-----BEGIN PRIVATE KEY----- …"
                   disabled={busy !== null}
                 />
-                <Button variant="outline" size="sm" onClick={doImport} disabled={busy !== null}>
-                  {busy === "import" ? (
-                    <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                  ) : (
-                    <KeyRoundIcon className="mr-1 size-4" />
-                  )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={busy === "import"}
+                  loadingLabel="导入中…"
+                  onClick={doImport}
+                  disabled={busy !== null}
+                >
+                  <KeyRoundIcon aria-hidden="true" />
                   校验并导入
                 </Button>
               </div>
             )}
 
             {mode === "acme" && (
-              <div className="space-y-3 rounded-md border border-border/60 p-3">
+              <div className="space-y-3 rounded-md bg-surface-2/50 p-3">
                 <div className="font-medium text-sm">Let's Encrypt 自动申请</div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
@@ -685,12 +694,14 @@ export function TLSCard() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" onClick={issue} disabled={busy !== null || st.acme.running}>
-                    {st.acme.running || busy === "acme" ? (
-                      <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                    ) : (
-                      <ShieldCheckIcon className="mr-1 size-4" />
-                    )}
+                  <Button
+                    size="sm"
+                    loading={busy === "acme"}
+                    loadingLabel="提交中…"
+                    onClick={issue}
+                    disabled={busy !== null || st.acme.running}
+                  >
+                    <ShieldCheckIcon aria-hidden="true" />
                     {st.acme.running ? "申请中…" : "申请 / 立即续期"}
                   </Button>
                   {st.acme.running && (
@@ -708,27 +719,35 @@ export function TLSCard() {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-              <Button onClick={save} disabled={busy !== null || st.acme.running}>
-                {busy === "save" ? (
-                  <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                ) : (
-                  <CheckCircle2Icon className="mr-1 size-4" />
-                )}
+            <div className="flex flex-wrap items-center gap-2 border-hairline border-t pt-3">
+              <Button
+                loading={busy === "save"}
+                loadingLabel="保存中…"
+                onClick={save}
+                disabled={busy !== null || st.acme.running}
+              >
+                <CheckCircle2Icon aria-hidden="true" />
                 保存设置
               </Button>
               {(needsRestart || (savedMode !== "off" && !active)) && (
-                <Button variant="outline" onClick={restart} disabled={busy !== null || st.acme.running}>
-                  {busy === "restart" ? (
-                    <Loader2Icon className="mr-1 size-4 motion-safe:animate-spin" />
-                  ) : (
-                    <RefreshCwIcon className="mr-1 size-4" />
-                  )}
+                <Button
+                  variant="outline"
+                  loading={busy === "restart"}
+                  loadingLabel="重启中…"
+                  onClick={restart}
+                  disabled={busy !== null || st.acme.running}
+                >
+                  <RefreshCwIcon aria-hidden="true" />
                   重启服务以生效
                 </Button>
               )}
               <span className="text-muted-foreground text-xs">私钥仅保存在服务器 data/tls，接口从不返回私钥内容。</span>
             </div>
+            <Note>
+              <p>80/443 被 nginx/Apache 占用时 ACME 必然失败：先让出端口，或改挑战监听地址并由前置代理转发回源。</p>
+              <p>IP 证书有效期约 6 天，到期前一半自动续期；同一组标识 7 天内最多 5 次，调试请用 staging。</p>
+              <p>本机回环明文直通，不占用 80 端口。</p>
+            </Note>
           </>
         )}
       </CardContent>

@@ -2,9 +2,10 @@
 
 import * as React from "react";
 
-import { Loader2Icon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, ValidatedField } from "@/components/forms/validated-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -121,27 +122,28 @@ export function TaskCredentialDialog({
   onSaved: (c: TaskCredential) => void;
 }) {
   const [form, setForm] = React.useState<Form>(EMPTY);
-  const [saving, setSaving] = React.useState(false);
+  // attempted：点过保存后展开 inline 必填错误；重新打开弹窗时重置。
+  const [attempted, setAttempted] = React.useState(false);
 
   React.useEffect(() => {
-    if (open) setForm(fromCredential(credential));
+    if (open) {
+      setForm(fromCredential(credential));
+      setAttempted(false);
+    }
   }, [open, credential]);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
+  // inline 必填校验：规则留在页面里，ValidatedField 负责展示时机与动效。
+  const roleError = form.role.trim() === "" ? "角色名不能为空" : null;
+  const loginURLError = form.loginURL.trim() === "" ? "登录地址不能为空" : null;
+  const status = form.successStatus.trim() ? Number(form.successStatus) : 0;
+  const statusError = !Number.isFinite(status) || status < 0 || status > 599 ? "成功状态码需在 0-599 之间" : null;
+
   async function save() {
-    if (!form.role.trim()) {
-      toast.error("角色名不能为空");
-      return;
-    }
-    if (!form.loginURL.trim()) {
-      toast.error("登录地址不能为空");
-      return;
-    }
-    const status = form.successStatus.trim() ? Number(form.successStatus) : 0;
-    if (!Number.isFinite(status) || status < 0 || status > 599) {
-      toast.error("成功状态码需在 0-599 之间");
-      return;
+    if (roleError || loginURLError || statusError) {
+      setAttempted(true);
+      throw new Error("invalid");
     }
     const config: TaskCredentialInput["config"] = {
       enabled: form.enabled,
@@ -160,7 +162,6 @@ export function TaskCredentialDialog({
       extra_fields: parsePairs(form.extraFields),
       headers: parseHeaders(form.headers),
     };
-    setSaving(true);
     try {
       const input: TaskCredentialInput = { role: form.role.trim(), config };
       const saved = credential
@@ -171,10 +172,10 @@ export function TaskCredentialDialog({
       onOpenChange(false);
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e; // rethrow 让 SaveButton 回到 idle
     }
   }
+  const saveAction = useSaveAction(save);
 
   const showUserPass = form.authMode === "form" || form.authMode === "json" || form.authMode === "basic";
   const showToken = form.authMode === "basic" || form.authMode === "bearer" || form.authMode === "cookie";
@@ -189,145 +190,142 @@ export function TaskCredentialDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">角色名（如 admin / user_a）</span>
-            <Input value={form.role} onChange={(e) => set("role", e.target.value)} placeholder="user_a" />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">认证模式</span>
-            <NativeSelect value={form.authMode} onChange={(e) => set("authMode", e.target.value as Form["authMode"])}>
-              <NativeSelectOption value="form">表单（form）</NativeSelectOption>
-              <NativeSelectOption value="json">JSON</NativeSelectOption>
-              <NativeSelectOption value="basic">Basic</NativeSelectOption>
-              <NativeSelectOption value="bearer">Bearer Token</NativeSelectOption>
-              <NativeSelectOption value="cookie">Cookie</NativeSelectOption>
-            </NativeSelect>
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
-            <span className="text-muted-foreground text-xs">登录地址</span>
-            <Input
-              value={form.loginURL}
-              onChange={(e) => set("loginURL", e.target.value)}
-              placeholder="https://target.example.com/api/login"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">请求方法</span>
-            <NativeSelect value={form.method} onChange={(e) => set("method", e.target.value as Form["method"])}>
-              <NativeSelectOption value="POST">POST</NativeSelectOption>
-              <NativeSelectOption value="GET">GET</NativeSelectOption>
-            </NativeSelect>
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">请求体格式</span>
-            <NativeSelect
-              value={form.contentType}
-              onChange={(e) => set("contentType", e.target.value as Form["contentType"])}
-            >
-              <NativeSelectOption value="json">JSON</NativeSelectOption>
-              <NativeSelectOption value="form">form-urlencoded</NativeSelectOption>
-            </NativeSelect>
-          </label>
+        <AttemptProvider attempted={attempted}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ValidatedField label="角色名（如 admin / user_a）" error={roleError}>
+              <Input value={form.role} onChange={(e) => set("role", e.target.value)} placeholder="user_a" />
+            </ValidatedField>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground text-xs">认证模式</span>
+              <NativeSelect value={form.authMode} onChange={(e) => set("authMode", e.target.value as Form["authMode"])}>
+                <NativeSelectOption value="form">表单（form）</NativeSelectOption>
+                <NativeSelectOption value="json">JSON</NativeSelectOption>
+                <NativeSelectOption value="basic">Basic</NativeSelectOption>
+                <NativeSelectOption value="bearer">Bearer Token</NativeSelectOption>
+                <NativeSelectOption value="cookie">Cookie</NativeSelectOption>
+              </NativeSelect>
+            </label>
+            <ValidatedField className="sm:col-span-2" label="登录地址" error={loginURLError}>
+              <Input
+                value={form.loginURL}
+                onChange={(e) => set("loginURL", e.target.value)}
+                placeholder="https://target.example.com/api/login"
+              />
+            </ValidatedField>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground text-xs">请求方法</span>
+              <NativeSelect value={form.method} onChange={(e) => set("method", e.target.value as Form["method"])}>
+                <NativeSelectOption value="POST">POST</NativeSelectOption>
+                <NativeSelectOption value="GET">GET</NativeSelectOption>
+              </NativeSelect>
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground text-xs">请求体格式</span>
+              <NativeSelect
+                value={form.contentType}
+                onChange={(e) => set("contentType", e.target.value as Form["contentType"])}
+              >
+                <NativeSelectOption value="json">JSON</NativeSelectOption>
+                <NativeSelectOption value="form">form-urlencoded</NativeSelectOption>
+              </NativeSelect>
+            </label>
 
-          {showUserPass ? (
-            <>
-              <label className="flex flex-col gap-1.5 text-sm">
-                <span className="text-muted-foreground text-xs">用户名</span>
-                <Input value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" />
-              </label>
-              <label className="flex flex-col gap-1.5 text-sm">
-                <span className="text-muted-foreground text-xs">密码{credential ? "（留空=保持不变）" : ""}</span>
+            {showUserPass ? (
+              <>
+                <label className="flex flex-col gap-1.5 text-sm">
+                  <span className="text-muted-foreground text-xs">用户名</span>
+                  <Input value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" />
+                </label>
+                <label className="flex flex-col gap-1.5 text-sm">
+                  <span className="text-muted-foreground text-xs">密码{credential ? "（留空=保持不变）" : ""}</span>
+                  <Input
+                    type="password"
+                    value={form.password}
+                    onChange={(e) => set("password", e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </label>
+                <label className="flex flex-col gap-1.5 text-sm">
+                  <span className="text-muted-foreground text-xs">用户名字段</span>
+                  <Input value={form.usernameField} onChange={(e) => set("usernameField", e.target.value)} />
+                </label>
+                <label className="flex flex-col gap-1.5 text-sm">
+                  <span className="text-muted-foreground text-xs">密码字段</span>
+                  <Input value={form.passwordField} onChange={(e) => set("passwordField", e.target.value)} />
+                </label>
+              </>
+            ) : null}
+
+            {showToken ? (
+              <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
+                <span className="text-muted-foreground text-xs">Token{credential ? "（留空=保持不变）" : ""}</span>
                 <Input
                   type="password"
-                  value={form.password}
-                  onChange={(e) => set("password", e.target.value)}
+                  value={form.token}
+                  onChange={(e) => set("token", e.target.value)}
                   autoComplete="new-password"
                 />
               </label>
-              <label className="flex flex-col gap-1.5 text-sm">
-                <span className="text-muted-foreground text-xs">用户名字段</span>
-                <Input value={form.usernameField} onChange={(e) => set("usernameField", e.target.value)} />
-              </label>
-              <label className="flex flex-col gap-1.5 text-sm">
-                <span className="text-muted-foreground text-xs">密码字段</span>
-                <Input value={form.passwordField} onChange={(e) => set("passwordField", e.target.value)} />
-              </label>
-            </>
-          ) : null}
+            ) : null}
 
-          {showToken ? (
-            <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
-              <span className="text-muted-foreground text-xs">Token{credential ? "（留空=保持不变）" : ""}</span>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground text-xs">
+                TOTP 密钥（可选）{credential ? "，留空=保持不变" : ""}
+              </span>
               <Input
                 type="password"
-                value={form.token}
-                onChange={(e) => set("token", e.target.value)}
-                autoComplete="new-password"
+                value={form.totpSecret}
+                onChange={(e) => set("totpSecret", e.target.value)}
+                autoComplete="off"
               />
             </label>
-          ) : null}
-
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">
-              TOTP 密钥（可选）{credential ? "，留空=保持不变" : ""}
-            </span>
-            <Input
-              type="password"
-              value={form.totpSecret}
-              onChange={(e) => set("totpSecret", e.target.value)}
-              autoComplete="off"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">成功状态码（0=2xx/3xx）</span>
-            <Input
-              type="number"
-              min={0}
-              max={599}
-              value={form.successStatus}
-              onChange={(e) => set("successStatus", e.target.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
-            <span className="text-muted-foreground text-xs">响应包含（可选）</span>
-            <Input
-              value={form.successContains}
-              onChange={(e) => set("successContains", e.target.value)}
-              placeholder="例如 token / dashboard"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">附加字段（每行 k=v）</span>
-            <Textarea
-              rows={3}
-              value={form.extraFields}
-              onChange={(e) => set("extraFields", e.target.value)}
-              placeholder="remember=true"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm">
-            <span className="text-muted-foreground text-xs">附加请求头（每行 Key: Value）</span>
-            <Textarea
-              rows={3}
-              value={form.headers}
-              onChange={(e) => set("headers", e.target.value)}
-              placeholder="X-Requested-With: XMLHttpRequest"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <Switch checked={form.enabled} onCheckedChange={(v) => set("enabled", !!v)} />
-            启用该凭据（关闭后 worker 不会看到）
-          </label>
-        </div>
+            <ValidatedField label="成功状态码（0=2xx/3xx）" error={statusError}>
+              <Input
+                type="number"
+                min={0}
+                max={599}
+                value={form.successStatus}
+                onChange={(e) => set("successStatus", e.target.value)}
+              />
+            </ValidatedField>
+            <label className="flex flex-col gap-1.5 text-sm sm:col-span-2">
+              <span className="text-muted-foreground text-xs">响应包含（可选）</span>
+              <Input
+                value={form.successContains}
+                onChange={(e) => set("successContains", e.target.value)}
+                placeholder="例如 token / dashboard"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground text-xs">附加字段（每行 k=v）</span>
+              <Textarea
+                rows={3}
+                value={form.extraFields}
+                onChange={(e) => set("extraFields", e.target.value)}
+                placeholder="remember=true"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="text-muted-foreground text-xs">附加请求头（每行 Key: Value）</span>
+              <Textarea
+                rows={3}
+                value={form.headers}
+                onChange={(e) => set("headers", e.target.value)}
+                placeholder="X-Requested-With: XMLHttpRequest"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <Switch checked={form.enabled} onCheckedChange={(v) => set("enabled", !!v)} />
+              启用该凭据（关闭后 worker 不会看到）
+            </label>
+          </div>
+        </AttemptProvider>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saveAction.busy}>
             取消
           </Button>
-          <Button onClick={() => void save()} disabled={saving}>
-            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : <SaveIcon />} 保存
-          </Button>
+          <SaveButton action={saveAction} label="保存" loadingLabel="保存中…" onTrigger={() => setAttempted(true)} />
         </DialogFooter>
       </DialogContent>
     </Dialog>

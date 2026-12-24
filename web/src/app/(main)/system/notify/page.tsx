@@ -2,9 +2,24 @@
 
 import * as React from "react";
 
-import { BellIcon, PlusIcon, SendIcon, Trash2Icon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import {
+  BellIcon,
+  MailIcon,
+  MessageSquareIcon,
+  MessageSquareTextIcon,
+  MessagesSquareIcon,
+  PlusIcon,
+  SendIcon,
+  SettingsIcon,
+  Trash2Icon,
+  WebhookIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { OptionCards, Reveal } from "@/components/forms/option-cards";
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,6 +57,17 @@ import { ConfigField, FilterSummary } from "./_components/channel-form";
 import { DeliveryList } from "./_components/delivery-list";
 import { formatBacklog, StatTile } from "./_components/stat-tile";
 
+// 渠道类型的图标与一行简介（展示层信息；字段与解析数据仍在 channel-fields.ts）。
+// 后端会下发 kinds 清单，未取到时按这份兜底渲染。
+const KIND_META: Record<string, { icon: LucideIcon; desc: string }> = {
+  dingtalk: { icon: MessageSquareIcon, desc: "群机器人 Webhook，支持加签" },
+  feishu: { icon: MessageSquareTextIcon, desc: "群机器人或应用机器人两种接入" },
+  wecom: { icon: MessagesSquareIcon, desc: "企业微信群机器人 Webhook" },
+  webhook: { icon: WebhookIcon, desc: "自定义 URL / 方法 / 请求头 / 模板" },
+  telegram: { icon: SendIcon, desc: "Bot Token + Chat ID 发消息" },
+  email: { icon: MailIcon, desc: "SMTP 发信，支持多收件人" },
+};
+
 // 本页只负责编排：加载数据、维护表单状态、调用接口。
 // 字段定义与解析在 _components/channel-fields.ts，控件与过滤摘要在
 // _components/channel-form.tsx，投递记录在 _components/delivery-list.tsx——
@@ -54,8 +80,8 @@ export default function NotifyPage() {
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<NotificationChannel | null>(null);
   const [form, setForm] = React.useState<ChannelForm>(emptyForm("dingtalk"));
-  const [saving, setSaving] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
+  const { attempted, markAttempted } = useAttempt();
   // 删除二次确认：误删在用渠道会让告警静默丢失。
   const [pendingDelete, setPendingDelete] = React.useState<NotificationChannel | null>(null);
   const [deleting, setDeleting] = React.useState(false);
@@ -176,12 +202,13 @@ export default function NotifyPage() {
     };
   }
 
+  // 渠道名必填（与原提示文案逐字一致）；其余字段交给后端校验，失败原样报错。
+  const nameError = form.name.trim() ? null : "请填写渠道名称";
+
   async function saveForm() {
-    if (!form.name.trim()) {
-      toast.error("请填写渠道名称");
-      return;
+    if (hasFieldErrors({ name: nameError })) {
+      throw new Error("invalid");
     }
-    setSaving(true);
     try {
       const payload = {
         name: form.name.trim(),
@@ -195,19 +222,18 @@ export default function NotifyPage() {
       if (editing) {
         await api.notifyUpdateChannel(editing.id, payload);
         toast.success("已保存");
-        setOpen(false);
       } else {
         await api.notifyCreateChannel(payload);
         toast.success("已添加渠道");
-        setOpen(false);
       }
+      setOpen(false);
       load();
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setSaving(false);
+      throw e;
     }
   }
+  const saveAction = useSaveAction(saveForm);
 
   async function testChannel() {
     if (!editing) return;
@@ -261,7 +287,6 @@ export default function NotifyPage() {
   }
 
   async function saveGlobal() {
-    setGlobalSaving(true);
     try {
       const patch: Record<string, unknown> = { notify_public_base_url: baseURL.trim() };
       const n = Number(digestMin);
@@ -271,14 +296,21 @@ export default function NotifyPage() {
       load();
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
-    } finally {
-      setGlobalSaving(false);
+      throw e;
     }
   }
+  const saveGlobalAction = useSaveAction(saveGlobal);
 
   const fields = CHANNEL_FIELDS[form.kind] ?? [];
   const secretKeys = new Set(meta?.kinds.find((k) => k.kind === form.kind)?.secret_keys ?? []);
   const defaultRate = meta?.kinds.find((k) => k.kind === form.kind)?.default_rate_per_min ?? 0;
+  // 渠道类型卡片：以后端 kinds 清单为准（新渠道类型无需改前端即可出现）。
+  const kindOptions = (meta?.kinds?.length ? meta.kinds.map((k) => k.kind) : Object.keys(KIND_META)).map((kind) => ({
+    value: kind,
+    title: KIND_LABEL[kind] ?? kind,
+    description: KIND_META[kind]?.desc,
+    icon: KIND_META[kind]?.icon,
+  }));
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
@@ -322,7 +354,10 @@ export default function NotifyPage() {
 
       <Card className="gap-3">
         <CardHeader>
-          <CardTitle className="text-base">全局设置</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            <SettingsIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            全局设置
+          </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
@@ -349,9 +384,7 @@ export default function NotifyPage() {
             <p className="text-muted-foreground text-xs">仅对「汇总」模式的渠道生效。</p>
           </div>
           <div className="sm:col-span-2">
-            <Button onClick={saveGlobal} disabled={globalSaving}>
-              保存全局设置
-            </Button>
+            <SaveButton action={saveGlobalAction} label="保存全局设置" />
           </div>
         </CardContent>
       </Card>
@@ -381,8 +414,8 @@ export default function NotifyPage() {
               >
                 <CardHeader>
                   <div className="flex items-center gap-2">
-                    <BellIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <CardTitle className="truncate text-base">{ch.name}</CardTitle>
+                    <BellIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    <CardTitle className="truncate">{ch.name}</CardTitle>
                     {/* 卡片整体可点（进入编辑），所以这两个控件必须各自吞掉冒泡，
                         否则开关/删除会顺带触发编辑。把 stopPropagation 挂在控件自己
                         身上，而不是套一层 div：套 div 会造出一个「看起来可交互但没有
@@ -437,177 +470,177 @@ export default function NotifyPage() {
           </SheetHeader>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
-            <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label>渠道类型</Label>
-                <Select
-                  value={form.kind}
-                  onValueChange={(v) => {
-                    // 换类型等于换一套凭据字段，不能把旧配置合并进来。
-                    setF({ kind: v, config: {} });
-                  }}
-                  disabled={!!editing}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(meta?.kinds ?? []).map((k) => (
-                      <SelectItem key={k.kind} value={k.kind}>
-                        {KIND_LABEL[k.kind] ?? k.kind}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {editing && (
-                  <p className="text-muted-foreground text-xs">
-                    渠道类型不可修改——改了类型等于换一套凭据，请新建渠道。
-                  </p>
-                )}
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="n-name">渠道名称</Label>
-                <Input
-                  id="n-name"
-                  placeholder="应急响应群 / 日常播报群"
-                  value={form.name}
-                  onChange={(e) => setF({ name: e.target.value })}
-                />
-              </div>
-
-              {fields.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  该渠道的表单尚未定义（前端缺 CHANNEL_FIELDS 条目），请补全后再试。
-                </p>
-              ) : (
-                fields.map((d) => (
-                  <ConfigField
-                    key={d.key}
-                    def={d}
-                    value={form.config[d.key]}
-                    isSecret={secretKeys.has(d.key)}
-                    onChange={(v) => setCfg(d.key, v)}
+            <AttemptProvider attempted={attempted}>
+              <div className="grid gap-4 py-4">
+                <div className="grid gap-2">
+                  <Label>渠道类型</Label>
+                  <OptionCards
+                    value={form.kind}
+                    onValueChange={(v) => {
+                      // 换类型等于换一套凭据字段，不能把旧配置合并进来。
+                      setF({ kind: v, config: {} });
+                    }}
+                    options={kindOptions}
+                    disabled={!!editing}
+                    name="渠道类型"
                   />
-                ))
-              )}
-
-              <div className="grid gap-2">
-                <Label>推送时机</Label>
-                <Select value={form.mode} onValueChange={(v) => setF({ mode: v as "realtime" | "digest" })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="realtime">实时 · 每条漏洞单独发一条</SelectItem>
-                    <SelectItem value="digest">汇总 · 按周期合并成一条</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-muted-foreground text-xs">
-                  想做「高危实时、其余汇总」就建两个渠道：一个实时 + 门槛高危，一个汇总 + 不限级别。
-                </p>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="n-rate">限流（条/分钟）</Label>
-                <Input
-                  id="n-rate"
-                  type="number"
-                  min={0}
-                  placeholder={defaultRate > 0 ? String(defaultRate) : "0 = 不限"}
-                  value={form.ratePerMin}
-                  onChange={(e) => setF({ ratePerMin: e.target.value })}
-                />
-                <p className="text-muted-foreground text-xs">
-                  留空用渠道默认值；0 表示不限流。超限不会丢消息，只会推迟发送。
-                </p>
-              </div>
-
-              <div className="border-t pt-4">
-                <p className="mb-3 font-medium text-sm">过滤规则（留空即不过滤）</p>
-                <div className="grid gap-4">
-                  <div className="grid gap-2">
-                    <Label>最低级别</Label>
-                    <Select
-                      value={form.minSeverity || "all"}
-                      onValueChange={(v) => setF({ minSeverity: v === "all" ? "" : v })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SEVERITY_OPTIONS.map((o) => (
-                          <SelectItem key={o.value || "all"} value={o.value || "all"}>
-                            {o.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="n-inc">只推这些漏洞类型</Label>
-                    <Textarea
-                      id="n-inc"
-                      placeholder={"SQL注入\n命令执行"}
-                      value={form.includeText}
-                      onChange={(e) => setF({ includeText: e.target.value })}
-                    />
+                  <Reveal open={!!editing}>
                     <p className="text-muted-foreground text-xs">
-                      每行一个关键词，大小写不敏感的子串匹配。留空=全部类型。
+                      渠道类型不可修改——改了类型等于换一套凭据，请新建渠道。
                     </p>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="n-exc">排除这些漏洞类型</Label>
-                    <Textarea
-                      id="n-exc"
-                      placeholder={"信息泄露"}
-                      value={form.excludeText}
-                      onChange={(e) => setF({ excludeText: e.target.value })}
-                    />
-                    <p className="text-muted-foreground text-xs">排除优先于包含：同时命中时会被排除。</p>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="n-tasks">限定任务 ID</Label>
-                    <Input
-                      id="n-tasks"
-                      placeholder="1, 2, 3"
-                      value={form.taskIDsText}
-                      onChange={(e) => setF({ taskIDsText: e.target.value })}
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="n-assets">限定资产 ID</Label>
-                    <Input
-                      id="n-assets"
-                      placeholder="10, 11"
-                      value={form.assetIDsText}
-                      onChange={(e) => setF({ assetIDsText: e.target.value })}
-                    />
-                    <p className="text-muted-foreground text-xs">任务/资产留空=不限；填写后要求与漏洞有交集。</p>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <Switch
-                      checked={form.onStatusChange}
-                      onCheckedChange={(v) => setF({ onStatusChange: v })}
-                      aria-label="接收状态变更"
-                    />
-                    漏洞处置状态变更时也推送（仅实时模式）
+                  </Reveal>
+                </div>
+
+                <ValidatedField label="渠道名称" htmlFor="n-name" error={nameError}>
+                  <Input
+                    id="n-name"
+                    placeholder="应急响应群 / 日常播报群"
+                    aria-invalid={nameError ? true : undefined}
+                    value={form.name}
+                    onChange={(e) => setF({ name: e.target.value })}
+                  />
+                </ValidatedField>
+
+                {fields.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">
+                    该渠道的表单尚未定义（前端缺 CHANNEL_FIELDS 条目），请补全后再试。
+                  </p>
+                ) : (
+                  <Reveal open key={form.kind} className="fade-in-0 slide-in-from-top-1 animate-in duration-200">
+                    <div className="grid gap-4">
+                      {fields.map((d) => (
+                        <ConfigField
+                          key={d.key}
+                          def={d}
+                          value={form.config[d.key]}
+                          isSecret={secretKeys.has(d.key)}
+                          onChange={(v) => setCfg(d.key, v)}
+                        />
+                      ))}
+                    </div>
+                  </Reveal>
+                )}
+
+                <div className="grid gap-2">
+                  <Label>推送时机</Label>
+                  <Select value={form.mode} onValueChange={(v) => setF({ mode: v as "realtime" | "digest" })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="realtime">实时 · 每条漏洞单独发一条</SelectItem>
+                      <SelectItem value="digest">汇总 · 按周期合并成一条</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-muted-foreground text-xs">
+                    想做「高危实时、其余汇总」就建两个渠道：一个实时 + 门槛高危，一个汇总 + 不限级别。
+                  </p>
+                </div>
+
+                <div className="grid gap-2">
+                  <Label htmlFor="n-rate">限流（条/分钟）</Label>
+                  <Input
+                    id="n-rate"
+                    type="number"
+                    min={0}
+                    placeholder={defaultRate > 0 ? String(defaultRate) : "0 = 不限"}
+                    value={form.ratePerMin}
+                    onChange={(e) => setF({ ratePerMin: e.target.value })}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    留空用渠道默认值；0 表示不限流。超限不会丢消息，只会推迟发送。
+                  </p>
+                </div>
+
+                <div className="border-t pt-4">
+                  <p className="mb-3 font-medium text-sm">过滤规则（留空即不过滤）</p>
+                  <div className="grid gap-4">
+                    <div className="grid gap-2">
+                      <Label>最低级别</Label>
+                      <Select
+                        value={form.minSeverity || "all"}
+                        onValueChange={(v) => setF({ minSeverity: v === "all" ? "" : v })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SEVERITY_OPTIONS.map((o) => (
+                            <SelectItem key={o.value || "all"} value={o.value || "all"}>
+                              {o.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="n-inc">只推这些漏洞类型</Label>
+                      <Textarea
+                        id="n-inc"
+                        placeholder={"SQL注入\n命令执行"}
+                        value={form.includeText}
+                        onChange={(e) => setF({ includeText: e.target.value })}
+                      />
+                      <p className="text-muted-foreground text-xs">
+                        每行一个关键词，大小写不敏感的子串匹配。留空=全部类型。
+                      </p>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="n-exc">排除这些漏洞类型</Label>
+                      <Textarea
+                        id="n-exc"
+                        placeholder={"信息泄露"}
+                        value={form.excludeText}
+                        onChange={(e) => setF({ excludeText: e.target.value })}
+                      />
+                      <p className="text-muted-foreground text-xs">排除优先于包含：同时命中时会被排除。</p>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="n-tasks">限定任务 ID</Label>
+                      <Input
+                        id="n-tasks"
+                        placeholder="1, 2, 3"
+                        value={form.taskIDsText}
+                        onChange={(e) => setF({ taskIDsText: e.target.value })}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="n-assets">限定资产 ID</Label>
+                      <Input
+                        id="n-assets"
+                        placeholder="10, 11"
+                        value={form.assetIDsText}
+                        onChange={(e) => setF({ assetIDsText: e.target.value })}
+                      />
+                      <p className="text-muted-foreground text-xs">任务/资产留空=不限；填写后要求与漏洞有交集。</p>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm">
+                      <Switch
+                        checked={form.onStatusChange}
+                        onCheckedChange={(v) => setF({ onStatusChange: v })}
+                        aria-label="接收状态变更"
+                      />
+                      漏洞处置状态变更时也推送（仅实时模式）
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2 text-sm">
-                <Switch checked={form.enabled} onCheckedChange={(v) => setF({ enabled: v })} aria-label="启用" />
-                启用该渠道
+                <div className="flex items-center gap-2 text-sm">
+                  <Switch checked={form.enabled} onCheckedChange={(v) => setF({ enabled: v })} aria-label="启用" />
+                  启用该渠道
+                </div>
               </div>
-            </div>
+            </AttemptProvider>
 
             <div className="flex gap-2 pt-2 pb-6">
-              <Button onClick={saveForm} disabled={saving}>
-                {editing ? "保存" : "添加"}
-              </Button>
+              <SaveButton
+                action={saveAction}
+                label={editing ? "保存" : "添加"}
+                loadingLabel={editing ? "保存中…" : "添加中…"}
+                onTrigger={markAttempted}
+              />
               {editing && (
-                <Button variant="outline" onClick={testChannel} disabled={testing}>
+                <Button variant="outline" loading={testing} loadingLabel="发送中…" onClick={testChannel}>
                   <SendIcon /> 发送测试消息
                 </Button>
               )}

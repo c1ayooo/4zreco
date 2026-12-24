@@ -2,11 +2,11 @@
 
 import * as React from "react";
 
-import { ClockIcon, Loader2Icon, MoonIcon, RotateCcwIcon, SunIcon } from "lucide-react";
+import { ClockIcon, MoonIcon, RotateCcwIcon, SunIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,6 +56,7 @@ export function PeakValleyCard({ className }: { className?: string }) {
       setAutoResume(s.auto_resume_on_restart !== false);
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
+      throw e;
     } finally {
       setSaving(false);
     }
@@ -63,11 +64,15 @@ export function PeakValleyCard({ className }: { className?: string }) {
 
   const summary = !enabled ? "未启用" : `高峰 ${peakStart}–${peakEnd}${peakTimezone ? ` (${peakTimezone})` : ""}`;
 
+  const saveTimeAction = useSaveAction(() =>
+    save({ peak_start: peakStart, peak_end: peakEnd, peak_timezone: peakTimezone }),
+  );
+
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ClockIcon className="size-4" /> 峰谷价调度与自动恢复
+        <CardTitle className="flex items-center gap-2">
+          <ClockIcon className="size-4 text-muted-foreground" aria-hidden="true" /> 峰谷价调度与自动恢复
           {!loading && (
             <Badge variant={enabled ? "secondary" : "outline"} className="ml-auto px-1.5 py-0 text-[11px]">
               {summary}
@@ -102,7 +107,7 @@ export function PeakValleyCard({ className }: { className?: string }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="pv-start" className="flex items-center gap-1.5 text-xs">
-                <SunIcon className="size-3 text-warning" /> 高峰开始
+                <SunIcon className="size-3 text-muted-foreground" aria-hidden="true" /> 高峰开始
               </Label>
               <Input
                 id="pv-start"
@@ -115,7 +120,7 @@ export function PeakValleyCard({ className }: { className?: string }) {
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="pv-end" className="flex items-center gap-1.5 text-xs">
-                <MoonIcon className="size-3 text-info" /> 高峰结束
+                <MoonIcon className="size-3 text-muted-foreground" aria-hidden="true" /> 高峰结束
               </Label>
               <Input
                 id="pv-end"
@@ -140,15 +145,15 @@ export function PeakValleyCard({ className }: { className?: string }) {
               className="w-full font-mono text-sm"
             />
           </div>
-          <Button
-            size="sm"
+          <SaveButton
+            action={saveTimeAction}
+            label="保存时间设置"
+            loadingLabel="保存中…"
             variant="outline"
+            size="sm"
             className="w-fit"
-            disabled={loading || saving || !enabled}
-            onClick={() => void save({ peak_start: peakStart, peak_end: peakEnd, peak_timezone: peakTimezone })}
-          >
-            {saving ? <Loader2Icon className="motion-safe:animate-spin" /> : null} 保存时间设置
-          </Button>
+            disabled={loading || !enabled}
+          />
         </div>
 
         {/* 重启自动恢复 */}

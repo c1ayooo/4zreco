@@ -7,24 +7,34 @@ import Link from "next/link";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
+  CheckIcon,
   ClipboardPasteIcon,
   DownloadIcon,
   FlaskConicalIcon,
+  HeartPulseIcon,
+  NetworkIcon,
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
   SaveIcon,
+  ShuffleIcon,
   SquareIcon,
   Trash2Icon,
   WifiIcon,
   XCircleIcon,
+  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { DynamicList, RemoveRowButton } from "@/components/forms/dynamic-list";
+import { Note } from "@/components/forms/note";
+import { Reveal } from "@/components/forms/option-cards";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
@@ -113,6 +123,12 @@ export default function ProxyPoolPage() {
   const [localCandidates, setLocalCandidates] = React.useState<LocalProxyCandidate[]>([]);
   const [bulkText, setBulkText] = React.useState("");
   const [bulkMode, setBulkMode] = React.useState<"append" | "replace">("append");
+  const [bulkBusy, setBulkBusy] = React.useState(false);
+  // 两个对话框各自有必填校验（订阅地址非空 / 批量内容非空 / URL 安装带 sha256），
+  // attempt 标记独立：一个对话框里点了保存，不该把另一个的字段错误也点亮。
+  const subAttempt = useAttempt();
+  const bulkAttempt = useAttempt();
+  const installAttempt = useAttempt();
   // 导入前自动验活（默认开）：连不通的行不导入，逐行给出原因。
   const [bulkVerify, setBulkVerify] = React.useState(true);
   const [bulkRejected, setBulkRejected] = React.useState<{ line: number; raw: string; reason: string }[]>([]);
@@ -159,10 +175,8 @@ export default function ProxyPoolPage() {
   // 订阅拉取：URI 列表直接导入；Clash YAML 展示「mihomo 启动 / 本机 Clash / 直连节点」三条路。
   const importSubscription = async () => {
     const url = subURL.trim();
-    if (!url) {
-      toast.error("请填写订阅地址");
-      return;
-    }
+    subAttempt.markAttempted();
+    if (!url) return; // 「请填写订阅地址」已内联展示
     setSubLoading(true);
     try {
       const r = await api.proxyPoolSubscriptionFetch(url);
@@ -224,12 +238,10 @@ export default function ProxyPoolPage() {
 
   // 从镜像 URL / 服务器本地文件安装。官方 GitHub 资产在受限网络会 60s 超时。
   const installMihomoFrom = async (mode: "url" | "path") => {
-    if (mode === "url" && !installSHA.trim()) {
-      // 审计 B8：远程 URL 安装必须带 sha256 强校验（后端同样强制）。
-      toast.error("远程 URL 安装必须提供 sha256（先在可信环境取到安装包哈希）；离线场景请改用「从服务器文件安装」", {
-        duration: 10000,
-      });
-      return;
+    if (mode === "url") {
+      // 审计 B8：远程 URL 安装必须带 sha256 强校验（后端同样强制）；错误内联展示。
+      installAttempt.markAttempted();
+      if (!installSHA.trim()) return;
     }
     setMihomoBusy(true);
     try {
@@ -411,6 +423,9 @@ export default function ProxyPoolPage() {
   };
 
   const doBulk = async () => {
+    bulkAttempt.markAttempted();
+    if (!bulkText.trim()) return; // 「请粘贴至少一行代理」已内联展示
+    setBulkBusy(true);
     try {
       const res = await api.proxyPoolBulk({
         text: bulkText,
@@ -434,6 +449,8 @@ export default function ProxyPoolPage() {
       load();
     } catch (e) {
       toast.error(`导入失败: ${e}`);
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -494,6 +511,22 @@ export default function ProxyPoolPage() {
   const localOK = localCandidates.filter((c) => c.ok).length;
   const localListening = localCandidates.filter((c) => c.listening).length;
 
+  // 内联校验：订阅地址必填、批量内容必填、URL 安装必须带 sha256（文案与原 toast 一致）。
+  const subURLError = subURL.trim() ? null : "请填写订阅地址";
+  const bulkTextError = bulkText.trim() ? null : "请粘贴至少一行代理";
+  const installSHAError = installSHA.trim()
+    ? null
+    : "远程 URL 安装必须提供 sha256（先在可信环境取到安装包哈希）；离线场景请改用「从服务器文件安装」";
+
+  // DynamicList 的 onChange 兼带「删行」：删除后下标位移，选择与最近验证结果整体作废。
+  const updateEntries = (next: ProxyPoolEntry[]) => {
+    if (next.length < entries.length) {
+      setSelected(new Set());
+      setCheckRows([]);
+    }
+    setEntries(next);
+  };
+
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -521,9 +554,16 @@ export default function ProxyPoolPage() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void detectLocal(true)} disabled={localBusy}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void detectLocal(true)}
+            disabled={localBusy}
+            loading={localBusy}
+            loadingLabel="检测中…"
+          >
             <WifiIcon className="mr-1 size-4" />
-            {localBusy ? "检测中…" : "检测本机代理"}
+            检测本机代理
           </Button>
           {mihomo?.running && (
             <Button variant="outline" size="sm" onClick={() => void stopMihomo()} disabled={mihomoBusy}>
@@ -542,168 +582,202 @@ export default function ProxyPoolPage() {
               <DialogHeader>
                 <DialogTitle>从订阅导入</DialogTitle>
                 <DialogDescription>
-                  支持 URI 列表和 Clash/mihomo YAML。YAML 里 http/socks5 节点可直接入池； vmess/ss/trojan/vless
-                  用「mihomo 启动并接入」或复用本机 Clash 端口。 订阅地址会做私网/回环校验（防 SSRF）。
+                  支持 URI 列表与 Clash/mihomo YAML：http/socks5 节点直接入池，其余协议用 mihomo 启动或复用本机
+                  Clash。订阅地址会做私网/回环校验（防 SSRF）。
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-2">
-                <Label>订阅地址</Label>
-                <Input
-                  value={subURL}
-                  onChange={(e) => setSubURL(e.target.value)}
-                  placeholder="https://example.com/api/v1/client/subscribe?token=..."
-                  className="font-mono text-xs"
-                />
-              </div>
-              {subResult && (
-                <div className="space-y-2 rounded-md border p-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant={subResult.format === "clash" ? "default" : "secondary"}>
-                      {subResult.format === "clash" ? "Clash YAML" : "URI 列表"}
-                    </Badge>
-                    {typeof subResult.proxies === "number" && (
-                      <Badge variant="secondary">节点 {subResult.proxies}</Badge>
-                    )}
-                    <Badge variant="secondary">
-                      可直接用 {subResult.direct_nodes ?? subResult.supported?.length ?? 0}
-                    </Badge>
-                    {subResult.unsupported > 0 && <Badge variant="secondary">需内核 {subResult.unsupported}</Badge>}
-                    {subResult.invalid > 0 && <Badge variant="destructive">无效 {subResult.invalid}</Badge>}
-                    {(subResult.ignored ?? 0) > 0 && <Badge variant="outline">忽略信息 {subResult.ignored}</Badge>}
-                  </div>
-                  {subResult.note && <p className="break-words text-muted-foreground">{subResult.note}</p>}
-                  {!!subResult.local_ports?.length && (
-                    <p>
-                      YAML 自带端口：
-                      <span className="ml-1 font-mono">{subResult.local_ports.join(", ")}</span>
-                    </p>
-                  )}
-                  {subResult.format === "clash" && !!subResult.group_names?.length && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-muted-foreground">出口组</span>
-                      <Select value={outbound || subResult.group_names[0]} onValueChange={setOutbound}>
-                        <SelectTrigger className="h-7 w-48 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {subResult.group_names.map((g) => (
-                            <SelectItem key={g} value={g}>
-                              {g}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <span className="text-[11px] text-muted-foreground">启动后规则为 MATCH,&lt;出口组&gt;</span>
-                    </div>
-                  )}
-                  {subResult.format === "clash" && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <Button size="sm" onClick={() => void startMihomo()} disabled={mihomoBusy}>
-                        <PlayIcon className="mr-1 size-4" />
-                        mihomo 启动并接入
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => void installMihomo()} disabled={mihomoBusy}>
-                        <DownloadIcon className="mr-1 size-4" />
-                        安装 mihomo
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void detectLocal(true, subResult.local_ports)}
-                        disabled={localBusy}
-                      >
-                        <WifiIcon className="mr-1 size-4" />
-                        用本机 Clash 端口
-                      </Button>
-                      {(subResult.direct_nodes ?? 0) > 0 && (
-                        <Button size="sm" variant="outline" onClick={() => void importDirectNodes()}>
-                          <PlusIcon className="mr-1 size-4" />
-                          仅导入直连节点
-                        </Button>
+              <AttemptProvider attempted={subAttempt.attempted}>
+                <ValidatedField label="订阅地址" htmlFor="sub-url" error={subURLError}>
+                  <Input
+                    id="sub-url"
+                    value={subURL}
+                    onChange={(e) => setSubURL(e.target.value)}
+                    placeholder="https://example.com/api/v1/client/subscribe?token=..."
+                    aria-invalid={subURLError ? true : undefined}
+                    className="font-mono text-xs"
+                  />
+                </ValidatedField>
+                {subResult && (
+                  <div className="space-y-2 rounded-md border p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant={subResult.format === "clash" ? "default" : "secondary"}>
+                        {subResult.format === "clash" ? "Clash YAML" : "URI 列表"}
+                      </Badge>
+                      {typeof subResult.proxies === "number" && (
+                        <Badge variant="secondary">节点 {subResult.proxies}</Badge>
                       )}
+                      <Badge variant="secondary">
+                        可直接用 {subResult.direct_nodes ?? subResult.supported?.length ?? 0}
+                      </Badge>
+                      {subResult.unsupported > 0 && <Badge variant="secondary">需内核 {subResult.unsupported}</Badge>}
+                      {subResult.invalid > 0 && <Badge variant="destructive">无效 {subResult.invalid}</Badge>}
+                      {(subResult.ignored ?? 0) > 0 && <Badge variant="outline">忽略信息 {subResult.ignored}</Badge>}
                     </div>
-                  )}
-                  {subResult.format === "clash" && (
-                    <div className="space-y-2 pt-1">
-                      <p className="text-[11px] text-muted-foreground">
-                        「安装 mihomo」优先走加速镜像（校验 GitHub 官方
-                        SHA-256），失败自动回退官方源；也可用下方安装源。
+                    {subResult.note && <p className="break-words text-muted-foreground">{subResult.note}</p>}
+                    {!!subResult.local_ports?.length && (
+                      <p>
+                        YAML 自带端口：
+                        <span className="ml-1 font-mono">{subResult.local_ports.join(", ")}</span>
                       </p>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => setInstallSrcOpen((v) => !v)}
-                      >
-                        {installSrcOpen ? "收起安装源" : "GitHub 连不上？换安装源（镜像 / 离线）"}
-                      </Button>
-                      {installSrcOpen && (
-                        <div className="space-y-2 rounded border p-2">
-                          <p className="break-words text-muted-foreground">
-                            官方 GitHub 资产在受限网络会超时。可填内网镜像地址（.gz/.zip/裸二进制），
-                            或先把安装包拷到服务器再按本地文件安装。
-                          </p>
-                          <Input
-                            value={installURL}
-                            onChange={(e) => setInstallURL(e.target.value)}
-                            placeholder="https://内网镜像/mihomo-linux-amd64-vX.Y.Z.gz"
-                            className="h-8 font-mono text-[11px]"
-                          />
-                          <Input
-                            value={installSHA}
-                            onChange={(e) => setInstallSHA(e.target.value)}
-                            placeholder="sha256（URL 安装必填，64 位十六进制）"
-                            className="h-8 font-mono text-[11px]"
-                          />
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void installMihomoFrom("url")}
-                            disabled={mihomoBusy || !installURL.trim()}
-                          >
-                            从 URL 安装
+                    )}
+                    {subResult.format === "clash" && !!subResult.group_names?.length && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-muted-foreground">出口组</span>
+                        <Select value={outbound || subResult.group_names[0]} onValueChange={setOutbound}>
+                          <SelectTrigger className="h-7 w-48 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {subResult.group_names.map((g) => (
+                              <SelectItem key={g} value={g}>
+                                {g}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <span className="text-[11px] text-muted-foreground">启动后规则为 MATCH,&lt;出口组&gt;</span>
+                      </div>
+                    )}
+                    {subResult.format === "clash" && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Button
+                          size="sm"
+                          onClick={() => void startMihomo()}
+                          disabled={mihomoBusy}
+                          loading={mihomoBusy}
+                          loadingLabel="启动中…"
+                        >
+                          <PlayIcon className="mr-1 size-4" />
+                          mihomo 启动并接入
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void installMihomo()}
+                          disabled={mihomoBusy}
+                          loading={mihomoBusy}
+                          loadingLabel="安装中…"
+                        >
+                          <DownloadIcon className="mr-1 size-4" />
+                          安装 mihomo
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void detectLocal(true, subResult.local_ports)}
+                          disabled={localBusy}
+                          loading={localBusy}
+                          loadingLabel="检测中…"
+                        >
+                          <WifiIcon className="mr-1 size-4" />
+                          用本机 Clash 端口
+                        </Button>
+                        {(subResult.direct_nodes ?? 0) > 0 && (
+                          <Button size="sm" variant="outline" onClick={() => void importDirectNodes()}>
+                            <PlusIcon className="mr-1 size-4" />
+                            仅导入直连节点
                           </Button>
-                          <div className="border-t pt-2">
-                            <Input
-                              value={installPath}
-                              onChange={(e) => setInstallPath(e.target.value)}
-                              placeholder="服务器本地路径，如 /tmp/mihomo-linux-amd64-vX.Y.Z.gz"
-                              className="h-8 font-mono text-[11px]"
-                            />
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="mt-2"
-                              onClick={() => void installMihomoFrom("path")}
-                              disabled={mihomoBusy || !installPath.trim()}
-                            >
-                              从服务器文件安装
-                            </Button>
+                        )}
+                      </div>
+                    )}
+                    {subResult.format === "clash" && (
+                      <div className="space-y-2 pt-1">
+                        <p className="text-[11px] text-muted-foreground">
+                          「安装 mihomo」优先走加速镜像（校验 GitHub 官方
+                          SHA-256），失败自动回退官方源；也可用下方安装源。
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => setInstallSrcOpen((v) => !v)}
+                        >
+                          {installSrcOpen ? "收起安装源" : "GitHub 连不上？换安装源（镜像 / 离线）"}
+                        </Button>
+                        <Reveal open={installSrcOpen}>
+                          <AttemptProvider attempted={installAttempt.attempted}>
+                            <div className="space-y-2 rounded-md bg-surface-2/50 p-2">
+                              <p className="break-words text-muted-foreground">
+                                官方 GitHub 资产在受限网络会超时。可填内网镜像地址（.gz/.zip/裸二进制），
+                                或先把安装包拷到服务器再按本地文件安装。
+                              </p>
+                              <Input
+                                value={installURL}
+                                onChange={(e) => setInstallURL(e.target.value)}
+                                placeholder="https://内网镜像/mihomo-linux-amd64-vX.Y.Z.gz"
+                                className="h-8 font-mono text-[11px]"
+                              />
+                              <ValidatedField error={installSHAError}>
+                                <Input
+                                  value={installSHA}
+                                  onChange={(e) => setInstallSHA(e.target.value)}
+                                  placeholder="sha256（URL 安装必填，64 位十六进制）"
+                                  aria-invalid={installSHAError ? true : undefined}
+                                  className="h-8 font-mono text-[11px]"
+                                />
+                              </ValidatedField>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => void installMihomoFrom("url")}
+                                disabled={mihomoBusy || !installURL.trim()}
+                                loading={mihomoBusy}
+                                loadingLabel="安装中…"
+                              >
+                                从 URL 安装
+                              </Button>
+                              <div className="border-hairline border-t pt-2">
+                                <Input
+                                  value={installPath}
+                                  onChange={(e) => setInstallPath(e.target.value)}
+                                  placeholder="服务器本地路径，如 /tmp/mihomo-linux-amd64-vX.Y.Z.gz"
+                                  className="h-8 font-mono text-[11px]"
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="mt-2"
+                                  onClick={() => void installMihomoFrom("path")}
+                                  disabled={mihomoBusy || !installPath.trim()}
+                                  loading={mihomoBusy}
+                                  loadingLabel="安装中…"
+                                >
+                                  从服务器文件安装
+                                </Button>
+                              </div>
+                            </div>
+                          </AttemptProvider>
+                        </Reveal>
+                      </div>
+                    )}
+                    {localCandidates.length > 0 && (
+                      <div className="max-h-32 overflow-y-auto rounded border p-2 font-mono text-[11px]">
+                        {localCandidates.map((c) => (
+                          <div key={c.url} className={c.ok ? "text-success" : "text-muted-foreground"}>
+                            <span className="inline-flex items-center gap-1">
+                              {c.ok ? (
+                                <CheckIcon className="size-3" aria-label="可用" />
+                              ) : (
+                                <XIcon className="size-3" aria-label="不可用" />
+                              )}
+                              {c.url}
+                            </span>
+                            {c.ok
+                              ? ` · ${c.latency_ms}ms${c.exit_ip ? ` · ${c.exit_ip}` : ""}`
+                              : ` · ${c.error ?? "不可用"}`}
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {localCandidates.length > 0 && (
-                    <div className="max-h-32 overflow-y-auto rounded border p-2 font-mono text-[11px]">
-                      {localCandidates.map((c) => (
-                        <div key={c.url} className={c.ok ? "text-success" : "text-muted-foreground"}>
-                          {c.ok ? "✓" : "×"} {c.url}
-                          {c.ok
-                            ? ` · ${c.latency_ms}ms${c.exit_ip ? ` · ${c.exit_ip}` : ""}`
-                            : ` · ${c.error ?? "不可用"}`}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </AttemptProvider>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setSubOpen(false)}>
                   取消
                 </Button>
-                <Button onClick={() => void importSubscription()} disabled={subLoading}>
-                  {subLoading ? "拉取中…" : "拉取订阅"}
+                <Button onClick={() => void importSubscription()} loading={subLoading} loadingLabel="拉取中…">
+                  拉取订阅
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -724,52 +798,58 @@ export default function ProxyPoolPage() {
                   <code>名字 | 地址</code> 可指定名称。省略协议按 http 处理。
                 </DialogDescription>
               </DialogHeader>
-              <Textarea
-                value={bulkText}
-                onChange={(e) => setBulkText(e.target.value)}
-                rows={12}
-                className="font-mono text-xs"
-                placeholder={
-                  "# 名称 | 地址\nHK-01 | 1.2.3.4:8080\nsocks5://user:pass@5.6.7.8:1080\n10.0.0.1:3128:user:pass"
-                }
-              />
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center gap-3">
-                  <Label className="text-xs">导入方式</Label>
-                  <Select value={bulkMode} onValueChange={(v) => setBulkMode(v as "append" | "replace")}>
-                    <SelectTrigger className="w-40">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="append">追加到现有列表</SelectItem>
-                      <SelectItem value="replace">替换整个列表</SelectItem>
-                    </SelectContent>
-                  </Select>
+              <AttemptProvider attempted={bulkAttempt.attempted}>
+                <ValidatedField label="代理列表" error={bulkTextError} htmlFor="bulk-text">
+                  <Textarea
+                    id="bulk-text"
+                    value={bulkText}
+                    onChange={(e) => setBulkText(e.target.value)}
+                    rows={12}
+                    aria-invalid={bulkTextError ? true : undefined}
+                    className="font-mono text-xs"
+                    placeholder={
+                      "# 名称 | 地址\nHK-01 | 1.2.3.4:8080\nsocks5://user:pass@5.6.7.8:1080\n10.0.0.1:3128:user:pass"
+                    }
+                  />
+                </ValidatedField>
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-3">
+                    <Label className="text-xs">导入方式</Label>
+                    <Select value={bulkMode} onValueChange={(v) => setBulkMode(v as "append" | "replace")}>
+                      <SelectTrigger className="w-40">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="append">追加到现有列表</SelectItem>
+                        <SelectItem value="replace">替换整个列表</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Switch id="bulk-verify" checked={bulkVerify} onCheckedChange={setBulkVerify} />
+                    <Label htmlFor="bulk-verify" className="font-normal text-xs">
+                      导入前验证连通（不通的不导入）
+                    </Label>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Switch id="bulk-verify" checked={bulkVerify} onCheckedChange={setBulkVerify} />
-                  <Label htmlFor="bulk-verify" className="font-normal text-xs">
-                    导入前验证连通（不通的不导入）
-                  </Label>
-                </div>
-              </div>
-              {bulkRejected.length > 0 && (
-                <div className="max-h-40 overflow-y-auto rounded-md border p-2 text-xs">
-                  <p className="mb-1 font-medium text-destructive">以下 {bulkRejected.length} 个连不通，已丢弃：</p>
-                  <ul className="space-y-0.5 font-mono">
-                    {bulkRejected.slice(0, 50).map((r) => (
-                      <li key={`${r.line}-${r.raw}`} className="truncate text-muted-foreground">
-                        第 {r.line} 行 {r.raw} — {r.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+                {bulkRejected.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto rounded-md border p-2 text-xs">
+                    <p className="mb-1 font-medium text-destructive">以下 {bulkRejected.length} 个连不通，已丢弃：</p>
+                    <ul className="space-y-0.5 font-mono">
+                      {bulkRejected.slice(0, 50).map((r) => (
+                        <li key={`${r.line}-${r.raw}`} className="truncate text-muted-foreground">
+                          第 {r.line} 行 {r.raw} — {r.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </AttemptProvider>
               <DialogFooter>
                 <Button variant="outline" size="sm" onClick={() => setBulkOpen(false)}>
                   取消
                 </Button>
-                <Button size="sm" onClick={doBulk} disabled={!bulkText.trim()}>
+                <Button size="sm" onClick={doBulk} loading={bulkBusy} loadingLabel="导入中…">
                   导入
                 </Button>
               </DialogFooter>
@@ -780,7 +860,7 @@ export default function ProxyPoolPage() {
             <RefreshCwIcon className={`mr-1 size-4 ${loading ? "motion-safe:animate-spin" : ""}`} />
             刷新
           </Button>
-          <Button size="sm" onClick={save} disabled={saving}>
+          <Button size="sm" onClick={save} disabled={saving} loading={saving} loadingLabel="保存中…">
             <SaveIcon className="mr-1 size-4" />
             保存并热应用
           </Button>
@@ -803,7 +883,16 @@ export default function ProxyPoolPage() {
             <div className="mt-2 max-h-32 overflow-y-auto rounded border p-2 font-mono text-[11px]">
               {localCandidates.map((c) => (
                 <div key={c.url} className={c.ok ? "text-success" : "text-muted-foreground"}>
-                  {c.ok ? "✓" : c.listening ? "!" : "×"} {c.url}
+                  <span className="inline-flex items-center gap-1">
+                    {c.ok ? (
+                      <CheckIcon className="size-3" aria-label="可用" />
+                    ) : c.listening ? (
+                      <AlertTriangleIcon className="size-3" aria-label="监听但出网失败" />
+                    ) : (
+                      <XIcon className="size-3" aria-label="不可用" />
+                    )}
+                    {c.url}
+                  </span>
                   {c.source === "mihomo-managed" ? " · 平台内核" : ""}
                   {c.ok
                     ? ` · ${c.latency_ms}ms${c.exit_ip ? ` · ${c.exit_ip}` : ""}`
@@ -835,7 +924,10 @@ export default function ProxyPoolPage() {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="font-medium text-sm">轮换策略</CardTitle>
+          <CardTitle className="flex items-center gap-2 font-medium text-sm">
+            <ShuffleIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            轮换策略
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
           <Select value={strategy} onValueChange={setStrategy}>
@@ -849,25 +941,25 @@ export default function ProxyPoolPage() {
               <SelectItem value="random">随机</SelectItem>
             </SelectContent>
           </Select>
-          <p className="text-muted-foreground text-xs">
-            连败 5 次自动熔断 10 分钟;池非空时优先于「全局出口代理」。 「首次随机」=
-            同一目标第一次随机选一个出口并固定，该出口挂掉后自动换。
-          </p>
-          <label className="flex w-full items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              className="size-4"
-              checked={strict}
-              onChange={(e) => void toggleStrict(e.target.checked)}
-            />
-            严格出口：代理已配置但不可用时，目标请求失败而不是回退直连（防止真实 IP 暴露）
-          </label>
+          <p className="text-muted-foreground text-xs">连败 5 次自动熔断 10 分钟；池非空时优先于「全局出口代理」。</p>
+          <div className="flex w-full items-center gap-2 text-xs">
+            <Checkbox id="pool-strict" checked={strict} onCheckedChange={(v) => void toggleStrict(v === true)} />
+            <label htmlFor="pool-strict" className="text-muted-foreground">
+              严格出口：代理已配置但不可用时，目标请求失败而不是回退直连（防止真实 IP 暴露）
+            </label>
+          </div>
+          <Note className="w-full">
+            <p>「按目标粘性（首次随机）」= 同一目标第一次随机选一个出口并固定，该出口挂掉后自动换。</p>
+          </Note>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="font-medium text-sm">健康检查与验证</CardTitle>
+          <CardTitle className="flex items-center gap-2 font-medium text-sm">
+            <HeartPulseIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            健康检查与验证
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
@@ -896,8 +988,15 @@ export default function ProxyPoolPage() {
                 onChange={(e) => setHealthMinutes(Math.max(0, Number(e.target.value) || 0))}
               />
             </div>
-            <Button variant="outline" size="sm" onClick={() => runCheck()} disabled={checking}>
-              <FlaskConicalIcon className={`mr-1 size-4 ${checking ? "motion-safe:animate-pulse" : ""}`} />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => runCheck()}
+              disabled={checking}
+              loading={checking}
+              loadingLabel="验证中…"
+            >
+              <FlaskConicalIcon className="mr-1 size-4" />
               验证全部
             </Button>
             {deadURLs.size > 0 && (
@@ -954,7 +1053,10 @@ export default function ProxyPoolPage() {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="font-medium text-sm">上游代理</CardTitle>
+          <CardTitle className="flex items-center gap-2 font-medium text-sm">
+            <NetworkIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+            上游代理
+          </CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/system/proxypool/clash">
               <Button variant="secondary" size="sm">
@@ -962,19 +1064,11 @@ export default function ProxyPoolPage() {
                 Clash 节点管理
               </Button>
             </Link>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEntries((p) => [...p, { url: "", name: "", enabled: true, weight: 1 }])}
-            >
-              <PlusIcon className="mr-1 size-4" />
-              添加
-            </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-2">
           {entries.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 rounded-md border-hairline bg-surface-2/50 px-2 py-1.5 text-xs">
               <span className="text-muted-foreground">批量：</span>
               <Button
                 variant="ghost"
@@ -1045,76 +1139,74 @@ export default function ProxyPoolPage() {
           )}
           {entries.length === 0 && (
             <p className="py-3 text-muted-foreground text-sm">
-              暂无条目。用「批量导入」一次贴入整份代理列表，或点「添加」逐条录入 （http/https/socks5，支持 user:pass）。
+              暂无条目。用「批量导入」一次贴入整份代理列表，或点「添加条目」逐条录入 （http/https/socks5，支持
+              user:pass）。
             </p>
           )}
-          {entries.map((e, i) => {
-            const live = failuresByURL[e.url];
-            const dead = deadURLs.has(e.url);
-            return (
-              <div
-                key={i}
-                className={
-                  "flex flex-wrap items-center gap-2 rounded-md px-1 py-0.5" +
-                  (selected.has(i) ? "bg-primary/5 ring-1 ring-primary/20" : "")
-                }
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`选择第 ${i + 1} 条`}
-                  className="size-4 shrink-0 accent-primary"
-                  checked={selected.has(i)}
-                  onChange={() => toggleSelect(i)}
-                />
-                <Input
-                  className="flex-1 font-mono text-xs"
-                  placeholder="socks5://user:pass@1.2.3.4:1080"
-                  value={e.url}
-                  onChange={(ev) => update(i, { url: ev.target.value })}
-                />
-                <Input
-                  className="w-36"
-                  placeholder="名称(可选)"
-                  value={e.name}
-                  onChange={(ev) => update(i, { name: ev.target.value })}
-                />
-                <div className="flex items-center gap-1">
-                  <span className="text-muted-foreground text-xs">权重</span>
-                  <Input
-                    className="w-16"
-                    type="number"
-                    min={1}
-                    value={e.weight}
-                    onChange={(ev) => update(i, { weight: Math.max(1, Number(ev.target.value) || 1) })}
-                  />
-                </div>
-                <Switch checked={e.enabled} onCheckedChange={(v) => update(i, { enabled: v })} />
-                {dead && (
-                  <Badge variant="destructive" title={live?.last_fail}>
-                    <AlertTriangleIcon className="mr-1 size-3" />
-                    熔断 {live?.break_remaining}s
-                  </Badge>
-                )}
-                {!dead && live && live.failures > 0 && <Badge variant="destructive">连败 {live.failures}</Badge>}
-                {!dead && live?.last_ok && (
-                  <Badge variant="secondary" title={`最近成功 ${live.last_ok}`}>
-                    可用
-                  </Badge>
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setEntries((p) => p.filter((_, j) => j !== i));
-                    setSelected(new Set());
-                    setCheckRows([]);
-                  }}
+          {/* 条目编辑器：增删动画统一走 DynamicList；删除后下标位移，
+              选择与最近验证结果由 updateEntries 整体作废。 */}
+          <DynamicList
+            items={entries}
+            onChange={updateEntries}
+            create={() => ({ url: "", name: "", enabled: true, weight: 1 })}
+            addLabel="添加条目"
+            itemClassName="bg-transparent"
+            render={(e, i, helpers) => {
+              const live = failuresByURL[e.url];
+              const dead = deadURLs.has(e.url);
+              return (
+                <div
+                  className={
+                    "flex flex-wrap items-center gap-2 rounded-md px-1 py-0.5" +
+                    (selected.has(i) ? "bg-primary/5 ring-1 ring-primary/20" : "")
+                  }
                 >
-                  <Trash2Icon className="size-4" />
-                </Button>
-              </div>
-            );
-          })}
+                  <Checkbox
+                    aria-label={`选择第 ${i + 1} 条`}
+                    className="shrink-0"
+                    checked={selected.has(i)}
+                    onCheckedChange={() => toggleSelect(i)}
+                  />
+                  <Input
+                    className="flex-1 font-mono text-xs"
+                    placeholder="socks5://user:pass@1.2.3.4:1080"
+                    value={e.url}
+                    onChange={(ev) => update(i, { url: ev.target.value })}
+                  />
+                  <Input
+                    className="w-36"
+                    placeholder="名称(可选)"
+                    value={e.name}
+                    onChange={(ev) => update(i, { name: ev.target.value })}
+                  />
+                  <div className="flex items-center gap-1">
+                    <span className="text-muted-foreground text-xs">权重</span>
+                    <Input
+                      className="w-16"
+                      type="number"
+                      min={1}
+                      value={e.weight}
+                      onChange={(ev) => update(i, { weight: Math.max(1, Number(ev.target.value) || 1) })}
+                    />
+                  </div>
+                  <Switch checked={e.enabled} onCheckedChange={(v) => update(i, { enabled: v })} />
+                  {dead && (
+                    <Badge variant="destructive" title={live?.last_fail}>
+                      <AlertTriangleIcon className="mr-1 size-3" />
+                      熔断 {live?.break_remaining}s
+                    </Badge>
+                  )}
+                  {!dead && live && live.failures > 0 && <Badge variant="destructive">连败 {live.failures}</Badge>}
+                  {!dead && live?.last_ok && (
+                    <Badge variant="secondary" title={`最近成功 ${live.last_ok}`}>
+                      可用
+                    </Badge>
+                  )}
+                  <RemoveRowButton onRemove={helpers.remove} label="移除该条" />
+                </div>
+              );
+            }}
+          />
         </CardContent>
       </Card>
     </div>

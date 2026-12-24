@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { SaveButton, useSaveAction } from "@/components/forms/save-button";
+import { AttemptProvider, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -43,6 +45,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
@@ -71,7 +74,8 @@ export default function ProjectsPage() {
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [archived, setArchived] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
+  // 实时校验：名称超长 inline 提示（首次失焦或保存尝试后浮现），保存按钮走统一 SaveButton。
+  const attempt = useAttempt();
   // 范围弹窗
   const [scopeTarget, setScopeTarget] = React.useState<Project | null>(null);
   const [scopeText, setScopeText] = React.useState("");
@@ -97,12 +101,13 @@ export default function ProjectsPage() {
     void load();
   }, [load]);
 
-  function openCreate() {
+  // 仅写稳定的 setState，useCallback([]) 保证深链 effect 只在挂载时跑一次。
+  const openCreate = React.useCallback(() => {
     setName("");
     setDescription("");
     setArchived(false);
     setEditTarget(null);
-  }
+  }, []);
 
   // ?create=1 深链（切换器/任务页引导）直接打开新建弹窗；用掉即清。
   React.useEffect(() => {
@@ -112,7 +117,7 @@ export default function ProjectsPage() {
     params.delete("create");
     const rest = params.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
-  }, []);
+  }, [openCreate]);
 
   // 点卡片 = 切到该项目并去任务页（与顶栏切换器同一条路：写全局 store + 深链对齐）。
   function switchTo(id: number) {
@@ -126,14 +131,21 @@ export default function ProjectsPage() {
     void router.push(`/function/tasks?create=1&project_id=${id}`);
   }
 
-  async function save() {
+  // 名称超长 = 唯一的 inline 校验字段；空名由保存按钮 disabled 挡住。
+  const nameError =
+    name.trim() && [...name.trim()].length > MAX_NAME_RUNES
+      ? tf("projects.nameTooLong", "项目名称最多 {n} 个字符", { n: MAX_NAME_RUNES })
+      : null;
+
+  // 校验失败：标记 attempt（错误浮现）并抛哨兵，SaveButton 不进入成功态；
+  // 服务端失败 toast 后 rethrow。
+  const save = React.useCallback(async () => {
     const trimmed = name.trim();
-    if (!trimmed || saving || editTarget === undefined) return;
-    if ([...trimmed].length > MAX_NAME_RUNES) {
-      toast.error(tf("projects.nameTooLong", "项目名称最多 {n} 个字符", { n: MAX_NAME_RUNES }));
-      return;
+    if (!trimmed || editTarget === undefined) return;
+    if (nameError) {
+      attempt.markAttempted();
+      throw new Error("invalid");
     }
-    setSaving(true);
     try {
       if (editTarget === null) {
         const created = await api.createProject(trimmed, description.trim());
@@ -151,10 +163,10 @@ export default function ProjectsPage() {
       await load();
     } catch (e) {
       toast.error(tf("projects.saveFailed", "保存失败：{message}", { message: (e as Error).message }));
-    } finally {
-      setSaving(false);
+      throw e;
     }
-  }
+  }, [attempt.markAttempted, archived, description, editTarget, load, name, nameError, setProject, tf]);
+  const saveAction = useSaveAction(save);
 
   async function addScope() {
     if (!scopeTarget || !scopeText.trim() || scopeBusy) return;
@@ -387,42 +399,46 @@ export default function ProjectsPage() {
               {editTarget === null ? tf("projects.createTitle", "新建项目") : tf("projects.editTitle", "编辑项目")}
             </DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-4">
-            <Field>
-              <FieldLabel htmlFor="project-name">{tf("projects.name", "名称")}</FieldLabel>
-              <Input
-                id="project-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={tf("projects.namePlaceholder", "例如：某大学校内网")}
-                maxLength={MAX_NAME_RUNES * 2}
-                autoComplete="off"
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="project-description">{tf("projects.description", "描述")}</FieldLabel>
-              <Textarea
-                id="project-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder={tf("projects.descriptionPlaceholder", "委托背景、目标说明（可选）")}
-              />
-            </Field>
-            {editTarget !== null && (
-              <Field orientation="horizontal">
-                <Switch id="project-archived" checked={archived} onCheckedChange={setArchived} />
-                <FieldLabel htmlFor="project-archived">{tf("projects.archive", "归档")}</FieldLabel>
+          <AttemptProvider attempted={attempt.attempted}>
+            <div className="flex flex-col gap-4">
+              <ValidatedField label={tf("projects.name", "名称")} htmlFor="project-name" error={nameError}>
+                <Input
+                  id="project-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={tf("projects.namePlaceholder", "例如：某大学校内网")}
+                  maxLength={MAX_NAME_RUNES * 2}
+                  autoComplete="off"
+                />
+              </ValidatedField>
+              <Field>
+                <FieldLabel htmlFor="project-description">{tf("projects.description", "描述")}</FieldLabel>
+                <Textarea
+                  id="project-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={3}
+                  placeholder={tf("projects.descriptionPlaceholder", "委托背景、目标说明（可选）")}
+                />
               </Field>
-            )}
-          </div>
+              {editTarget !== null && (
+                <Field orientation="horizontal">
+                  <Switch id="project-archived" checked={archived} onCheckedChange={setArchived} />
+                  <FieldLabel htmlFor="project-archived">{tf("projects.archive", "归档")}</FieldLabel>
+                </Field>
+              )}
+            </div>
+          </AttemptProvider>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditTarget(undefined)}>
               {tf("projects.cancel", "取消")}
             </Button>
-            <Button onClick={() => void save()} disabled={!name.trim() || saving}>
-              {saving ? tf("projects.saving", "保存中…") : tf("projects.save", "保存")}
-            </Button>
+            <SaveButton
+              action={saveAction}
+              label={tf("projects.save", "保存")}
+              loadingLabel={tf("projects.saving", "保存中…")}
+              disabled={!name.trim()}
+            />
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -460,8 +476,13 @@ export default function ProjectsPage() {
             <FieldDescription>{tf("projects.scopeReasonDesc", "记录这条范围为什么属于本项目")}</FieldDescription>
           </Field>
           <div className="flex justify-end">
-            <Button onClick={() => void addScope()} disabled={!scopeText.trim() || scopeBusy}>
-              {scopeBusy ? tf("projects.saving", "保存中…") : tf("projects.scopeAppend", "追加范围")}
+            <Button
+              onClick={() => void addScope()}
+              loading={scopeBusy}
+              loadingLabel={tf("projects.saving", "保存中…")}
+              disabled={!scopeText.trim()}
+            >
+              {tf("projects.scopeAppend", "追加范围")}
             </Button>
           </div>
           {scopeTarget && scopeTarget.scope.length > 0 && (
@@ -512,8 +533,11 @@ export default function ProjectsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{tf("projects.cancel", "取消")}</AlertDialogCancel>
+            {/* AlertDialogAction 经 asChild 包 Radix Action，吃不到 Button 的 loading prop：
+                忙碌态用 disabled + 条件 Spinner（与 tasks/detail 的确认重启同款）。 */}
             <AlertDialogAction variant="destructive" onClick={() => void removeProject()} disabled={deleting}>
-              {deleting ? tf("projects.deleting", "删除中…") : tf("projects.delete", "删除")}
+              {deleting && <Spinner data-icon="inline-start" />}
+              {tf("projects.delete", "删除")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

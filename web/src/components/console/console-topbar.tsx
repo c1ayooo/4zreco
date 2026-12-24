@@ -137,7 +137,9 @@ export function ConsoleTopbar() {
                   className="flex items-center justify-between gap-2"
                 >
                   <span>{entryTitle(entry)}</span>
-                  {entry.id === item?.id ? <span className="text-primary">●</span> : null}
+                  {entry.id === item?.id ? (
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                  ) : null}
                 </Link>
               </DropdownMenuItem>
             ))}
@@ -186,7 +188,9 @@ export function ConsoleTopbar() {
                   className="flex items-center justify-between gap-2"
                 >
                   <span>{entryTitle(entry)}</span>
-                  {entry.id === item?.id ? <span className="text-primary">●</span> : null}
+                  {entry.id === item?.id ? (
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
+                  ) : null}
                 </Link>
               </DropdownMenuItem>
             ))}

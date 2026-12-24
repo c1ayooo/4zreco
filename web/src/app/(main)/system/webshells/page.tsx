@@ -4,7 +4,6 @@ import * as React from "react";
 
 import {
   HeartPulseIcon,
-  Loader2Icon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
@@ -15,10 +14,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { AttemptProvider, hasFieldErrors, useAttempt, ValidatedField } from "@/components/forms/validated-field";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -38,6 +39,7 @@ import type { WebShellRow, WebShellStats } from "@/lib/types";
 // WebShell 台账（S2）：管理员手工登记/执行/探活；必须绑定任务并勾选已授权；
 // 全量审计。探活口径：HTTP 2xx/3xx 且响应含随机探活标记才算存活。
 export default function WebShellsPage() {
+  const confirm = useConfirm();
   const [rows, setRows] = React.useState<WebShellRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [addOpen, setAddOpen] = React.useState(false);
@@ -77,6 +79,9 @@ export default function WebShellsPage() {
     encoding: "raw",
     authorized: false,
   });
+  // 「登记」表单的授权确认必勾；错误内联展示（文案与原 toast 逐字一致）。
+  const addAttempt = useAttempt();
+  const authorizedError = form.authorized ? null : "必须勾选“已授权”";
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -171,10 +176,8 @@ export default function WebShellsPage() {
   };
 
   const add = async () => {
-    if (!form.authorized) {
-      toast.error("必须勾选“已授权”");
-      return;
-    }
+    addAttempt.markAttempted();
+    if (hasFieldErrors({ authorized: authorizedError })) return;
     setSaving(true);
     try {
       await api.createWebshell({
@@ -222,7 +225,12 @@ export default function WebShellsPage() {
   };
 
   const del = async (r: WebShellRow) => {
-    if (!window.confirm(`删除 WebShell#${r.id}？`)) return;
+    const ok = await confirm({
+      title: `删除 WebShell#${r.id}？`,
+      confirmText: "删除",
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteWebshell(r.id);
       void load();
@@ -253,12 +261,8 @@ export default function WebShellsPage() {
               <span>失联 {stats?.dead ?? "—"}</span>
               <span>未探活 {stats?.unchecked ?? "—"}</span>
             </span>
-            <Button variant="outline" onClick={() => void probeAll()} disabled={probing}>
-              {probing ? (
-                <Loader2Icon className="size-4 motion-safe:animate-spin" />
-              ) : (
-                <HeartPulseIcon className="size-4" />
-              )}
+            <Button variant="outline" onClick={() => void probeAll()} disabled={probing} loading={probing}>
+              <HeartPulseIcon className="size-4" />
               全部探活
             </Button>
             <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading}>
@@ -420,88 +424,92 @@ export default function WebShellsPage() {
               可把占位符只写在 URL 上、请求体留空。
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-3">
+          <AttemptProvider attempted={addAttempt.attempted}>
+            <div className="grid gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>任务 ID</Label>
+                  <Input
+                    value={form.task_id}
+                    onChange={(e) => setForm({ ...form, task_id: e.target.value })}
+                    placeholder="必填"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>资产 ID（可选）</Label>
+                  <Input value={form.asset_id} onChange={(e) => setForm({ ...form, asset_id: e.target.value })} />
+                </div>
+              </div>
               <div className="space-y-1.5">
-                <Label>任务 ID</Label>
+                <Label>名称</Label>
                 <Input
-                  value={form.task_id}
-                  onChange={(e) => setForm({ ...form, task_id: e.target.value })}
-                  placeholder="必填"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="例如：shop-admin-upload"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>资产 ID（可选）</Label>
-                <Input value={form.asset_id} onChange={(e) => setForm({ ...form, asset_id: e.target.value })} />
+                <Label>URL</Label>
+                <Input
+                  value={form.url}
+                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                  placeholder="https://target/uploads/x.php"
+                  className="font-mono text-xs"
+                />
               </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label>名称</Label>
-              <Input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="例如：shop-admin-upload"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>URL</Label>
-              <Input
-                value={form.url}
-                onChange={(e) => setForm({ ...form, url: e.target.value })}
-                placeholder="https://target/uploads/x.php"
-                className="font-mono text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>方法</Label>
+                  <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="POST">POST</SelectItem>
+                      <SelectItem value="GET">GET</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>编码</Label>
+                  <Select value={form.encoding} onValueChange={(v) => setForm({ ...form, encoding: v })}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="raw">raw</SelectItem>
+                      <SelectItem value="base64">base64</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
               <div className="space-y-1.5">
-                <Label>方法</Label>
-                <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="POST">POST</SelectItem>
-                    <SelectItem value="GET">GET</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label>请求体模板（GET 型可留空，占位符写 URL）</Label>
+                <Textarea
+                  rows={4}
+                  className="font-mono text-xs"
+                  value={form.body_template}
+                  onChange={(e) => setForm({ ...form, body_template: e.target.value })}
+                />
               </div>
-              <div className="space-y-1.5">
-                <Label>编码</Label>
-                <Select value={form.encoding} onValueChange={(v) => setForm({ ...form, encoding: v })}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="raw">raw</SelectItem>
-                    <SelectItem value="base64">base64</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              <ValidatedField error={authorizedError}>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    checked={form.authorized}
+                    onCheckedChange={(v) => setForm({ ...form, authorized: !!v })}
+                    id="ws-auth"
+                  />
+                  <Label htmlFor="ws-auth">我确认该主机在书面授权范围内</Label>
+                </div>
+              </ValidatedField>
             </div>
-            <div className="space-y-1.5">
-              <Label>请求体模板（GET 型可留空，占位符写 URL）</Label>
-              <Textarea
-                rows={4}
-                className="font-mono text-xs"
-                value={form.body_template}
-                onChange={(e) => setForm({ ...form, body_template: e.target.value })}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                checked={form.authorized}
-                onCheckedChange={(v) => setForm({ ...form, authorized: !!v })}
-                id="ws-auth"
-              />
-              <Label htmlFor="ws-auth">我确认该主机在书面授权范围内</Label>
-            </div>
-          </div>
+          </AttemptProvider>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>
               取消
             </Button>
-            <Button onClick={() => void add()} disabled={saving}>
-              {saving ? "保存中…" : "保存"}
+            <Button onClick={() => void add()} disabled={saving} loading={saving} loadingLabel="保存中…">
+              保存
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -524,7 +532,7 @@ export default function WebShellsPage() {
               placeholder="id / whoami"
               className="font-mono text-xs"
             />
-            <div className="max-h-[40vh] overflow-auto rounded border bg-muted/30 p-2">
+            <div className="max-h-[40vh] overflow-auto rounded-md bg-surface-2/50 p-2">
               <pre className="whitespace-pre-wrap text-xs">{output || "（尚无输出）"}</pre>
             </div>
           </div>
@@ -532,8 +540,13 @@ export default function WebShellsPage() {
             <Button variant="outline" onClick={() => setExec(null)}>
               关闭
             </Button>
-            <Button onClick={() => void run()} disabled={!command.trim() || running}>
-              {running ? "执行中…" : "执行"}
+            <Button
+              onClick={() => void run()}
+              disabled={!command.trim() || running}
+              loading={running}
+              loadingLabel="执行中…"
+            >
+              执行
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -636,8 +649,8 @@ export default function WebShellsPage() {
             <Button variant="outline" onClick={() => setEdit(null)}>
               取消
             </Button>
-            <Button onClick={() => void saveEdit()} disabled={editSaving}>
-              {editSaving ? "保存中…" : "保存"}
+            <Button onClick={() => void saveEdit()} disabled={editSaving} loading={editSaving} loadingLabel="保存中…">
+              保存
             </Button>
           </DialogFooter>
         </DialogContent>

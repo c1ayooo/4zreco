@@ -233,10 +233,11 @@ export default function LogsPage() {
                 size="sm"
                 variant="outline"
                 className="h-7 text-xs"
-                disabled={loadingHistory}
-                onClick={loadOlderHistory}
+                loading={loadingHistory}
+                loadingLabel="加载中…"
+                onClick={() => void loadOlderHistory()}
               >
-                {loadingHistory ? "加载中…" : "加载更早日志"}
+                加载更早日志
               </Button>
             </div>
           )}
