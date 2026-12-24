@@ -39,7 +39,7 @@ jobs:
       # 必须钉改名（4zreco）之后发布的版本：下面的断言按新布局写（~/4zreco、
       # com.4zreco、库 zreco）。首个这样的 Release 发布后若版本号不是 v0.4.141，
       # 同步改这里；在那之前这个工作流会在下载发行包一步失败。
-      ZRECO_SMOKE_VERSION: v0.4.141
+      ZRECO_SMOKE_VERSION: v0.4.142
     steps:
       - uses: actions/checkout@v5
 
