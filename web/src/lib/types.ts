@@ -1341,7 +1341,7 @@ export interface Settings {
   peak_end?: string; // 高峰结束时间 HH:MM（默认 06:00）
   peak_timezone?: string; // IANA 时区（空=系统时区）
   auto_resume_on_restart?: boolean; // 重启后自动恢复运行中任务（默认 true）
-  agent_traffic_binding: boolean; // Agent 自动绑定流量证据，默认关闭；不影响人工绑定
+  agent_traffic_binding: boolean; // Agent 自动绑定流量证据，默认开启；不影响人工绑定
   llm_record: boolean; // LLM 录制开关（默认关）；关闭时不记录任何 LLM 调用
   llm_record_body_mode?: "off" | "errors" | "full"; // 正文落库策略；默认 errors
   // Web search. brave_key_set / tavily_key_set reflect whether a key is stored

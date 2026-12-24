@@ -6,6 +6,8 @@ github.com/aymerick/douceur v0.2.0 h1:Mv+mAeH1Q+n9Fr+oyamOlAkUNPWPlA8PPGR0QAaYuP
 github.com/aymerick/douceur v0.2.0/go.mod h1:wlT5vV2O3h55X9m7iVYN0TBM0NH/MmbLnd30/FjWUq4=
 github.com/boombuler/barcode v1.1.1 h1:L7a025eARYfC7mcb3RblJnqeyWsYBuOEMWP3CauuqkA=
 github.com/boombuler/barcode v1.1.1/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=
+github.com/c1ayooo/4zdroid v0.1.1 h1:KjvCrK1EtoBOyA3wtJouOEqzPu0iNDgjNt+BjfRiFsc=
+github.com/c1ayooo/4zdroid v0.1.1/go.mod h1:803I9YlE6nxGW7HtI77ZGo243tktUPfIkuiUJxGYau4=
 github.com/c1ayooo/4zrecon v0.1.0 h1:9/hmM9GT0OW0I7hnNpixkkcaTLmqg+yvu8LF2lbzXGQ=
 github.com/c1ayooo/4zrecon v0.1.0/go.mod h1:FtkPgl7LzkgAGt7OfxxbWwirSQJveFi4Dqs+uRqWFKk=
 github.com/c1ayooo/Norma v0.4.8-4zreco.1 h1:vu/C6JAHDUDt2rw2qzwCMInuJ5PB3oN96ezgPff2YO8=

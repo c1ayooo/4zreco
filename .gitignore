@@ -66,3 +66,6 @@ peers/
 .v2c/
 .video_agent/
 agent/http/untrusted/
+
+# ZCode 会话产物
+.zcode/

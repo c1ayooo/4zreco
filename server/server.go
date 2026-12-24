@@ -4349,7 +4349,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"ui_locale":                     s.uiLocale(),
 		"storage_llm_keep_days":         s.llmKeepDays(),
 		"storage_llm_max_rows":          s.llmMaxRows(),
-		"agent_traffic_binding":         s.m.pg.GetBool(settingAgentTrafficBinding, false),
+		"agent_traffic_binding":         s.m.pg.GetBool(settingAgentTrafficBinding, true),
 		"scope_auto_approve":            scopeAutoApproveFromPG(s.m.PG()),
 		"llm_record":                    s.m.LLMRecordEnabled(),
 		"llm_record_body_mode":          s.m.LLMRecordBodyMode(),

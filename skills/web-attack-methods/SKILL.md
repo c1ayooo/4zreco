@@ -36,6 +36,12 @@ tags:
 - 绕过：注释 `/**/`、大小写、`%0b`、`+`/`%20` 混用、`UNION SELECT` 列数用 `ORDER BY` 试探；
   WAF 场景见文末「WAF 绕过」。
 - 升级路径：`FILE` 权限 → OUTFILE webshell；MSSQL → `xp_cmdshell`；PG → `COPY ... PROGRAM`。
+- 运行时视图旁听（确认注入后做一次，成本低）：
+  - MySQL `SELECT ID,USER,DB,COMMAND,INFO FROM information_schema.PROCESSLIST WHERE ID<>CONNECTION_ID()`；PG `pg_stat_activity`；MSSQL `sys.dm_exec_requests`（文本用 `CROSS APPLY sys.dm_exec_sql_text(sql_handle)`）；
+  - 别的连接看不到或 INFO 为 NULL → 当前账号无 `PROCESS` 权限，到此为止；非空 → 权限过宽，先 `record_fact`；
+  - 通用收益：读到其他会话正在执行的 SQL，直接捡后台/管理功能的表名字段；
+  - 目标在 SQL 里算口令哈希时（INFO 出现 `MD5('` / `SHA2('` / `HASHBYTES(`），并发轮询该视图可截获哈希前明文（SQLSnoop），单条语句只存活毫秒级；
+  - 保存 1–2 条命中语句原文作证据；不要用 `BENCHMARK` 单语句循环做轮询（数据库单核跑满数秒，且不相关子查询只求值一次，未必真在轮询）；真实目标限时、限频。
 
 ### 命令注入
 - 载荷：`; id`、`| id`、`|| id`、`&& id`、`$(id)`、`` `id` ``、`%0a id`；

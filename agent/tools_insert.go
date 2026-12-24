@@ -1129,6 +1129,10 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// miniapp_audit（v0.4.99）：微信小程序解包产物目录审计——接口/密钥/云环境/
 		// 签名候选/路由/sourceMap/OSV。与 js_audit 共用内嵌 Python 的 --dir 分支。
 		t.miniappAudit(),
+		// 4zdroid 三件（Android 设备实验室，独立仓库 github.com/c1ayooo/4zdroid）：
+		// 环境体检 / APK 静态身份 / 设备清单。语义在 4zdroid/agenttools，构建期
+		// 经 go.mod 依赖自动并入；抓包/Hook/界面自动化待 4zdroid 增补后接入。
+		t.zdroidEnv(), t.zdroidAPKInfo(), t.zdroidDevices(),
 		// 白盒审计五件套（v0.9.86）：源码在任务目录内时先 map 再定规则，
 		// sast_scan 只跑 semgrep（无 shell），code_trace/patch_variants 做静态线索。
 		t.repoMap(), t.taintSpec(), t.sastScan(), t.codeTrace(), t.patchVariants(),

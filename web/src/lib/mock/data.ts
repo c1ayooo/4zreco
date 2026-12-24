@@ -41,6 +41,7 @@ import type {
   InterceptPending,
   InterceptRule,
   LLMPoolStatus,
+  LLMPreset,
   LLMProfile,
   LLMRouteProfile,
   LLMTask,
@@ -3331,6 +3332,44 @@ export const llmProfiles: LLMProfile[] = [
   },
 ];
 
+// 新建向导的厂商预设（真实后端由 /llm/presets 下发）。只列演示够用的几类，
+// 模型 ID 沿用上面 llmProfiles 已出现的，不另造。
+export const llmPresets: LLMPreset[] = [
+  {
+    id: "anthropic-official",
+    name: "Anthropic",
+    category: "official",
+    format: "anthropic",
+    base_url: "https://api.anthropic.com",
+    auth_note: "在 console.anthropic.com 创建 API Key 后粘贴到下方。",
+    note: "Claude 系列，走 x-api-key 头。",
+    models: [
+      { id: "claude-opus-4-8", context_k: 1000, reasoning: true },
+      { id: "claude-haiku-4-5", context_k: 200 },
+    ],
+  },
+  {
+    id: "deepseek-official",
+    name: "DeepSeek",
+    category: "official",
+    format: "openai",
+    base_url: "https://api.deepseek.com",
+    auth_note: "在 platform.deepseek.com 创建 API Key。",
+    note: "OpenAI 兼容协议。",
+    models: [{ id: "deepseek-v4-flash", context_k: 128, reasoning: true }],
+  },
+  {
+    id: "custom-relay",
+    name: "自定义中转站",
+    category: "custom",
+    format: "openai",
+    base_url: "",
+    auth_note: "按中转站文档填写 Base URL 与 Key。",
+    note: "one-api / new-api 等 OpenAI 兼容中转服务，地址手填。",
+    models: [],
+  },
+];
+
 export const llmConfig = {
   configured: true,
   provider: "anthropic",
@@ -4049,7 +4088,7 @@ export const tools: Tool[] = [
 // ── Settings ─────────────────────────────────────────────────────────────────
 export const settings: Settings = {
   traffic_capture: true,
-  agent_traffic_binding: false,
+  agent_traffic_binding: true,
   llm_record: false,
   web_search_enabled: true,
   web_search_backend: "ddgs",

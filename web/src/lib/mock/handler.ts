@@ -3043,6 +3043,8 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     return { id: pid || 3 };
   }
   if (path === "/llm/profiles/active") return { ok: true };
+  // 缺了这条，读兜底会给 []，新建向导第 1 步没有任何厂商可选、走不到第 3 步。
+  if (path === "/llm/presets" && m === "GET") return { presets: D.llmPresets };
   if (path === "/llm/pool" && m === "GET") return D.llmPool;
   if (path === "/llm/pool/reset")
     return { ...D.llmPool, chain: D.llmPool.chain.map((c) => ({ ...c, state: "ok", fails: 0, cooldown_secs: 0 })) };
