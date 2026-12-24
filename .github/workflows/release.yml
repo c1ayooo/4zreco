@@ -284,7 +284,8 @@ jobs:
         env:
           DOCKERHUB_OK: ${{ needs.docker-cred-check.outputs.ok }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          GHCR_DIGESTS: ghcr.io/c1ayooo/4zreco@sha256:${{ needs.docker-amd64.outputs.digest }} ghcr.io/c1ayooo/4zreco@sha256:${{ needs.docker-arm64.outputs.digest }}
+          # build-push 的 digest 输出自带 sha256: 前缀，这里不能再拼一遍
+          GHCR_DIGESTS: ghcr.io/c1ayooo/4zreco@${{ needs.docker-amd64.outputs.digest }} ghcr.io/c1ayooo/4zreco@${{ needs.docker-arm64.outputs.digest }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
