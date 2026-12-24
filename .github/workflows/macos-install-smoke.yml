@@ -60,7 +60,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "── install attempt $attempt ──"
             # 步骤 shell 带 -e：失败必须走 if 豁免，否则第一次失败直接退出整个步骤
-            if bash install.sh --mode=binary -y --version="$ZRECO_SMOKE_VERSION" 2>&1 | tee /tmp/install.log; then
+            if bash install.sh --mode=binary --lang=zh-CN -y --version="$ZRECO_SMOKE_VERSION" 2>&1 | tee /tmp/install.log; then
               rc=0
             else
               rc=$?
