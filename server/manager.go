@@ -401,6 +401,32 @@ func (m *Manager) RecorderReady() bool {
 	return m != nil && m.traffic != nil && !m.recorderDown.Load()
 }
 
+// recorderReadyWait 是启动时等录制代理就绪的上限。启动窗口本身是 300ms
+// （startRecordingProxy），正常远不到上限；绑定失败时协程 5s 后才重试，这里
+// 不陪它等——按回退出口同步，与其它工具的 ProxyAddr 口径一致。
+const recorderReadyWait = 2 * time.Second
+
+// waitRecorderReady 等录制代理就绪，最多等 timeout。捕获关闭时没有录制代理，
+// 直接返回。
+//
+// 为什么需要它：录制代理由协程启动，启动窗口内按「不可用」处理；NewManager 里
+// 浏览器 MCP 的代理同步若抢在这之前，ProxyAddr 拿到的是回退出口（池、全局代理
+// 或失败关闭哨兵），会被写进 Playwright 的 --proxy-server——重启后浏览器流量
+// 不走录制代理，出口与其它工具不一致（先例：全局代理一失效，Playwright 在
+// 录制代理健康的情况下全断）。
+func (m *Manager) waitRecorderReady(timeout time.Duration) {
+	if m == nil || m.traffic == nil || !m.TrafficEnabled() {
+		return
+	}
+	deadline := time.Now().Add(timeout)
+	for !m.RecorderReady() {
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // RecorderError returns the last recorder start/exit error (may be empty).
 func (m *Manager) RecorderError() string {
 	if m == nil {
@@ -938,7 +964,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	if m.traffic != nil {
 		if err := m.traffic.SetUpstreamProxy(m.globalProxy); err != nil {
-			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", m.globalProxy, err)
+			log.Printf("[proxy] 全局代理 %q 无效，已忽略: %v", redactProxyURL(m.globalProxy), redactProxyURL(err.Error()))
 		}
 		// 严格出口（默认关；UI 开关）。池全熔断时 fail-closed，禁止真实 IP 直连。
 		strict := pg.GetBool(settingEgressStrict, false)
@@ -970,6 +996,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		}
 	}
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
+	// 浏览器 MCP 的代理同步必须排在录制代理就绪之后（见 waitRecorderReady）：
+	// 抢在前面会把回退出口写进 Playwright 的参数。
+	m.waitRecorderReady(recorderReadyWait)
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
 	// restart with capture already on keeps Playwright routed through the proxy.
 	m.syncBrowserMCPProxy()
@@ -1439,7 +1468,7 @@ func (m *Manager) syncBrowserMCPProxy() {
 		return
 	}
 	if proxy != "" {
-		log.Printf("[mcp] browser MCP 已挂捕获代理 %s (CA %s)", proxy, cert)
+		log.Printf("[mcp] browser MCP 已挂捕获代理 %s (CA %s)", redactProxyURL(proxy), cert)
 	} else {
 		log.Printf("[mcp] browser MCP 已移除捕获代理配置")
 	}

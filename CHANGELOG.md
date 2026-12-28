@@ -92,6 +92,14 @@ fail-closed 检查（`rows.Err()`）保留。
   值，topbar 显式传值），三处读屏名字统一；字标 SVG 资产逐字节未动。
 - **go.mod 去自指 replace**：删除 `github.com/c1ayooo/4zrecon` 指向自身的冗余 replace，模块本就
   以普通 require 解析（`go list -m` 解析 v0.1.0、`go mod verify` 全过、`go mod tidy -diff` 无改动）。
+- **浏览器 MCP 出口的启动竞态**：`NewManager` 里浏览器 MCP 的代理同步抢在录制代理就绪之前（录制
+  代理由协程启动，300ms 启动窗口内按「不可用」处理），`ProxyAddr()` 拿到的是回退出口——池、全局
+  代理或失败关闭哨兵——并被写进 Playwright 的 `--proxy-server`。结果是重启后浏览器流量不走录制
+  代理、出口与其它工具不一致；全局代理一失效，录制代理健康时 Playwright 也全断，要等改一次全局
+  代理或切一次捕获才纠正。现在同步前先有界等待录制代理就绪（上限 2s，`waitRecorderReady`）。
+- **日志不再输出代理凭据**：`[mcp] browser MCP 已挂捕获代理` 与「全局代理无效」两条日志里的代理
+  地址经 `redactProxyURL` 抹掉账号密码（`http://user:pass@host:port` → `http://***@host:port`）；
+  后者连同校验报错文案一起处理（`ValidateProxyURL` 的报错会原样回显地址）。
 
 ## [0.4.142] - 2026-12-24
 
