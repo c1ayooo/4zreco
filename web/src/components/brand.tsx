@@ -1,13 +1,14 @@
 import wordmark from "@/assets/zrcin-wordmark.svg";
 
 /**
- * 品牌字标（4zrcin 同款资产）：CSS mask 单色着色，颜色取当前主题的 `--primary`
- * ——换明暗或换系列时字标跟着强调色走，不引入第二张图。资产走模块导入
+ * 品牌字标（产品名 4zreco；字标资产来自 4zrcin，逐字节沿用）：CSS mask 单色着色，
+ * 颜色取当前主题的 `--primary`——换明暗或换系列时字标跟着强调色走，不引入第二张图。
+ * 读屏名字走 aria-label，默认与顶栏一致为 "4zreco"。资产走模块导入
  * （哈希 URL，不在 public/ 下未鉴权可枚举），与旧 logo.png 同一约定。
  */
 export function Brand({
   width = 84,
-  label = "4zrcin",
+  label = "4zreco",
   className,
 }: {
   width?: number;
