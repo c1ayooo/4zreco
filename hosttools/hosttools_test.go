@@ -67,6 +67,12 @@ func TestSummaryTextMarksAvailability(t *testing.T) {
 	// 用一个临时 PATH 只含空目录,让全部工具缺失(不依赖环境)
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
+	// Inventory 带 60s TTL 缓存：PATH 是测试在进程内改的（真实部署里进程不重读
+	// PATH，变化都来自安装 job 的失效钩子），这里手动失效让本测试的探测立即生效。
+	InvalidateInventory()
+	// 收尾再清一次：t.Setenv 会复原 PATH，但缓存里留的是临时 PATH 探出的结果，
+	// 不清会让同进程里 60s 内的后续测试读到它。
+	t.Cleanup(InvalidateInventory)
 	txt := SummaryText()
 	// PATH 类工具在空 PATH 下必然缺失；但 python:module 检测类工具（kombu/pymysql/redis）
 	// 走 python3 -c import，不受 PATH 影响——只要本机装了模块就会显示可用。
@@ -86,6 +92,7 @@ func TestSummaryTextMarksAvailability(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir2)
+	InvalidateInventory() // 同上：测试内改 PATH 后先失效缓存再探测
 	txt2 := SummaryText()
 	if !strings.Contains(txt2, "curl") {
 		t.Errorf("有工具时应列出 curl: %s", txt2)

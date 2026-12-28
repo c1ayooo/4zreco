@@ -12,16 +12,17 @@ import (
 
 // Config controls one sync run.
 type Config struct {
-	NvdAPIKey    string // optional; lifts the 5 req/30s anonymous cap
-	ProxyURL     string // global egress proxy for outbound fetches (empty = direct)
-	GitHubToken  string // optional; lifts GitHub search limits for PoC aggregation
-	PocEnabled   bool   // aggregate GitHub PoC repos for recently synced CVEs
+	NvdAPIKey   string // optional; lifts the 5 req/30s anonymous cap
+	ProxyURL    string // global egress proxy for outbound fetches (empty = direct)
+	GitHubToken string // optional; lifts GitHub search limits for PoC aggregation
+	PocEnabled  bool   // aggregate GitHub PoC repos for recently synced CVEs
 	// EPSSEnabled 同步 FIRST EPSS 每日利用概率评分（只更新库内已有 CVE）。
-	// 默认由 server 侧 setting 决定（公开版默认关闭，见 settingVulnIntelEPSSEnabled）。
+	// 默认由 server 侧 setting 决定（本仓库默认开启，7fa946cc 有意翻转；
+	// 上游公开版为关闭，见 settingVulnIntelEPSSEnabled）。
 	EPSSEnabled bool
 	// EPSSURL 覆盖官方每日 CSV 地址；仅测试/镜像使用，空=官方地址。
 	EPSSURL      string
-	BackfillDays int    // first-run lookback; 0 (default) = full catalog (~409k records,
+	BackfillDays int // first-run lookback; 0 (default) = full catalog (~409k records,
 	// ≈205 pages: ~22 min anonymous / ~3 min with a key, split across runs)
 	PageDelay  time.Duration // inter-request delay; 0 = derived from the key
 	MaxRuntime time.Duration // per-run ceiling (default 30m) — the rest waits for the next tick

@@ -94,6 +94,4 @@ require (
 // 代理消费，不可改指、不可删。
 replace github.com/Autumn-27/norma => github.com/c1ayooo/Norma v0.4.8-4zreco.1
 
-// 4zrecon 自 v0.1.0 起发布为可拉取模块（此前 replace 指向本地兄弟目录 ../4zrecon，
-// CI/发版机器上不存在该目录，go build 必失败）。
-replace github.com/c1ayooo/4zrecon => github.com/c1ayooo/4zrecon v0.1.0
+// 4zrecon 自 v0.1.0 起就是普通模块依赖（require 直接解析，无 replace）。

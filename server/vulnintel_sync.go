@@ -24,10 +24,13 @@ const (
 	settingVulnIntelMaxRuntimeMin = "vulnintel_max_runtime_minutes"
 	// settingVulnIntelEPSSEnabled 是 EPSS 每日评分同步的开关。
 	//
-	// 公开版默认关闭：EPSS 是「排序增强」而非基础情报，首次同步要下载约
-	// 2.8MB 的 CSV.gz 并更新已有 CVE；默认开启会让每个新部署在无预期时多出
-	// 一次出网与一次全表更新。开启后与 NVD/KEV 共用一轮同步，但有独立预算
-	// （不会因 NVD 回填吃满 30 分钟而饿死，见 vulnintel.Run）。
+	// 本仓库默认开启（7fa946cc「修复 EPSS/GHSA/情报联动」把上游公开版的
+	// 默认关闭有意翻转）：EPSS 是 search_vulns 排序的一级因子
+	// （KEV > EPSS > 版本区间 > CVSS），关闭会让排序退化。代价是首次同步
+	// 多下载约 2.8MB 的 CSV.gz 并更新库内已有 CVE——新部署会多一次出网与
+	// 一次全表更新，介意者可在「系统→漏洞情报」页关掉。开启后与 NVD/KEV
+	// 共用一轮同步，但有独立预算（不会因 NVD 回填吃满 30 分钟而饿死，
+	// 见 vulnintel.Run）。
 	settingVulnIntelEPSSEnabled = "vulnintel_epss_enabled"
 	// 同步专用出网代理。空 = 走维护出网回退链（装机代理 → 全局 → 搜索代理）。
 	settingVulnIntelProxy = "vulnintel_proxy"

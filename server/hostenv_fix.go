@@ -127,6 +127,11 @@ func (s *Server) hostEnvCallbacks() *agent.HostEnvCallbacks {
 			if code/100 != 2 {
 				return nil, parseHostdError(body, code)
 			}
+			// hostenv_job 确认到终态 → 与前端轮询链（hostenvJob）同口径失效体检
+			// 缓存，hostfix agent「装完逐个确认」后立刻能看到新工具可用。
+			if state, ok := hostdJobState(body); ok && hostdJobTerminal(state) {
+				hosttools.InvalidateInventory()
+			}
 			var out map[string]any
 			if err := json.Unmarshal(body, &out); err != nil {
 				return map[string]any{"raw": string(body)}, nil

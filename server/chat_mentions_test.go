@@ -16,6 +16,7 @@ import (
 	"github.com/Autumn-27/norma/llm"
 	"github.com/c1ayooo/4zreco/agent"
 	"github.com/c1ayooo/4zreco/db"
+	"github.com/c1ayooo/4zreco/hosttools"
 )
 
 func TestChatMentionParsing(t *testing.T) {
@@ -121,7 +122,11 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
-	t.Cleanup(func() { if m != nil { _ = m.Close() } }) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
+	t.Cleanup(func() {
+		if m != nil {
+			_ = m.Close()
+		}
+	}) // 修复：Manager 池此前不关，server 包 53300 的另一半根因
 	defer m.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{ctx: ctx, m: m, engine: NewEngine(m)}
@@ -171,6 +176,12 @@ func TestChatMentionWorkerReceivesServerDetails(t *testing.T) {
 	if node.State != "paused" || len(items) != 0 {
 		t.Fatal("invalid reference started worker or persisted a turn")
 	}
+	// 把宿主工具探测的一次性冷启动成本移出 5s 断言窗口：worker run 的 system
+	// prompt/overview 组装会同步调 hosttools.Inventory()（WSL2 等互通宿主上
+	// 一遍全量 LookPath ≈2s），它不是本用例保护的行为——用例保护的是 @ 提及
+	// → worker 收到模型请求的链路。产品侧 Inventory 已有 60s TTL 缓存，这里
+	// 预热点燃缓存（过期时的冷价在 send 之前付掉），run 内两次探测全部命中。
+	hosttools.Inventory()
 	message := fmt.Sprintf("请核对 @[漏洞#%d 测试]", fid)
 	if w := send(message); w.Code != 200 {
 		t.Fatalf("send: %d %s", w.Code, w.Body)

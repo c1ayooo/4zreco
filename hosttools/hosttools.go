@@ -10,7 +10,13 @@
 // 配方执行。**体检清单和安装器共用这一个 catalog**,不存在"页面上列了、
 // 安装器却不会装"的漂移。
 //
-// LookPath 只扫 PATH,单次微秒级,无需缓存。
+// LookPath 只扫 PATH——但「单次」并不廉价：每条缺失工具的查找都要走完整个
+// PATH，而 WSL2 等 Windows 互通宿主的 PATH 挂着大量 /mnt/c 9p 目录，单次缺失
+// 查找实测 30-40ms、92 项全量一遍 ≈2s，且跨进程/同进程重复探测都不会变暖。
+// 这份清单被每轮 agent run 的 system prompt 组装与态势 overview 反复消费
+// （planner/worker/mainagent 各一份），无缓存的同步探测会把每次 run 的首次
+// 模型调用拖慢 2-4s——因此 Inventory 带 60s TTL 缓存（口径与 pythonProbeCache
+// 一致）；安装 job 到终态时由调用方 InvalidateInventory 立即刷新。
 package hosttools
 
 import (
@@ -652,8 +658,33 @@ func pythonModuleAvailable(module string) bool {
 	return ok
 }
 
-// Inventory 探测全部目录项(顺序与 catalog 一致)。
+// inventoryCacheTTL 是 Inventory 结果的缓存窗口。与 pythonProbeCache 同口径：
+// 体检页/提示词注入会反复调用 Inventory，60s 内允许陈旧（python 模块探测自
+// v0.4.x 起就是这个取舍）。
+const inventoryCacheTTL = 60 * time.Second
+
+var (
+	// 探测持锁进行：并发错过缓存时后来者等待而非重复全量探测（一遍 ≈2s，
+	// 并发重探是纯浪费；调用方都可接受毫秒~秒级的等待）。
+	inventoryMu      sync.Mutex
+	inventoryCache   []Tool
+	inventoryCacheAt time.Time
+)
+
+// Inventory 探测全部目录项(顺序与 catalog 一致)，带进程级 TTL 缓存，返回副本。
+//
+// 为什么必须缓存：见包注释。没有它，planner/worker/mainagent 每轮 run 在第一
+// 次模型调用前同步付 2-4s 的全量 LookPath（server/chat_mentions_test.go 的 5s
+// 断言窗口曾经被它顶穿——单跑与全量的过/败方向随宿主负载抖动）。
+// 返回的是缓存副本，调用方可自由修改而不污染下一次结果。
+// 手动 apt/pip 安装在进程外发生，最多陈旧一个 TTL；平台内安装链在 job 终态
+// 时调用 InvalidateInventory 立即失效（server/hostenv_fix.go、server/hostenv_api.go）。
 func Inventory() []Tool {
+	inventoryMu.Lock()
+	defer inventoryMu.Unlock()
+	if inventoryCache != nil && time.Since(inventoryCacheAt) < inventoryCacheTTL {
+		return inventorySnapshotLocked()
+	}
 	out := make([]Tool, len(catalog))
 	for i, t := range catalog {
 		n := normalize(t)
@@ -666,7 +697,24 @@ func Inventory() []Tool {
 		}
 		out[i] = n
 	}
+	inventoryCache, inventoryCacheAt = out, time.Now()
+	return inventorySnapshotLocked()
+}
+
+// inventorySnapshotLocked 返回缓存的浅拷贝（Tool 是纯值类型，拷贝切片即隔离）。
+// 持锁调用。
+func inventorySnapshotLocked() []Tool {
+	out := make([]Tool, len(inventoryCache))
+	copy(out, inventoryCache)
 	return out
+}
+
+// InvalidateInventory 丢弃缓存，下一次 Inventory 重新探测。宿主上发生会改变
+// 工具可用性的事件时调用——当前是平台内安装 job 到终态的确认点。
+func InvalidateInventory() {
+	inventoryMu.Lock()
+	inventoryCache, inventoryCacheAt = nil, time.Time{}
+	inventoryMu.Unlock()
 }
 
 // Summary 注入 graph_overview / API 的紧凑形态:

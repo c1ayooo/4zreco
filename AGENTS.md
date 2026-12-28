@@ -40,7 +40,7 @@ ZRECO_SKIP_FRONTEND=1 ZRECO_SKIP_NPM_CI=1 ZRECO_COMPRESS=0 ZRECO_PACKAGE=0 \
 ## 2. 测试基线（判定 FAIL 是否与你有关）
 
 - **已知负载性 flaky**（单跑必过，全量偶发，勿当回归）：
-  `TestChatMentionWorkerReceivesServerDetails`、`TestNotifyDigestSegmentsAndDefersRemainder`（共享库脏数据）、
+  `TestNotifyDigestSegmentsAndDefersRemainder`（共享库脏数据）、
   `TestChatUnavailableReasonDistinguishesStates`（Windows TempDir 清理竞态）、
   `TestFindingTrafficAPIAndExport`、`TestFindingTrafficArchiveV3RoundTripAndRetry`、
   `TestTrafficRetentionStatusEndpoint`、`TestRecoverTaskFileStagingRestoresOrFinishes`
@@ -128,6 +128,9 @@ ZRECO_SKIP_FRONTEND=1 ZRECO_SKIP_NPM_CI=1 ZRECO_COMPRESS=0 ZRECO_PACKAGE=0 \
     `db/scope_violations_test.go`、`agent/scope_s0_test.go`、`agent/scope_s1b_test.go`、
     `agent/scope_s2_test.go`、`server/assets_scope_test.go`、`server/proxypool_test.go`
     的 `TestExtractExitIPV4AndV6`。
+- **测试里改 PATH 再读体检结果**：`hosttools.Inventory()` 带进程级 60s 缓存。`t.Setenv("PATH", …)`
+  之后先 `hosttools.InvalidateInventory()` 再探测，并用 `t.Cleanup` 再清一次——否则读到的是
+  上一个测试留下的探测结果（先例：`hosttools/hosttools_test.go`、`server/hostenv_job_test.go`）。
 
 ## 5. 目录速览
 

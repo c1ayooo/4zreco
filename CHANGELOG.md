@@ -74,6 +74,25 @@ v0.4.139 为合并基的三方合并）。web、截图、i18n 语言包不同步
 公开版为 all）；`agent_traffic_binding` 缺省仍为开；S 系列范围控制里的迭代中断
 fail-closed 检查（`rows.Err()`）保留。
 
+### 修复：遗留问题清理
+
+- **体检探测缓存**：`hosttools.Inventory` 加进程级 60s TTL 缓存（探测持锁串行、返回副本防跨
+  调用突变，新增 `InvalidateInventory()`），hostenv 安装 job 到终态时失效——消掉每次 run 首个
+  模型调用前 2–4s 的同步全量探测；`TestChatMentionWorkerReceivesServerDetails` 连续 5 轮 30/30
+  通过（首轮 2.7s，修复前 4.4–4.8s 贴 5s 线）。**行为变化**：终端手动 apt/pip 安装的工具对体检
+  页/agent 视角最多陈旧 60s（与既有 pythonProbeCache 口径一致），安装完成由 job 终态回调即时
+  失效。
+- **CHANGELOG 陈旧标题**：删除中部遗留的第二个 `## [Unreleased]` 标题行，其下小节并入上方
+  `## [0.4.110]` 段落（与上游 v0.4.142 落版提交对同一问题的处置一致）；所涉条目的正式记载已在
+  0.4.97/0.4.124 段落。
+- **EPSS 注释对齐**：`vulnintel/sync.go`、`server/vulnintel_api.go`、`server/vulnintel_sync.go`
+  三处「默认关闭」注释改为与实现一致——本仓库默认开启（7fa946cc 有意翻转，随 v0.4.141 发布，
+  上游公开版为关闭）；本次纯注释修正，无行为变化。
+- **品牌无障碍**：`Brand` 默认 aria-label 由 4zrcin 改为 4zreco（console-rail、app-sidebar 走默认
+  值，topbar 显式传值），三处读屏名字统一；字标 SVG 资产逐字节未动。
+- **go.mod 去自指 replace**：删除 `github.com/c1ayooo/4zrecon` 指向自身的冗余 replace，模块本就
+  以普通 require 解析（`go list -m` 解析 v0.1.0、`go mod verify` 全过、`go mod tidy -diff` 无改动）。
+
 ## [0.4.142] - 2026-12-24
 
 ### 修复：install.sh 多字节变量展开崩溃 + 镜像构建原生双架构

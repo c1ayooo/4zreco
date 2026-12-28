@@ -403,12 +403,39 @@ func (s *Server) hostenvProxyCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, res)
 }
 
+// hostdJobState 从 hostd 的 GET /jobs/{id} 响应体提取 state 字段
+// （hostd/server.go Job 结构）。
+func hostdJobState(body []byte) (string, bool) {
+	var j struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(body, &j); err != nil || j.State == "" {
+		return "", false
+	}
+	return j.State, true
+}
+
+// hostdJobTerminal 判断安装任务是否已到终态。job 是异步的：发起（started）时
+// 工具还没装上，只有终态（装成/装败/取消）才能确定宿主工具可用性是否变化。
+func hostdJobTerminal(state string) bool {
+	switch hostd.State(state) {
+	case hostd.StateDone, hostd.StateFailed, hostd.StateCancelled:
+		return true
+	}
+	return false
+}
+
 // hostenvJob 查询安装任务进度(前端轮询)。
 func (s *Server) hostenvJob(w http.ResponseWriter, r *http.Request) {
 	body, code, err := s.hostdCall(r.Context(), http.MethodGet, "/jobs/"+r.PathValue("id"), nil)
 	if err != nil {
 		writeErr(w, 503, err.Error())
 		return
+	}
+	// 安装任务到终态 → 体检缓存立即失效：下一次 Inventory 重新探测，前端轮询
+	// 结束后马上刷新的体检页/下一轮 agent run 都能看到安装结果，而不是等 60s TTL。
+	if state, ok := hostdJobState(body); ok && hostdJobTerminal(state) {
+		hosttools.InvalidateInventory()
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)

@@ -20,6 +20,8 @@ import (
 // startFakeHostd 在临时 unix socket 上起一个最小 hostd 替身：
 //   - POST /jobs：tool_id=="sqlmap" 回 400（模拟「已安装」类拒绝），
 //     其余回 200 + {"id":"job-N"}；
+//   - GET /jobs/{id}：回 200 + {"id":...,"state":"done"}（安装任务终态，
+//     供 hostenvJob / hostenv_job 的体检缓存失效链测试）；
 //   - 其余路径 404。
 func startFakeHostd(t *testing.T) string {
 	t.Helper()
@@ -43,6 +45,17 @@ func startFakeHostd(t *testing.T) string {
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprintf(w, `{"id":"job-%d"}`, seq.Add(1))
+	})
+	mux.HandleFunc("GET /jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"` + r.PathValue("id") + `","state":"done"}`))
+	})
+	// 显式回 404：模拟不支持安装源的老助手。没有这一条时，GET /jobs/{id} 的
+	// 通配会让 ServeMux 对 POST /jobs/with-sources 回 405（路径匹配但方法不符），
+	// forwardHostInstall 的 404→409 转换就再也触发不了，TestHostenvMirror 翻车。
+	mux.HandleFunc("POST /jobs/with-sources", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"宿主助手版本不支持安装源选项"}`))
 	})
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()

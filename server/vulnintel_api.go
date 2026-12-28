@@ -29,7 +29,8 @@ type vulnintelConfigDTO struct {
 	GitHubSet   bool   `json:"github_token_set"`
 	Proxy       string `json:"proxy"`
 	PocEnabled  bool   `json:"poc_enabled"`
-	// EPSSEnabled 控制 FIRST EPSS 每日评分同步（默认关闭）。
+	// EPSSEnabled 控制 FIRST EPSS 每日评分同步（本仓库默认开启，7fa946cc 起；
+	// 上游公开版为关闭）。
 	EPSSEnabled    bool   `json:"epss_enabled"`
 	BackfillDays   int    `json:"backfill_days"`
 	MaxRuntimeMin  int    `json:"max_runtime_minutes"`
