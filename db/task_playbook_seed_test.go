@@ -13,7 +13,7 @@ func TestSeedBuiltinTaskPlaybooks(t *testing.T) {
 	}
 	defer d.Close()
 	// 干净批次：清掉本测试的历史种子标记与同名模板（共享测试库）。
-	_, _ = d.Exec(`DELETE FROM task_templates WHERE name LIKE 'Playbook：%'`)
+	_, _ = d.Exec(`DELETE FROM task_templates WHERE name LIKE 'Playbook%'`)
 	_, _ = d.Exec(`DELETE FROM settings WHERE key IN ('task_playbooks_v1','task_playbooks_v2')`)
 
 	if err := d.seedBuiltinTaskPlaybooks(); err != nil {
@@ -28,9 +28,9 @@ func TestSeedBuiltinTaskPlaybooks(t *testing.T) {
 	}
 	count := 0
 	for _, tpl := range list {
-		if strings.HasPrefix(tpl.Name, "Playbook：") {
+		if strings.HasPrefix(tpl.Name, "Playbook:") {
 			count++
-			if !strings.Contains(tpl.Goal, "【内部工作流") && !strings.Contains(tpl.Goal, "【工作流") && !strings.Contains(tpl.Goal, "【产出】") {
+			if !strings.Contains(tpl.Goal, "[Internal workflow") && !strings.Contains(tpl.Goal, "[Deliverables") {
 				t.Errorf("playbook %q 缺少结构化工作流段", tpl.Name)
 			}
 		}
@@ -60,7 +60,7 @@ func TestSeedBuiltinTaskPlaybooksV2OnOldDB(t *testing.T) {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
 	defer d.Close()
-	_, _ = d.Exec(`DELETE FROM task_templates WHERE name LIKE 'Playbook：%'`)
+	_, _ = d.Exec(`DELETE FROM task_templates WHERE name LIKE 'Playbook%'`)
 	_, _ = d.Exec(`DELETE FROM settings WHERE key IN ('task_playbooks_v1','task_playbooks_v2')`)
 	// 模拟老库：v1 已执行完毕，v2 从未执行。
 	if _, err := d.Exec(`INSERT INTO settings(key,value) VALUES ('task_playbooks_v1','done') ON CONFLICT (key) DO UPDATE SET value='done'`); err != nil {
@@ -78,7 +78,7 @@ func TestSeedBuiltinTaskPlaybooksV2OnOldDB(t *testing.T) {
 	}
 	found := false
 	for _, tpl := range list {
-		if strings.Contains(tpl.Name, "微信小程序") {
+		if strings.Contains(tpl.Name, "Mini-Program") {
 			found = true
 		}
 	}

@@ -36,6 +36,7 @@ type MainAgent struct {
 	webSearch            WebSearchOpts                          // web_search tool backend selection (off by default)
 	workDir              string                                 // shared work dir (surfaced in prompt as artifact-output target)
 	steerWork            func(intentID int64, msg string) error // engine callback: steer a running work (nil = off)
+	steerTaskWorkers     func(msg string)                       // engine broadcast: constraint changes → all running workers (nil = off)
 	attributions         func() map[string]any                  // Guard 归因读取（nil = 概览不带 guard_attributions 块）
 	nonStreamingFn       func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn         func() bool                            // resolver: use experimental noa compaction? (nil = off)
@@ -119,6 +120,11 @@ func (m *MainAgent) SetWebSearch(o WebSearchOpts) { m.webSearch = o }
 // tool inject a mid-run course-correction into a running work (nil = tool off).
 func (m *MainAgent) SetSteerWork(fn func(intentID int64, msg string) error) { m.steerWork = fn }
 
+// SetSteerTaskWorkers wires the engine broadcast that pushes updated operation
+// constraints to every running worker of this task — set_constraints 变更后调用
+// （内部版 v0.12.63 取长：约束变更运行时同步）。nil = off.
+func (m *MainAgent) SetSteerTaskWorkers(fn func(msg string)) { m.steerTaskWorkers = fn }
+
 // SetAttributions wires the per-task Guard failure-attribution reader so
 // graph_overview can carry guard_attributions（人在环路上同样能看到打回计数）.
 func (m *MainAgent) SetAttributions(fn func() map[string]any) { m.attributions = fn }
@@ -141,7 +147,7 @@ const mainAgentDefaultTmpl = `你是一个授权渗透测试系统的"主 agent"
      **当任务目标已全部达成时**（graph_overview 里 goals 均为 met）：下发前先判断这条意图背后是否隐含一个"新的、要达成的结果"。若隐含，用一句话把你猜测的目标复述给人，并**反问是否要登记为正式目标**——人要 → 用 set_goals 登记（任务随后进入常规规划、规划者会自主往下推进）；人不要 / 只是想临时探一下 → 只 add_intent 下发这一条，worker 执行完任务即回到已完成状态（不会自主继续）。若这条意图明显只是一次性查证、不隐含新目标，直接 add_intent 即可，不必每次都问。
    - 人想"对某条正在运行的意图(work)实时纠偏（别再走 X、聚焦 Y）" → 用 steer_work（不打断、不丢已有进展，worker 下一步动作前生效）；先用 get_worker_output 看它在干嘛。方向整个错了则改用 add_intent 另下新意图。
    - 人想"新增一个要达成的最终目标" → 用 set_goals 增补目标。系统会把该目标写入任务图并**自动把已完成/暂停的任务拉回运行态继续跑**（规划者随后会据此重新判断是否达成），无需人工再点恢复。
-   - 人想"增/改测试约束（允许/禁止某类操作，如『仅测当前端口』『禁止爆破』『只做被动侦察』）" → 用 set_constraints 登记（type=allow 允许 / type=deny 禁止）。约束会在下一轮规划时注入 planner/worker 的提示词以框定探索边界；也可在总览「约束管理」里增删改。
+   - 人想"增/改测试约束（允许/禁止某类操作，如『仅测当前端口』『禁止爆破』『只做被动侦察』）" → 用 set_constraints 登记（type=allow 允许 / type=deny 禁止）。约束会在下一轮规划时注入 planner/worker 的提示词以框定探索边界，并**立即同步给运行中的 worker**（无需等待）；也可在总览「约束管理」里增删改。
 3. 用人话简洁回复，说明你做了什么。
 
 当前任务目标：{{.Goal}}
@@ -182,12 +188,13 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	tsx.SetTaskID(taskID)
 	tsx.SetProgramProfile(m.programProfile)
 	tsx.SetCoverageEnabled(as == nil || as.CoverageEnabled(taskID))
-	tsx.SetNotify(notify)             // 通用唤醒（无专用回调的写操作走它，debounced）
-	tsx.SetResumeTask(resume)         // set_goals 新增目标 → 把已完成/暂停的任务拉回 running
-	tsx.SetNotifyGoal(notifyGoal)     // set_goals 新增目标 → 给 planner 记一条「人新增了目标：…」触发
-	tsx.SetNotifyHint(notifyHint)     // add_hint 新增提示 → 给 planner 记一条「人新增了 N 条战略提示：…」触发
-	tsx.steerWork = m.steerWork       // enable steer_work tool (nil = unavailable)
-	tsx.attributions = m.attributions // Guard 归因 → 概览 guard_attributions 块（nil = 省略）
+	tsx.SetNotify(notify)                     // 通用唤醒（无专用回调的写操作走它，debounced）
+	tsx.SetResumeTask(resume)                 // set_goals 新增目标 → 把已完成/暂停的任务拉回 running
+	tsx.SetNotifyGoal(notifyGoal)             // set_goals 新增目标 → 给 planner 记一条「人新增了目标：…」触发
+	tsx.SetNotifyHint(notifyHint)             // add_hint 新增提示 → 给 planner 记一条「人新增了 N 条战略提示：…」触发
+	tsx.steerWork = m.steerWork               // enable steer_work tool (nil = unavailable)
+	tsx.steerTaskWorkers = m.steerTaskWorkers // set_constraints 变更 → 同步给所有运行中 worker
+	tsx.attributions = m.attributions         // Guard 归因 → 概览 guard_attributions 块（nil = 省略）
 	// 领域工具 + 基础默认工具集（Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash）
 	// 资产覆盖度功能关闭时剔除 add_task_scope/list_untested_assets（不入 prompt）。
 	base := append(tsx.DropCoverageTools(tsx.MainAgentTools()), actool.DefaultTools()...)
@@ -227,7 +234,7 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		DeepSeekSearchModel:   m.webSearch.DeepSeekModel,
 		WebSearchProxy:        m.webSearch.Proxy,
 		BashEnv:               bashChildEnv(m.proxyAddr, m.proxyCACert), // Bash 子命令默认走代理+信任 CA+凭据遮蔽+身份环境
-		WorkingDir:            mainDir,                              // 本任务工作目录 <workDir>/tasks/<taskID>
+		WorkingDir:            mainDir,                                  // 本任务工作目录 <workDir>/tasks/<taskID>
 		ToolOutputDir:         cmdOutDir(mainDir),
 		MaxTurns:              m.maxTurns,                             // 0 = unlimited (configurable in agent management)
 		Compaction:            compactionConfig(m.compactionWindow()), // long chats stay within the window

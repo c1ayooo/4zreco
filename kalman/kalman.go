@@ -28,8 +28,8 @@ import (
 // Beta 分位数在该把握度下差 <0.02 且偏保守，不需要特殊函数。
 const DefaultZ = 0.84
 
-// Params 是滤波器常数。默认值是保守初值，不是校准结论；线上校准靠
-// ZRECO_IDLESTOP_ESTIMATOR 灰度期间的收场日志回放。
+// Params 是滤波器常数。默认值是保守初值，不是校准结论；线上校准靠默认开启
+// 后的收场日志回放（ZRECO_IDLESTOP_ESTIMATOR=legacy 可整场退回旧判据对比）。
 type Params struct {
 	PriorAlpha  float64 // 先验 Beta(α₀, β₀)：α₀+β₀ 是先验证据强度
 	PriorBeta   float64

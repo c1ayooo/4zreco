@@ -83,11 +83,11 @@ func (c *ChatAgent) ChatInTask(ctx context.Context, agentKey string, spec TaskCh
 	sysPrompt := planReviewSystem(agentKey, spec.Goal, c.workDir, spec.WorkDir)
 	system, boundary := deferredSystem(sysPrompt, DeferredInfo{})
 	opts := agentcore.Options{
-		Provider:       c.prov,
-		SystemPrompt:   system,
+		Provider:        c.prov,
+		SystemPrompt:    system,
 		DynamicBoundary: boundary,
-		Tools:          base,
-		PermissionMode: permission.ModeBypass,
+		Tools:           base,
+		PermissionMode:  permission.ModeBypass,
 		// 只读+控制面：WebFetch/联网搜索一律关闭（能读任意目标 URL 并落盘的工具
 		// 等价于执行面）。
 		EnableWebFetch:  false,
@@ -101,7 +101,7 @@ func (c *ChatAgent) ChatInTask(ctx context.Context, agentKey string, spec TaskCh
 		ToolOutputDir:   cmdOutDir(spec.WorkDir),
 		Settlement:      wrapupSettlement(agentKey, nil),
 		NonStreaming:    c.nonStreaming(),
-		MaxTokens:       c.maxTokens(),
+		MaxTokens:       effectiveMaxTokens(agentKey, c.maxTokens()),
 	}
 	if c.guard != nil {
 		opts.Hooks = wrapToolLog(c.guard.Hooks(), KindChat, "")

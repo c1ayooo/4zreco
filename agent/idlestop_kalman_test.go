@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/c1ayooo/4zreco/db"
 	"github.com/c1ayooo/4zreco/kalman"
 )
 
@@ -49,7 +50,7 @@ func TestKalmanStopperWriteFoldsAndResetsPatience(t *testing.T) {
 	s.advance(false)
 	s.advance(false)
 
-	fw.addFacts(1) // 写回工具（不走 advance）
+	fw.addFacts(1)   // 写回工具（不走 advance）
 	s.advance(false) // 下一个干步的 refresh 命中：hit 折入、轮计数清零
 	if s.rounds != 0 {
 		t.Fatalf("写回后轮计数应清零，实际 %d", s.rounds)
@@ -164,19 +165,43 @@ func TestKalmanStateFromPayload(t *testing.T) {
 	}
 }
 
-// 环境开关：只有 kalman 开启；未设/其他值一律 legacy（灰度翻默认前无隐式变化）。
+// 环境开关：kalman 是默认；只有显式写 legacy 才退回手工价值分判据。回退必须是
+// 一个明确动作——未设、空白、拼写错误的值都不该把线上悄悄降回 legacy。
 func TestIdleStopEstimatorEnvSwitch(t *testing.T) {
+	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", "")
+	if !idleStopEstimatorEnabled() {
+		t.Fatal("未设应默认启用 kalman 估计器")
+	}
 	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", "kalman")
 	if !idleStopEstimatorEnabled() {
 		t.Fatal("ZRECO_IDLESTOP_ESTIMATOR=kalman 应启用估计器")
 	}
-	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", "legacy")
+	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", " Legacy ")
 	if idleStopEstimatorEnabled() {
-		t.Fatal("legacy 值不应启用估计器")
+		t.Fatal("legacy 值（大小写、首尾空白不敏感）不应启用估计器")
 	}
+	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", "legazy")
+	if !idleStopEstimatorEnabled() {
+		t.Fatal("未知值应落在默认（kalman），而不是回退")
+	}
+}
+
+// 装配层默认：不设环境变量时 worker run 拿到的是滤波器与快照回调，而不是
+// legacy 路径的 nil,nil——开关翻转必须落到 intentEstimator 的返回值上，否则
+// 默认值只翻在开关函数里、线上行为没变。
+func TestIntentEstimatorDefaultsToKalman(t *testing.T) {
+	intent := &db.Node{ID: 7, Payload: json.RawMessage(`{"summary":"x"}`)}
 	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", "")
-	if idleStopEstimatorEnabled() {
-		t.Fatal("未设应默认 legacy")
+	est, persist := intentEstimator(nil, intent)
+	if est == nil || persist == nil {
+		t.Fatalf("默认应装配 kalman 估计器: est=%v persist=%v", est != nil, persist != nil)
+	}
+	if st := est.State(); st.Obs != 0 {
+		t.Fatalf("无快照的意图应从先验起跑: %+v", st)
+	}
+	t.Setenv("ZRECO_IDLESTOP_ESTIMATOR", "legacy")
+	if est, persist := intentEstimator(nil, intent); est != nil || persist != nil {
+		t.Fatalf("legacy 应返回 nil,nil: est=%v persist=%v", est != nil, persist != nil)
 	}
 }
 

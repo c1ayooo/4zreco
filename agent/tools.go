@@ -172,6 +172,10 @@ type ToolSet struct {
 	// intent id (engine callback, wired by the planner): the worker injects it before
 	// its next tool call and re-plans, without being killed. nil = tool unavailable.
 	steerWork func(intentID int64, msg string) error
+	// steerTaskWorkers, if set, pushes the updated operation-constraint block to every
+	// running worker of THIS task (engine broadcast; set_constraints 变更后调用,
+	// 内部版 v0.12.63 取长)。nil = off.
+	steerTaskWorkers func(msg string)
 	// enrich, if set, receives async auto-completion triggers (DNS resolve for a
 	// domain, HTTP probe for a site). nil = no engine enrichment.
 	enrich EnrichTrigger
@@ -228,6 +232,10 @@ func (t *ToolSet) SetResumeTask(fn func()) { t.resumeTask = fn }
 // SetNotify wires the planner-wake callback (see ToolSet.notify). Set by callers
 // that hold the task handle (main-agent chat, cross-task orchestration).
 func (t *ToolSet) SetNotify(fn func()) { t.notify = fn }
+
+// SetSteerTaskWorkers wires the engine broadcast that pushes updated operation
+// constraints to every running worker of this task (nil = off; 内部版 v0.12.63 取长).
+func (t *ToolSet) SetSteerTaskWorkers(fn func(msg string)) { t.steerTaskWorkers = fn }
 
 // SetNotifyFinding wires the finding-wake callback (see ToolSet.notifyFinding).
 func (t *ToolSet) SetNotifyFinding(fn func(int64, string)) { t.notifyFinding = fn }
@@ -1295,10 +1303,34 @@ func compactFinding(n *db.Node) map[string]any {
 }
 
 func (t *ToolSet) listFindings() actool.CoreTool {
-	return t.readExpTool("list_findings", "列本任务及直接关联任务的【确认漏洞】(紧凑：id+task_id+intent_id+vulnclass+severity+摘要+状态)。关联任务条目带 source_task_id/inherited=true 且只读。这里只含漏洞；普通探索事实用 list_facts，详情用 node_detail(id)。",
-		obj(map[string]any{}),
-		func(context.Context, json.RawMessage) (actool.Result, error) {
-			f, _ := t.ts.ListByKindWithSources(db.KindFinding, 500)
+	return t.readExpTool("list_findings", "列本任务及直接关联任务的【确认漏洞】(紧凑：id+task_id+intent_id+vulnclass+severity+摘要+状态)。默认最新 20 条，limit 可调（≤200），has_more=true 时用 before(id) 翻页。关联任务条目带 source_task_id/inherited=true 且只读。这里只含漏洞；普通探索事实用 list_facts，详情用 node_detail(id)。",
+		obj(map[string]any{
+			"limit":  intp("单页条数，默认 20，上限 200"),
+			"before": idp("翻页游标：上一页最后一条的 id，传 0/缺省=从最新开始"),
+		}),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Limit  int             `json:"limit"`
+				Before json.RawMessage `json:"before"`
+			}
+			_ = json.Unmarshal(in, &a)
+			limit := a.Limit
+			if limit <= 0 {
+				limit = 20
+			}
+			if limit > 200 {
+				limit = 200
+			}
+			// limit+1 探测 has_more，避免为拿总数做全量扫描
+			f, _, _, err := t.ts.ListByKindPageWithSources(db.KindFinding, pid(a.Before), limit+1, "")
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			hasMore := false
+			if len(f) > limit {
+				hasMore = true
+				f = f[:limit]
+			}
 			if err := t.ts.PopulateFindingTrafficIDs(f); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -1323,7 +1355,11 @@ func (t *ToolSet) listFindings() actool.CoreTool {
 				}
 				out = append(out, m)
 			}
-			return jsonResult(out)
+			resp := map[string]any{"findings": out, "has_more": hasMore, "limit": limit}
+			if len(out) > 0 {
+				resp["next_before"] = out[len(out)-1]["id"]
+			}
+			return jsonResult(resp)
 		})
 }
 
@@ -1406,6 +1442,11 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 			}
 			if err := t.ts.PopulateFindingTrafficIDs([]*db.Node{n}); err != nil {
 				return actool.Errorf(err.Error()), nil
+			}
+			// 大字段裁剪（R7）：payload 里单串超限的（整页响应原文塞进证据的极端
+			// 情况）截断并标记，完整原文按需经流量索引/分页取回。未超限保持原字节。
+			if raw, ok := clipPayloadStrings(n.Payload, payloadClipMaxBytes); ok {
+				n.Payload = raw
 			}
 			return jsonResult(n) // full payload incl. detail / evidence, plus explicit finding IDs
 		})
@@ -2343,6 +2384,24 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				result.EvidenceStatus = "merged"
 			}
 		}
+		// 弱键合并候选（对照实验实测：同任务内 LFI×2/CSRF×2/RCE×2 重复上报——
+		// 换了标题/类别措辞就绕过强指纹。此前候选只给页面人工复核，模型根本
+		// 不知道自己报重了。这里把候选明确回给模型，让它自行核对收敛。
+		if len(recorded.MergeCandidates) > 0 {
+			ids := make([]string, 0, len(recorded.MergeCandidates))
+			for _, c := range recorded.MergeCandidates {
+				ids = append(ids, strconv.FormatInt(c, 10))
+			}
+			merge := "⚠ 可能重复提醒：本漏洞与已有记录命中了同端点/同参数/同类别弱键（finding_id=" +
+				strings.Join(ids, ",") + "）。请先调用 list_findings 或 node_detail(" +
+				ids[0] + ") 核对：若确为同一漏洞的换皮重复，立即停止再报、用 update_finding 在原记录补证据；" +
+				"只有确认是不同利用面/不同根因时才保留新记录。"
+			if result.EvidenceNote != "" {
+				result.EvidenceNote += " " + merge
+			} else {
+				result.EvidenceNote = merge
+			}
+		}
 		// 部分引用没挂上（流量 ID 不存在/正文不可读）：漏洞已入库，但要让模型
 		// 知道哪几条证据没生效，否则它会以为证据齐全、报告里就少了这段。
 		// 放在重复分支之后：两条提示都要留（先说合并，再补未生效的引用）。
@@ -2949,6 +3008,14 @@ func (t *ToolSet) setConstraints() actool.CoreTool {
 			if len(errs) > 0 {
 				out["errors"] = errs
 			}
+			// 约束变更闭环（内部版 v0.12.63 取长）：唤醒 planner（下一轮重读）+
+			// 把最新约束块同步给运行中的 worker（下一次非写回工具调用前生效）。
+			if t.notify != nil {
+				t.notify()
+			}
+			if t.steerTaskWorkers != nil {
+				t.steerTaskWorkers(ConstraintUpdateMessage(t.ts))
+			}
 			return jsonResult(out)
 		})
 }
@@ -3422,6 +3489,9 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// evidence_check（v0.4.71）：规划阶段复核高/危漏洞证据是否足以支撑危害结论。
 		t.evidenceCheck(),
 		t.auditFindingTool(),
+		// merge_findings（批七 A9，内部版 v0.12.71 取长）：planner 合并同任务重复漏洞
+		// （report_finding 的 merge_into 只作用于新报告；已落库的重复没有 agent 侧合并路径）。
+		t.mergeFindings(),
 		t.validateFinding(),
 		t.readOutput(),
 	}

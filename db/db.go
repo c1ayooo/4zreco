@@ -217,35 +217,35 @@ func intp(v int) *int { return &v }
 // 注：planner/worker/mainagent/auto 的交互式 shell 默认由下方 interactive_shell_default_v1
 // 块统一置 true（尊重后续 toggle）；这里的 interactiveShell 只给需要「建行即默认开」的新 agent。
 var builtinAgents = []builtinAgent{
-	{"goals", "目标拆解", "goals", "把渗透任务目标拆解成若干独立、可验证的子目标。", []promptVar{
-		{"EngagementDescription", "任务描述（测试对象/背景）", "测试 example.com 站点", "exploration"},
+	{"goals", "Goal Breakdown", "goals", "Breaks a pentest task goal into independent, verifiable sub-goals.", []promptVar{
+		{"EngagementDescription", "Task description (target/background)", "Test the example.com site", "exploration"},
 		// Now 是全局 runtime 变量(见 server.globalPromptVars),不再在各 agent 目录里
 		// 重复定义,否则 withGlobalVars 追加时会与全局项撞名。
 	}, false, nil},
-	{"planner", "规划", "planner", "读取态势、判定目标，只在确有未覆盖的新方向时补充探索意图（每任务一个规划循环）。", []promptVar{
-		{"Goal", "任务总目标", "拿下 example.com 的管理员权限", "exploration"},
-		{"AssetSummary", "资产计数/类型分布摘要(可选)", "domain:3 ip:5 site:2", "distilled"},
+	{"planner", "Planner", "planner", "Reads the situation and evaluates goals; adds exploration intents only for genuinely uncovered directions (one planning loop per task).", []promptVar{
+		{"Goal", "Overall task goal", "Gain admin access on example.com", "exploration"},
+		{"AssetSummary", "Asset count/type summary (optional)", "domain:3 ip:5 site:2", "distilled"},
 	}, false, nil},
-	{"mainagent", "主", "main", "人机接口：观察进展，把人的意图落成 hint 或高优先级意图。", []promptVar{
-		{"Goal", "当前任务目标", "拿下 example.com 的管理员权限", "exploration"},
-		{"AssetSummary", "开局态势摘要(可选)", "domain:3 ip:5", "distilled"},
-		{"FindingsSummary", "已确认漏洞摘要(可选)", "high:1 medium:2", "distilled"},
+	{"mainagent", "Main", "main", "Human interface: watches progress and turns human intent into hints or high-priority intents.", []promptVar{
+		{"Goal", "Current task goal", "Gain admin access on example.com", "exploration"},
+		{"AssetSummary", "Opening situation summary (optional)", "domain:3 ip:5", "distilled"},
+		{"FindingsSummary", "Confirmed-findings summary (optional)", "high:1 medium:2", "distilled"},
 	}, false, nil},
-	{"worker", "执行", "worker", "领取一条意图执行，把发现的事实/漏洞写回知识图谱后停止。", []promptVar{
-		{"ProxyAddr", "记录代理地址(驱动 if 双文案)", "127.0.0.1:8080", "runtime"},
-		{"WorkerName", "worker 自我标识(可选)", "worker-1", "runtime"},
+	{"worker", "Worker", "worker", "Claims one intent and executes it, writing discovered facts/findings back to the knowledge graph, then stops.", []promptVar{
+		{"ProxyAddr", "Recorded proxy address (drives conditional copy)", "127.0.0.1:8080", "runtime"},
+		{"WorkerName", "Worker self-identifier (optional)", "worker-1", "runtime"},
 	}, false, nil},
 	// Auto:内置「平台操作」agent。不参与渗透编排循环,经对话页驱动,用工具操作平台。
-	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
+	{"auto", "Auto", "assistant", "Platform operations assistant: manages tasks (create/view/pause/hint) and assets via tools; can create/edit skills, custom tools, and MCP servers.", nil, false, nil},
 	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
-	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	{"pentest", "Pentest", "assistant", "Standalone pentest agent: runs the full chain recon → attack surface → exploitation → verification → wrap-up alone — plans, executes, and adversarially verifies itself.", nil, true, intp(0)},
 	// 规划纠偏（S2）：任务绑定会话，只读态势 + 调整优先级/暂停恢复/纠偏终止，
 	// 不创建意图（规划者是唯一意图写者）。对话页选择器按 key 过滤掉它。
-	{"planreview", "规划纠偏", "assistant", "任务级规划纠偏：读态势、调优先级、暂停/恢复待领意图、给运行中意图纠偏或终止，并把新方向作为提案交给规划者。", nil, false, nil},
+	{"planreview", "Plan Review", "assistant", "Task-level plan correction: reads the situation, adjusts priorities, pauses/resumes pending intents, corrects or terminates running intents, and hands new directions to the planner as proposals.", nil, false, nil},
 	// AI 环境修复（issue #104）：宿主环境页一键触发，读体检、批量安装缺失工具、
 	// 读进度并汇报失败原因。工具面只有 hostenv 三件（无 shell/文件/联网），
 	// 对话页选择器按 key 过滤掉它。
-	{"hostfix", "环境修复", "assistant", "宿主环境修复助手：读体检结果、批量安装缺失工具、确认安装结果并解释失败原因。", nil, false, nil},
+	{"hostfix", "Env Fix", "assistant", "Host-environment repair assistant: reads health-check results, batch-installs missing tools, confirms results, and explains failures.", nil, false, nil},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
@@ -371,6 +371,9 @@ ON CONFLICT (name) DO NOTHING`,
 	}
 	if err := d.migrateAgentRunSeconds(); err != nil {
 		return fmt.Errorf("migrate agent run seconds: %w", err)
+	}
+	if err := d.migrateAgentDepthMaxTurns(); err != nil {
+		return fmt.Errorf("migrate agent depth max turns: %w", err)
 	}
 	if err := d.migrateContextWindowK(); err != nil {
 		return fmt.Errorf("migrate context window k: %w", err)
@@ -819,6 +822,25 @@ func (d *DB) migrateAgentRunSeconds() error {
 	}
 	if err := d.applyAgentRunSeconds(3600, 1200); err != nil {
 		return err
+	}
+	return d.SetSetting(flag, "done")
+}
+
+// migrateAgentDepthMaxTurns 把内置 worker/planner 仍为 0（不限）的 max_turns 一次性
+// 填为 300/48（内部版 v0.12.71 取长，批七 A3）。公开版内置行从未有过非 0 默认——
+// schema DEFAULT 0 且 seed 不写——对应风险是「无上限空转」（内部版同点位是
+// 120 轮截断，已抬到 300/48）。只动仍为 0 的行；用户在 Agent 管理里改过的值不动。
+// 之后用户仍可改回 0（=不限），迁移只跑一次。
+func (d *DB) migrateAgentDepthMaxTurns() error {
+	const flag = "agents_max_turns_depth_v1"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	if _, err := d.Exec(`UPDATE agents SET max_turns=300 WHERE key='worker' AND max_turns=0`); err != nil {
+		return fmt.Errorf("agent depth max turns worker: %w", err)
+	}
+	if _, err := d.Exec(`UPDATE agents SET max_turns=48 WHERE key='planner' AND max_turns=0`); err != nil {
+		return fmt.Errorf("agent depth max turns planner: %w", err)
 	}
 	return d.SetSetting(flag, "done")
 }

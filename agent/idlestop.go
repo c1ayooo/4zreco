@@ -151,8 +151,8 @@ type idleStopper struct {
 	// kalman 模式下价值分不再参与收场判定，只保留计数器作为耐心下限与失败
 	// 断路器的输入（见 stopGateLocked / patienceLocked）。
 	value valueTracker
-	// est 是产出率估计器（kalman 模式，ZRECO_IDLESTOP_ESTIMATOR=kalman）：
-	// Beta 后验上界判定收场；nil = legacy 手工价值分阈值。状态随意图落库，
+	// est 是产出率估计器（kalman 模式，默认开启；ZRECO_IDLESTOP_ESTIMATOR=legacy
+	// 回退）：Beta 后验上界判定收场；nil = legacy 手工价值分阈值。状态随意图落库，
 	// 重派 Restore 续接不归零（见 intentEstimator）。
 	est *kalman.Filter
 }
@@ -286,10 +286,10 @@ func newIdleStopperEst(writes func() WriteCounts, est *kalman.Filter) *idleStopp
 }
 
 // idleStopEstimatorEnabled 读产出率估计器选择（ZRECO_IDLESTOP_ESTIMATOR）。
-// legacy（默认）= 连续无写回轮数 + 手工价值分；kalman = Beta 后验上界。
-// 未设/非法值一律 legacy——灰度翻默认之前不存在隐式行为变化。
+// kalman（默认）= Beta 后验上界；legacy = 连续无写回轮数 + 手工价值分。
+// 只有显式写 legacy 才回退——回退必须是一个明确动作，未设/空白/未知值都走默认。
 func idleStopEstimatorEnabled() bool {
-	return strings.EqualFold(strings.TrimSpace(envcompat.Get("IDLESTOP_ESTIMATOR")), "kalman")
+	return !strings.EqualFold(strings.TrimSpace(envcompat.Get("IDLESTOP_ESTIMATOR")), "legacy")
 }
 
 // kalmanStateFromPayload 从意图 payload 取产出率快照（payload.kalman）。缺失或
@@ -657,6 +657,16 @@ func (h *idleStopHooks) PreToolUse(ctx context.Context, name string, input []byt
 	if !prevent {
 		return false, "", nil
 	}
+	// prevent 态放行只读上下文工具：收尾整理需要回看证据/事实才能写准（见
+	// idleStopReadonlyTools 注释）。guard 管控链照走，拦截规则不被绕过。
+	if idleStopReadonlyTools[name] {
+		if h.inner != nil {
+			if block, msg, updated := h.inner.PreToolUse(ctx, name, input); block {
+				return block, msg, updated
+			}
+		}
+		return false, "", nil
+	}
 	h.mu.Lock()
 	alreadyNudged := h.nudged
 	h.nudged = true
@@ -783,6 +793,44 @@ var idleStopWriteTools = map[string]bool{
 	// save_evidence：附证据=有具体发现（截图/数据样本/日志），且它是收尾动作，
 	// 绝不能拦。计入写回后「找到东西先落证据」也能重置空转计数。
 	"save_evidence": true,
+}
+
+// idleStopReadonlyTools：prevent 态下仍放行的**只读**上下文工具（内部版 v0.12.55
+// 同款审计）。空转收尾的本意是「逼模型把已确认的结果整理写回」——但整理写回
+// 前模型需要回看证据/事实/trace 才能写准；把只读工具一起拦掉会变成「盲收」：
+// 模型拿不到上下文 → 写不出 → 直接空手收场，报告丢上下文、成单率下降
+// （Kali 取证：约 150 次整理性查询被此 hook 拦截）。只读调用不产生新的
+// 网络行为/执行副作用，放行不改变空转判据——PostToolUse 仍照常推进轮次，
+// preventRounds 到点依然强制收场，不存在无限辩论。
+var idleStopReadonlyTools = map[string]bool{
+	"list_facts":               true,
+	"list_findings":            true,
+	"list_assets":              true,
+	"list_untested_assets":     true,
+	"node_detail":              true,
+	"graph_overview":           true,
+	"get_worker_trace":         true,
+	"search_all_worker_traces": true,
+	"get_worker_output":        true,
+	"traffic_get":              true,
+	"traffic_search":           true,
+	"search_vulns":             true,
+	"get_vuln":                 true,
+	"get_poc":                  true,
+	"get_task_graph":           true,
+	"search_tools":             true,
+	"search_experience":        true,
+	"read_output":              true,
+	// 内部版 v0.12.58 白名单补齐（B3 取长）：任务级只读视图与冷区展开——
+	// prevent 态整理性收尾常需要它们，缺了会被盲拦。
+	"list_task_findings":     true,
+	"get_task_node_detail":   true,
+	"search_recent_critical": true,
+	"get_finding_traffic":    true,
+	"list_artifacts":         true,
+	"list_goals":             true,
+	"expand_digest":          true,
+	"list_skills":            true,
 }
 
 // idleStopMessage 是收场时给模型的说明。

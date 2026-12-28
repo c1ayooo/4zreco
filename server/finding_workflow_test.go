@@ -115,15 +115,19 @@ func TestFindingWorkflowAutoHintToPlannerAndSetting(t *testing.T) {
 		}
 	}
 	list := workflowCall(t, ctx, s.toolListTaskFindings(), map[string]any{"task_id": task.ID}, false)
-	var nodes []struct {
-		ID            int64 `json:"id"`
-		FindingID     int64 `json:"finding_id"`
-		FindingNodeID int64 `json:"finding_node_id"`
-		Count         int   `json:"traffic_count"`
+	// list_findings 分页化（R7）：返回 {findings:[...], has_more, next_before} 对象而非裸数组。
+	var resp struct {
+		Findings []struct {
+			ID            int64 `json:"id"`
+			FindingID     int64 `json:"finding_id"`
+			FindingNodeID int64 `json:"finding_node_id"`
+			Count         int   `json:"traffic_count"`
+		} `json:"findings"`
 	}
-	if err := json.Unmarshal([]byte(list), &nodes); err != nil {
+	if err := json.Unmarshal([]byte(list), &resp); err != nil {
 		t.Fatal(err)
 	}
+	nodes := resp.Findings
 	found := false
 	for _, n := range nodes {
 		if n.ID == recorded.NodeID {

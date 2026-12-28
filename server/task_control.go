@@ -115,6 +115,11 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		if isTerminalStatus(lifecycle.Status) {
 			return out, fmt.Errorf("终态任务不能执行暂停")
 		}
+		// settling 后拒绝暂停（内部版 v0.12.69 取长，批六 A11）：收尾中任务可被
+		// 「暂停」随后仍落终态——界面显示已暂停却变终态的假象。
+		if s.engine.isSettling(t.ID) {
+			return out, fmt.Errorf("任务正在收尾，无法暂停")
+		}
 		if lifecycle.Paused {
 			return out, fmt.Errorf("任务已经暂停")
 		}
@@ -145,6 +150,7 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		if err != nil {
 			return out, err
 		}
+		s.engine.ForgetEgress(t.ID) // 手动恢复清掉熔断窗口（内部版 v0.12.69 取长，批六 A10）：否则本进程内该任务再也不会被熔断
 		out.Queued = queued
 		out.Status = map[bool]string{true: "queued", false: "running"}[queued]
 	default:

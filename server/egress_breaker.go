@@ -139,6 +139,7 @@ func (b *egressBreaker) observe(taskID string, a db.Activity) (warn *db.Activity
 		st.fails = st.fails[:0]
 		st.hosts = map[string]int{}
 		st.firstFail = time.Time{}
+		st.paused = false // 成功请求解除熔断暂停（内部版 v0.12.69 取长，批六 A10）：不清则本进程内该任务再也不会被熔断
 		return nil, false
 	}
 	if !looksLikeConnectFailure(a.Detail) {

@@ -222,8 +222,15 @@ func AddFindingTrafficTx(tx *sql.Tx, findingID int64, prepared []PreparedTraffic
 		if _, err := tx.Exec(`UPDATE traffic_evidence_snapshots SET unreferenced_at=NULL WHERE id=$1`, item.Snapshot.ID); err != nil {
 			return err
 		}
+		// 显式 proof 升级（内部版 v0.12.69 取长，批六 A8）：合并/重绑携带 proof 时
+		// 升级角色并替换备注——否则源的 proof 撞上目标已有的自动 supporting 会被
+		// DO NOTHING 静默吞掉（证据降级）；非 proof 冲突不降级目标已有 proof。
 		res, err := tx.Exec(`INSERT INTO finding_traffic_bindings(finding_id,snapshot_id,role,note,position)
-VALUES($1,$2,$3,$4,$5) ON CONFLICT(finding_id,snapshot_id) DO NOTHING`, findingID, item.Snapshot.ID, item.Ref.Role, item.Ref.Note, position)
+VALUES($1,$2,$3,$4,$5)
+ON CONFLICT(finding_id,snapshot_id) DO UPDATE SET
+    role='proof', note=EXCLUDED.note
+WHERE EXCLUDED.role='proof'
+  AND (finding_traffic_bindings.role <> 'proof' OR finding_traffic_bindings.note IS DISTINCT FROM EXCLUDED.note)`, findingID, item.Snapshot.ID, item.Ref.Role, item.Ref.Note, position)
 		if err != nil {
 			return err
 		}
@@ -544,7 +551,9 @@ VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, in.TaskID, o
 	// 这里的失败被隔离在保存点上、不影响漏洞写入（见函数注释），因此忽略返回值。
 	// v0.6.18 跨任务去重：同指纹漏洞在其他未删除任务已存在时不再重复推送
 	// （客户反馈跨任务重复漏洞「一直播报」）；漏洞记录本身照常保留。
-	if in.CrossTaskNotifyDedup {
+	// 空指纹（无资产锚定且无定位键）不参与去重：它表示「不按指纹判重」，拿空串
+	// 去查会把别的任务里所有空指纹/历史存量记录当成同一漏洞并抑制推送、谎报重复。
+	if in.CrossTaskNotifyDedup && fp != "" {
 		var dupTasks []int64
 		dupRows, dupErr := tx.Query(`SELECT f.task_id FROM findings f
 JOIN tasks t ON t.id=f.task_id AND t.deleted_at IS NULL
@@ -633,28 +642,131 @@ func (s *ExplorationStore) PopulateFindingTrafficIDs(nodes []*Node) error {
 	return rows.Err()
 }
 
-// SetFindingReportVersionByNodeID 写漏洞报告。入参既可以是探索节点 ID，也可以是
-// findings 表主键——两者模型都拿得到（report_finding 返回首行是节点 ID，JSON 里是
-// 记录 ID），现网 reporter 会先试记录 ID 再纠回节点 ID，白白废掉一轮。
-// 解析顺序：先按 node_id 精确匹配，命中不了再把入参当 findings.id 反查 node_id。
-func (d *DB) SetFindingReportVersionByNodeID(ctx context.Context, nodeID int64, report string, version *int64) (n int64, err error) {
+// ---------- 漏洞编号口径（内部版 v0.12.69 取长，批五 A1） ----------
+//
+// findings.id（漏洞记录主键）与 findings.node_id（探索节点 ID）是两条独立序列，
+// 同一个数字可能既是 A 记录的主键、又是 B 记录的 node_id。report_finding 首行
+// 返回节点 ID、JSON 里是记录 ID——模型两者都可能传给 update_finding_report。
+// 无口径时两种解析都试，同时命中两条不同记录即拒绝写入（ErrFindingIDAmbiguous，
+// 错误文案指路改用哪个参数），绝不在口径不明时静默写一边。
+
+type FindingRefKind string
+
+const (
+	// FindingRefAuto：两种口径都试。只有一种命中、或两种命中同一条记录时照用；
+	// 同时命中两条不同记录时返回 ErrFindingIDAmbiguous、不写任何一边。
+	FindingRefAuto FindingRefKind = ""
+	// FindingRefNode：只按探索节点 ID（report_finding 首行「finding recorded: <id>」）。
+	FindingRefNode FindingRefKind = "node"
+	// FindingRefRecord：只按漏洞记录 ID（findings.id，report_finding 返回 JSON 里的 finding_id）。
+	FindingRefRecord FindingRefKind = "record"
+)
+
+// FindingRef 是带口径的漏洞引用。
+type FindingRef struct {
+	ID   int64
+	Kind FindingRefKind
+}
+
+// ErrFindingIDAmbiguous：id 同时命中一条漏洞记录的主键、又是另一条记录的 node_id，
+// 而调用方没有说明是哪一种口径。errors.As 可取到 *FindingIDAmbiguityError。
+var ErrFindingIDAmbiguous = errors.New("漏洞 id 有歧义")
+
+// FindingIDAmbiguityError 带两条命中的记录，供错误文案告诉模型该改用哪个参数。
+type FindingIDAmbiguityError struct {
+	ID                       int64
+	RecordID, RecordTaskID   int64
+	RecordName               string
+	NodeRecordID, NodeTaskID int64
+	NodeName                 string
+}
+
+func (e *FindingIDAmbiguityError) Error() string {
+	return fmt.Sprintf("漏洞 id %d 有歧义：它既是漏洞记录 #%d（任务 #%d「%s」）的记录 ID，又是另一条漏洞（记录 #%d，任务 #%d「%s」）的探索节点 ID",
+		e.ID, e.RecordID, e.RecordTaskID, e.RecordName, e.NodeRecordID, e.NodeTaskID, e.NodeName)
+}
+
+func (e *FindingIDAmbiguityError) Unwrap() error { return ErrFindingIDAmbiguous }
+
+type findingRefRow struct {
+	id     int64
+	taskID int64
+	name   string
+	found  bool
+}
+
+func lookupFindingRef(tx *sql.Tx, where string, id int64) (findingRefRow, error) {
+	var r findingRefRow
+	err := tx.QueryRow(`SELECT f.id, COALESCE(f.task_id,0), COALESCE(NULLIF(f.name,''), NULLIF(f.vulnclass,''), '未分类')
+FROM findings f WHERE `+where+` LIMIT 1`, id).Scan(&r.id, &r.taskID, &r.name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	r.found = true
+	return r, nil
+}
+
+// resolveFindingRefTx 按口径把 ref 解析成 findings.id（0 = 没有对应记录）。
+func resolveFindingRefTx(tx *sql.Tx, ref FindingRef) (int64, error) {
+	if ref.ID <= 0 {
+		return 0, nil
+	}
+	switch ref.Kind {
+	case FindingRefRecord:
+		r, err := lookupFindingRef(tx, `f.id=$1`, ref.ID)
+		if err != nil || !r.found {
+			return 0, err
+		}
+		return r.id, nil
+	case FindingRefNode:
+		r, err := lookupFindingRef(tx, `f.node_id=$1`, ref.ID)
+		if err != nil || !r.found {
+			return 0, err
+		}
+		return r.id, nil
+	}
+	byRecord, err := lookupFindingRef(tx, `f.id=$1`, ref.ID)
+	if err != nil {
+		return 0, err
+	}
+	byNode, err := lookupFindingRef(tx, `f.node_id=$1`, ref.ID)
+	if err != nil {
+		return 0, err
+	}
+	switch {
+	case byRecord.found && byNode.found && byRecord.id == byNode.id:
+		return byRecord.id, nil
+	case byRecord.found && byNode.found:
+		return 0, &FindingIDAmbiguityError{
+			ID:           ref.ID,
+			RecordID:     byRecord.id,
+			RecordTaskID: byRecord.taskID,
+			RecordName:   byRecord.name,
+			NodeRecordID: byNode.id,
+			NodeTaskID:   byNode.taskID,
+			NodeName:     byNode.name,
+		}
+	case byRecord.found:
+		return byRecord.id, nil
+	case byNode.found:
+		return byNode.id, nil
+	}
+	return 0, nil
+}
+
+// SetFindingReportVersion 写漏洞报告。ref.Kind 说明 id 的口径（见 FindingRefKind）；
+// FindingRefAuto 同时命中两条不同记录时返回 ErrFindingIDAmbiguous、两边都不写。
+func (d *DB) SetFindingReportVersion(ctx context.Context, ref FindingRef, report string, version *int64) (n int64, err error) {
 	err = d.WithEvidenceTx(ctx, func(tx *sql.Tx) error {
-		var id int64
-		errLookup := tx.QueryRow(`SELECT id FROM findings WHERE node_id=$1`, nodeID).Scan(&id)
-		if errors.Is(errLookup, sql.ErrNoRows) {
-			// 兼容「传了 findings.id」：反查它对应的 node_id，后续按节点口径继续。
-			var realNode sql.NullInt64
-			if err := tx.QueryRow(`SELECT id,node_id FROM findings WHERE id=$1`, nodeID).Scan(&id, &realNode); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return nil
-				}
-				return err
-			}
-			if realNode.Valid {
-				nodeID = realNode.Int64
-			}
-		} else if errLookup != nil {
-			return errLookup
+		id, err := resolveFindingRefTx(tx, ref)
+		if err != nil {
+			return err
+		}
+		if id <= 0 {
+			return nil
 		}
 		if err := LockFindingEvidenceTx(tx, id, version); err != nil {
 			return err
@@ -667,4 +779,10 @@ func (d *DB) SetFindingReportVersionByNodeID(ctx context.Context, nodeID int64, 
 		return err
 	})
 	return
+}
+
+// SetFindingReportVersionByNodeID 是历史入口：入参两种口径都认（FindingRefAuto），撞到
+// 两条不同记录时拒绝。新调用方请按口径用 SetFindingReportVersion。
+func (d *DB) SetFindingReportVersionByNodeID(ctx context.Context, nodeID int64, report string, version *int64) (n int64, err error) {
+	return d.SetFindingReportVersion(ctx, FindingRef{ID: nodeID}, report, version)
 }

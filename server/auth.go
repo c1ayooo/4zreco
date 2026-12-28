@@ -622,8 +622,15 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	if !verifyJWT(extractToken(r), s.currentJWTKey()) {
+	tok := extractToken(r)
+	if !verifyJWT(tok, s.currentJWTKey()) {
 		writeErr(w, 401, "未授权")
+		return
+	}
+	// 吊销缓存检查（内部版 v0.12.69 取长，批六 A4）：已吊销 token 不能改密码。
+	iat, jti, _ := parseTokenClaims(tok, s.currentJWTKey())
+	if s.revocations().revoked(jti, iat) {
+		writeErr(w, 401, "会话已被吊销，请重新登录")
 		return
 	}
 	var req struct {

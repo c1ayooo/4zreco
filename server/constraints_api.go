@@ -2,10 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/c1ayooo/4zreco/agent"
 	"github.com/c1ayooo/4zreco/db"
 )
 
@@ -81,6 +83,10 @@ func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	t.Notify()
+	if n := s.engine.SteerTaskWorkers(t.ID, agent.ConstraintUpdateMessage(t.Store)); n > 0 {
+		log.Printf("[constraints] task %s 约束新增已同步 %d 个运行中 worker", t.ID, n)
+	}
 	writeJSON(w, 200, ConstraintDTO{ID: strconv.FormatInt(id, 10), Kind: kind, Text: text, Origin: "human"})
 }
 
@@ -124,6 +130,10 @@ func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	t.Notify()
+	if n := s.engine.SteerTaskWorkers(t.ID, agent.ConstraintUpdateMessage(t.Store)); n > 0 {
+		log.Printf("[constraints] task %s 约束修改已同步 %d 个运行中 worker", t.ID, n)
+	}
 	writeJSON(w, 200, ConstraintDTO{ID: strconv.FormatInt(cid, 10), Kind: kind, Text: text})
 }
 
@@ -148,6 +158,10 @@ func (s *Server) deleteConstraint(w http.ResponseWriter, r *http.Request) {
 	if err := t.Store.DeleteConstraint(cid); err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	t.Notify()
+	if n := s.engine.SteerTaskWorkers(t.ID, agent.ConstraintUpdateMessage(t.Store)); n > 0 {
+		log.Printf("[constraints] task %s 约束删除已同步 %d 个运行中 worker", t.ID, n)
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

@@ -164,6 +164,11 @@ type Engine struct {
 
 	plannerRound sync.Map // taskID -> int, planner round counter (for UI round separators)
 
+	// roundsBudget: taskID -> *roundsBudgetTracker，auto_finish_max_rounds 的
+	// 「有产出则延长」预算（批七 A14，v0.12.71 取长）。进程内状态，随任务移除
+	// （unregister 清理块）与终态复活（resetTerminalRevival）一并清理。
+	roundsBudget sync.Map
+
 	// 任务级超时(见 docs/任务级超时与收尾设计.md):
 	settling     sync.Map // taskID -> bool, 任务已进入收尾时序(停止派/领新意图)
 	deadline     sync.Map // taskID -> int64 unix, 绝对截止时刻(首次运行时盖章;0/缺省=不限)
@@ -191,6 +196,22 @@ type workExecution struct {
 	cancel context.CancelCauseFunc
 	done   chan error
 	action string // user action: pause | cancel
+	taskID string // owning task (constraint steering: SteerTaskWorkers broadcast)
+	// wrapUp 是任务收尾闸门（批七 A1，见 engine_settle.go）：runIntent 建好钩子后
+	// 登记，收尾时置位，让这条 work 从下一次工具调用起只写回/落盘。登记（worker
+	// 协程）与置位（收尾协程）并发，登记还可能晚于置位——晚登记的一方由 runIntent
+	// 复查 settling 状态补置位，所以用原子指针而不是在锁外读写字段。
+	wrapUp atomic.Pointer[atomic.Bool]
+}
+
+// setWrapUpFlag 登记这条 work 的收尾闸门开关（runIntent 调用）。
+func (w *workExecution) setWrapUpFlag(flag *atomic.Bool) { w.wrapUp.Store(flag) }
+
+// beginWrapUp 置位收尾闸门；开关还没登记时是 no-op（由 runIntent 复查补置位）。
+func (w *workExecution) beginWrapUp() {
+	if flag := w.wrapUp.Load(); flag != nil {
+		flag.Store(true)
+	}
 }
 
 // EngineTaskSnapshot 是诊断包用的引擎运行态快照（只读，不读 DB、不发请求）。
@@ -370,10 +391,13 @@ func (e *Engine) StopTask(taskID string) {
 	e.paused.Delete(taskID)
 	e.dropCnt.Delete(taskID)
 	e.plannerRound.Delete(taskID)
+	e.roundsBudget.Delete(taskID)
 	e.settling.Delete(taskID)
 	e.deadline.Delete(taskID)
 	e.stamped.Delete(taskID)
-	e.inflight.Delete(taskID)
+	// inflight 条目保留（内部版 v0.12.69 取长，批六 A6）：脱离 runtime waitgroup 的
+	// 在跑操作（bootstrap/人工消息直投/ManualFinishTask 收尾协程）结束时仍会
+	// decInflight——Delete 会让它们 LoadOrStore 新建计数再减成 -1，静默期误判。
 	e.coordStarted.Delete(taskID)
 	e.deleteMu.Lock()
 	e.deleting.Delete(taskID)
@@ -568,10 +592,35 @@ func NewEngine(m *Manager) *Engine {
 }
 
 // registerWork records the cancel for the work currently running intentID.
-func (e *Engine) registerWork(intentID int64, cancel context.CancelCauseFunc) {
+func (e *Engine) registerWork(intentID int64, taskID string, cancel context.CancelCauseFunc) {
 	e.workMu.Lock()
-	e.work[intentID] = &workExecution{cancel: cancel, done: make(chan error, 1)}
+	e.work[intentID] = &workExecution{cancel: cancel, done: make(chan error, 1), taskID: taskID}
 	e.workMu.Unlock()
+}
+
+// SteerTaskWorkers queues msg to every running work of taskID (constraint changes:
+// the worker delivers it before its next non-writeback tool call — no restart).
+// Returns the number of running works the message was queued to.
+func (e *Engine) SteerTaskWorkers(taskID string, msg string) int {
+	if strings.TrimSpace(msg) == "" {
+		return 0
+	}
+	e.workMu.Lock()
+	var ids []int64
+	for iid, wex := range e.work {
+		if wex != nil && wex.taskID == taskID {
+			ids = append(ids, iid)
+		}
+	}
+	if len(ids) > 0 {
+		e.steerMu.Lock()
+		for _, iid := range ids {
+			e.steerBox[iid] = append(e.steerBox[iid], msg)
+		}
+		e.steerMu.Unlock()
+	}
+	e.workMu.Unlock()
+	return len(ids)
 }
 
 // detachWork removes the live control handle once Execute has returned. complete
@@ -783,6 +832,14 @@ type steerHooks struct {
 	budgetHard    *atomic.Bool
 	budgetLimit   int64
 	budgetMinutes int
+	// 任务收尾闸门（批七 A1，见 engine_settle.go）：settleHard 置位后只放行写回/
+	// 落盘/只读工具；settleBlocked/settleTools 统计收尾期被拦与全部工具调用，越界
+	// （模型无视指令）时经 abortSettle 取消本 work。nil = 未接入闸门。
+	settleHard    *atomic.Bool
+	settleBlocked *atomic.Int64
+	settleTools   *atomic.Int64
+	settleAborted *atomic.Bool
+	abortSettle   func(error)
 }
 
 // 空转回合(只有思考、既无正文也无工具调用)续跑次数的默认值，与 SDK 空响应重试的
@@ -837,6 +894,12 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 		return true, "【规划者实时纠偏】" + msg +
 			"\n（这是规划者对本意图的即时指令；本次工具调用未执行，请据此调整下一步。若与你当前打算冲突，以此为准。）", nil
 	}
+	// 任务收尾闸门（批七 A1，见 engine_settle.go）：排在纠偏投递之后——收尾开始时
+	// 入队的收尾指令先随下一次非写回工具调用送达；之后命令/探测类工具一律拦截，
+	// 写回/落盘/只读放行。模型无视指令（反复试探或一直读不写回）时有界取消。
+	if h.settleHard != nil && h.settleHard.Load() {
+		return h.settleGate(name, name)
+	}
 	if h.inner != nil {
 		return h.inner.PreToolUse(ctx, name, input)
 	}
@@ -865,6 +928,11 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 	// inner 已经决定硬停、或已经要注入自己的续跑消息 → 尊重它，不再叠加。
 	// limit<=0 = 用户把「空响应重试次数」配成了 -1，即显式关掉这层。
 	if prevent || len(blocking) > 0 || h.nudges == nil || h.limit <= 0 || !isThinkingOnlyTurn(messages) {
+		return prevent, blocking, msg
+	}
+	// 任务收尾中（批七 A1）：模型想停就让它停——续跑会把「已经写完、准备结束」的
+	// worker 再推回去调工具，白烧收尾窗口。
+	if h.settleHard != nil && h.settleHard.Load() {
 		return prevent, blocking, msg
 	}
 	n := h.nudges.Add(1)
@@ -1299,7 +1367,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				t.clearSettle()
 				log.Printf("[autopilot] task %s 忽略收尾判据 %s，继续规划", t.ID, reason)
 				_ = e.m.pg.InsertAutopilotEvent(t.ID, "settle_suppressed", "自主推进：忽略 "+reason+" 收尾判据")
-			} else if reason != "auto_rounds" && t.hasPendingFreshDirection() {
+			} else if reason != "auto_rounds" && reason != "manual_finish" && t.hasPendingFreshDirection() {
+				// manual_finish 是人工显式收口（批四 P1）：不允许被新方向重置，否则
+				// 人工结束后任务又被 fresh direction 拉回规划、autopilot 无限循环重现。
 				t.clearSettle()
 				if err := e.m.pg.ResetTaskProgress(t.ID); err != nil {
 					log.Printf("[auto-finish] task %s 新目标重置进度失败: %v", t.ID, err)
@@ -1364,8 +1434,8 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				// 事后无法区分「任务为什么结束」。补一条，与 [settle] 日志对齐。
 				log.Printf("[goalless] task %s 目标全达成且 frontier 已抽干，收尾落 done", t.ID)
 				// frontier 抽干且无在跑意图 → 收尾。用 Guarded 版做 CAS，避免踩到并发的
-				// pause/delete/超时收尾的状态转换。
-				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done"); err != nil {
+				// pause/delete/超时收尾的状态转换。原因码 goal_met（批七 A10）。
+				if won, err := e.m.SetTaskStatusGuardedReason(t.ID, "done", "goal_met"); err != nil {
 					log.Printf("[goalless] task %s 收尾落 done 失败: %v", t.ID, err)
 				} else if won {
 					// 落 done 也是终态：后台作业（job_start 起的长扫描）不该在授权窗口
@@ -1604,12 +1674,13 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if ectx.Err() != nil || e.IsDeleting(t.ID) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
 			log.Printf("[worker %s] task %s 意图 #%d 领取后回退失败: %v", name, t.ID, intent.ID, err)
+			e.retryIntentTerminalAsync(t.Store, intent.ID, "open", "", t.Notify)
 		}
 		return true
 	}
 	// per-work child context so the planner's kill_work can stop just this work.
 	workCtx, workCancel := context.WithCancelCause(ectx)
-	e.registerWork(intent.ID, workCancel)
+	e.registerWork(intent.ID, t.ID, workCancel)
 	// wrap the guard hooks so steer_work can inject a mid-run course-correction
 	// for THIS intent (drained before the worker's next tool call).
 	iid := intent.ID
@@ -1633,6 +1704,20 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		emit = func(a db.Activity) {
 			bw(a)
 			inner(a)
+		}
+	}
+	// 回合提醒（内部版 v0.12.71 取长，批七 A2）：即使 relentless 关了 token/分钟软预算，
+	// maxTurns 仍是 SDK 的硬收尾边界——中途连续零写回 → 提醒「先写回再继续」，
+	// 临近上限（约 92%）才提醒收尾。详见 turnBudgetWatcher。
+	if worker != nil {
+		if tw := turnBudgetWatcher(worker.MaxTurns(), func(msg string) error {
+			return e.SteerWork(iid, msg)
+		}, label); tw != nil {
+			inner := emit
+			emit = func(a db.Activity) {
+				tw(a)
+				inner(a)
+			}
 		}
 	}
 	// 证据回验台账 + 注入告警（v0.4.29，P0b #2/#4）：tool_result 的 Detail 就是模型
@@ -1678,6 +1763,13 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if budgetCfg.HardMode {
 		hooks.budgetHard, hooks.budgetLimit, hooks.budgetMinutes = budgetHard, budgetCfg.Tokens, budgetCfg.Minutes
 	}
+	// 任务收尾闸门（批七 A1，见 engine_settle.go）：登记到本 work。本 work 晚于收尾
+	// 启动时（收尾的 beginWorkerWrapUp 还登记不到它）立即置位，否则它会带着完整能力
+	// 跑完整段 drain 宽限。
+	settleHard := &atomic.Bool{}
+	hooks.settleHard, hooks.settleBlocked, hooks.settleTools = settleHard, &atomic.Int64{}, &atomic.Int64{}
+	hooks.settleAborted, hooks.abortSettle = &atomic.Bool{}, workCancel
+	e.armWorkWrapUp(iid, settleHard, e.isSettling(t.ID) && wrapsRunningWorkers(e.settleReason(t.ID)))
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)
 	var reason harness.TerminalReason
@@ -1767,18 +1859,37 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if ectx.Err() != nil && taskExecutionPaused(context.Cause(ectx)) {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
 			log.Printf("[worker %s] task %s 意图 #%d 任务暂停回退失败: %v", name, t.ID, intent.ID, err)
+			e.retryIntentTerminalAsync(t.Store, intent.ID, "open", "", t.Notify)
 		}
 		return true
 	}
-	// 任务超时收尾的硬兜底 cancel(非 pause、非 kill)取消了本 run → 归为 exhausted(已收尾),
-	// 不要误标 blocked。此时 worker 通常已在 settlement 阶段把结果写回。
-	if ectx.Err() != nil && e.isSettling(t.ID) {
+	// 任务收尾闸门取消了本 run（批七 A1：收尾窗口内仍不结束，反复试探或一直读不
+	// 写回）→ exhausted(task_settled)。不是 killed（规划者主动终止）、也不是 blocked：
+	// 方向是被任务收尾截断的，已写回内容保留。
+	var settledAbort *agent.AbortCause
+	if ectx.Err() != nil && errors.As(context.Cause(ectx), &settledAbort) && settledAbort.Code == agent.AbortTaskSettled.Code {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "exhausted"); err != nil {
-			log.Printf("[worker %s] task %s 意图 #%d 超时收尾状态落库失败: %v", name, t.ID, intent.ID, err)
+			log.Printf("[worker %s] task %s 意图 #%d 收尾取消状态落库失败（安排后台重试）: %v", name, t.ID, intent.ID, err)
+			e.retryIntentTerminalAsync(t.Store, intent.ID, "exhausted", db.IntentStopTaskSettled, t.Notify)
 		} else {
-			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskTimeout)
+			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopTaskSettled)
 		}
-		log.Printf("[worker %s] task %s 意图 #%d 因任务超时收尾结束(exhausted)，写回 %s", name, t.ID, intent.ID, wrote)
+		log.Printf("[worker %s] task %s 意图 #%d 收尾窗口内未自行结束，已取消(exhausted/task_settled)，写回 %s", name, t.ID, intent.ID, wrote)
+		e.touch(t.ID)
+		t.Notify()
+		return true
+	}
+	// 任务收尾的硬兜底 cancel(非 pause、非 kill)取消了本 run → 归为 exhausted(已收尾),
+	// 不要误标 blocked。此时 worker 通常已在 settlement 阶段把结果写回。原因码按收尾
+	// 原因区分：超时收尾是 task_timeout，轮数/预算/人工收尾是 task_settled（批七 A1）。
+	if ectx.Err() != nil && e.isSettling(t.ID) {
+		stopReason := settleStopReason(e.settleReason(t.ID))
+		if err := transitionIntentState(t.Store, intent.ID, "running", "exhausted"); err != nil {
+			log.Printf("[worker %s] task %s 意图 #%d 收尾状态落库失败: %v", name, t.ID, intent.ID, err)
+		} else {
+			_ = t.Store.SetIntentStopReason(intent.ID, stopReason)
+		}
+		log.Printf("[worker %s] task %s 意图 #%d 因任务收尾结束(exhausted/%s)，写回 %s", name, t.ID, intent.ID, stopReason, wrote)
 		e.touch(t.ID)
 		return true
 	}
@@ -1833,6 +1944,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if ectx.Err() != nil && !e.isSettling(t.ID) && !isTerminalStatus(e.m.TaskStatus(t.ID)) && !killed {
 		if err := transitionIntentState(t.Store, intent.ID, "running", "open"); err != nil {
 			log.Printf("[worker %s] task %s 意图 #%d 服务停止回退失败: %v", name, t.ID, intent.ID, err)
+			e.retryIntentTerminalAsync(t.Store, intent.ID, "open", "", t.Notify)
 		} else {
 			_ = t.Store.SetIntentStopReason(intent.ID, db.IntentStopShutdown)
 		}
@@ -1877,7 +1989,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	case err != nil:
 		state = "blocked"
 		stopReason = db.IntentStopError
-		if isTaskLLMChainExhausted(err) {
+		// 批七 A5：只有「真实的额度/鉴权耗尽」才写 llm_quota_exhausted——链耗尽
+		// 也可能是本轮传输/流超时把链恰好走完，写真实原因码不再误导排查方向。
+		if isTaskLLMQuotaExhausted(err) {
 			stopReason = db.IntentBlockedLLMQuota
 		}
 		stopReason = stopReason + ": " + truncateStopReason(err.Error())
@@ -1890,7 +2004,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		stopReason = db.IntentStopTimeout
 		log.Printf("[worker %s] intent %d 运行超时(exhausted)，收尾后写回 %s", name, intent.ID, wrote)
 	}
-	if state == "blocked" && isTaskLLMChainExhausted(err) {
+	if state == "blocked" && isTaskLLMQuotaExhausted(err) {
 		_ = t.Store.SetIntentBlockedReason(intent.ID, db.IntentBlockedLLMQuota)
 	} else {
 		if stateErr := transitionIntentState(t.Store, intent.ID, "running", state); stateErr != nil {
@@ -2008,7 +2122,9 @@ func taskExecutionPaused(cause error) bool {
 	}
 	switch abort.Code {
 	case "paused_by_user", "paused_by_orchestrator", "paused_on_reload", "paused_race_guard",
-		"queued_for_admission", "llm_unavailable_queued", "task_deleted":
+		"queued_for_admission", "llm_unavailable_queued", "task_deleted", "paused_egress_unreachable":
+		// paused_egress_unreachable 归入任务暂停类取消（内部版 v0.12.69 取长，批六 A10）：
+		// 熔断自动暂停时在跑意图回退 open，而不是记成服务停止。
 		return true
 	default:
 		return false

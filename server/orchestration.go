@@ -424,36 +424,52 @@ func (s *Server) toolGetTaskNodeDetail() actool.CoreTool {
 }
 
 // toolUpdateFindingReport writes/overwrites a finding's detailed Markdown report.
-// finding_id is the id report_finding returned ("finding recorded: <id>", the
-// finding node id). The write (SetFindingReportByNodeID) is keyed by node_id and
-// task-agnostic, so this host tool needs no task_id / exploration store.
+// 编号口径（内部版 v0.12.69 取长，批五 A1）：findings.id（漏洞记录主键）与
+// findings.node_id（探索节点 ID）是两条独立序列，同一个数字可能撞两边的记录。
+// 优先传 finding_node_id（report_finding 首行「finding recorded: <id>」）；
+// finding_record_id（JSON 里的 finding_id）也接受；无口径的兼容参数 finding_id
+// 只在不会撞号时照用——同时命中两条不同记录会拒绝写入并在回执里指路。
 func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 	return wrTool("update_finding_report",
-		"为已登记的漏洞写入/更新【详细报告】(Markdown 全文,整段覆盖旧内容)。finding_id 传 report_finding 返回的那个 id(\"finding recorded: <id>\" 里的数字)。报告建议包含:漏洞概述、影响与危害、复现步骤、证据/PoC、修复建议。",
+		"为已登记的漏洞写入/更新【详细报告】(Markdown 全文,整段覆盖旧内容)。★id 口径必须与 report_finding 首行返回值一致：优先传 finding_node_id(\"finding recorded: <id>\" 里的数字)；JSON 回执里的 finding_id 用 finding_record_id 传。报告建议包含:漏洞概述、影响与危害、复现步骤、证据/PoC、修复建议。",
 		objSchema(map[string]any{
-			"finding_id":       map[string]any{"type": "integer", "description": "目标漏洞 id(report_finding 返回的 id)"},
-			"report":           strParam("详细报告全文,Markdown 格式"),
-			"evidence_version": map[string]any{"type": "integer", "description": "get_finding_traffic 返回的证据 version；用于防止报告覆盖新的证据变更"},
-		}, "finding_id", "report"),
+			"finding_node_id":   map[string]any{"type": "integer", "description": "【优先】探索节点 id(report_finding 首行返回的 id)"},
+			"finding_record_id": map[string]any{"type": "integer", "description": "漏洞记录 id(report_finding JSON 回执里的 finding_id)；与 finding_node_id 二选一"},
+			"finding_id":        map[string]any{"type": "integer", "description": "[兼容旧调用] 未区分口径时的 id；仅当它不会同时命中两种口径时才生效"},
+			"report":            strParam("详细报告全文,Markdown 格式"),
+			"evidence_version":  map[string]any{"type": "integer", "description": "get_finding_traffic 返回的证据 version；用于防止报告覆盖新的证据变更"},
+		}, "report"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				EvidenceVersion *int64          `json:"evidence_version"`
+				FindingNodeID   json.RawMessage `json:"finding_node_id"`
+				FindingRecordID json.RawMessage `json:"finding_record_id"`
 				FindingID       json.RawMessage `json:"finding_id"`
 				Report          string          `json:"report"`
 			}
 			_ = json.Unmarshal(in, &a)
-			nodeID := parseProfileID(a.FindingID) // 复用「数字或数字字符串」解析
-			if nodeID <= 0 {
-				return actool.Errorf("finding_id 无效"), nil
+			ref := db.FindingRef{}
+			switch {
+			case a.FindingNodeID != nil:
+				ref = db.FindingRef{ID: parseProfileID(a.FindingNodeID), Kind: db.FindingRefNode}
+			case a.FindingRecordID != nil:
+				ref = db.FindingRef{ID: parseProfileID(a.FindingRecordID), Kind: db.FindingRefRecord}
+			case a.FindingID != nil:
+				ref = db.FindingRef{ID: parseProfileID(a.FindingID)} // 无口径，Auto 解析
+			default:
+				return actool.Errorf("需要 finding_node_id 或 finding_record_id"), nil
 			}
-			n, err := s.m.pg.SetFindingReportVersionByNodeID(ctx, nodeID, a.Report, a.EvidenceVersion)
+			if ref.ID <= 0 {
+				return actool.Errorf("漏洞 id 无效"), nil
+			}
+			n, err := s.m.pg.SetFindingReportVersion(ctx, ref, a.Report, a.EvidenceVersion)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
 			if n == 0 {
-				return actool.Errorf(fmt.Sprintf("未找到 finding_id=%d 对应的漏洞记录(先用 report_finding 登记)", nodeID)), nil
+				return actool.Errorf(fmt.Sprintf("未找到漏洞 id=%d 对应的漏洞记录(先用 report_finding 登记)", ref.ID)), nil
 			}
-			return actool.Text(fmt.Sprintf("finding %d report updated (%d chars)", nodeID, len(a.Report))), nil
+			return actool.Text(fmt.Sprintf("finding %d report updated (%d chars)", ref.ID, len(a.Report))), nil
 		})
 }
 

@@ -231,6 +231,22 @@ func (s *Server) proxyPoolGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // maskProxyURL 掩码代理地址里的账号密码，供状态接口回显。
+// preserveMaskedProxy 判断提交值是否是掩码形态（密码段为 ***）。
+// 是则返回 true，调用方应保留已存的旧值而不是把 *** 写进去。
+// （内部版 v0.12.69 取长，批六 A5 配套。）
+func preserveMaskedProxy(submitted string) bool {
+	u, err := url.Parse(strings.TrimSpace(submitted))
+	if err != nil || u.User == nil {
+		return false
+	}
+	user, hasPass := u.User.Password()
+	if !hasPass {
+		// 无密码段：看 userinfo 本身是否就是掩码（url.User("***") 形态）。
+		return u.User.Username() == "***"
+	}
+	return user == "***"
+}
+
 func maskProxyURL(raw string) string {
 	if raw == "" {
 		return ""

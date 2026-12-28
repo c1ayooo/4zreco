@@ -1,12 +1,12 @@
 [
   {
     "id": "opencode-zen",
-    "name": "OpenCode Zen（标准网关）",
+    "name": "OpenCode Zen (standard gateway)",
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://opencode.ai/zen/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（opencode.ai/console 获取）",
-    "note": "官方实测：本条覆盖走 OpenAI 协议的模型——DeepSeek V4 系 / GLM 5.x / Kimi K 系 / MiniMax M 系 / Qwen3.x / 全部免费模型。GPT/Grok/Muse 系走 Responses 协议（选 openai-responses 格式另建一条、base 相同）；Claude 系走 Anthropic 协议（用下一条 Zen Go 或 anthropic 格式）。模型清单在线拉取（/zen/v1/models 公开，103 个）。",
+    "auth_note": "API Key via Authorization: Bearer header (get it at opencode.ai/console)",
+    "note": "Verified upstream: this entry covers models on the OpenAI protocol — DeepSeek V4 / GLM 5.x / Kimi K / MiniMax M / Qwen3.x / all free models. GPT/Grok/Muse use the Responses protocol (create another config with openai-responses format, same base); Claude uses the Anthropic protocol (use Zen Go below, or anthropic format). Model list is fetched online (/zen/v1/models is public, 103 models).",
     "models": [
       {
         "id": "deepseek-v4.1-flash",
@@ -73,13 +73,13 @@
   },
   {
     "id": "opencode-go",
-    "name": "OpenCode Zen Go（Claude Code 兼容入口）",
+    "name": "OpenCode Zen Go (Claude Code-compatible entry)",
     "category": "aggregate",
     "format": "anthropic",
     "base_url": "https://opencode.ai/zen/go",
     "quota_template": "opencode_go",
-    "auth_note": "API Key 走 x-api-key 头（Anthropic 协议；与 Zen 标准 Key 同源，opencode.ai/console 获取）",
-    "note": "单一入口统一走 Anthropic 协议，Claude/GPT/DeepSeek/GLM 系模型都能从这里调。会话头 x-opencode-session 已随本预设自动预置（实测缺失报 MissingSessionID 400），选本卡片即生效，无需手动配置。与上一条 Zen 标准网关的区别：Go 是给 Claude Code 类工具的单入口，Zen 是按模型分协议的标准 API。",
+    "auth_note": "API Key via x-api-key header (Anthropic protocol; same key as Zen standard, opencode.ai/console)",
+    "note": "A single entry point over the Anthropic protocol: Claude/GPT/DeepSeek/GLM models can all be called from here. The session header x-opencode-session is pre-configured by this preset (missing it produced MissingSessionID 400 in testing) — pick this card and it works, no manual setup. Difference from Zen standard above: Go is the single entry for Claude Code-style tools; Zen is the standard API split per-model-protocol.",
     "models": [
       {
         "id": "claude-opus-5-5",
@@ -109,7 +109,9 @@
     ],
     "session_header_key": "x-opencode-session",
     "max_tokens": 8192,
-    "user_agent": "coding-agent/1.0"
+    "user_agent": "coding-agent/1.0",
+    "context_window_k": 96,
+    "strip_history_thinking": true
   },
   {
     "id": "openai",
@@ -117,8 +119,8 @@
     "category": "official",
     "format": "openai",
     "base_url": "https://api.openai.com/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（platform.openai.com 获取）",
-    "note": "官方端点。GPT-5 系/推理模型需要 max_completion_tokens 字段名（保存后在高级设置里切换）；Codex 系走 Responses 协议，需另建 openai-responses 格式配置（base 相同）。",
+    "auth_note": "API Key via Authorization: Bearer header (platform.openai.com)",
+    "note": "Official endpoint. GPT-5/reasoning models need the max_completion_tokens field name (switch in advanced settings after saving); Codex models use the Responses protocol — create a separate openai-responses config (same base).",
     "models": [
       {
         "id": "gpt-5.2",
@@ -148,8 +150,8 @@
     "category": "official",
     "format": "anthropic",
     "base_url": "https://api.anthropic.com",
-    "auth_note": "API Key 走 x-api-key 头（console.anthropic.com 获取）",
-    "note": "官方端点。Claude 系 max_tokens 必填（平台自动补默认值）；sonnet-4-6 以上支持 1M 上下文（Beta，模型 id 加 [1m] 后缀且按高档计价），标准窗口 200K。",
+    "auth_note": "API Key via x-api-key header (console.anthropic.com)",
+    "note": "Official endpoint. Claude requires max_tokens (the platform auto-fills a default); sonnet-4.6+ supports 1M context (Beta — model id with a [1m] suffix, billed at the higher tier); standard window is 200K.",
     "models": [
       {
         "id": "claude-opus-4-8",
@@ -176,12 +178,12 @@
   },
   {
     "id": "gemini",
-    "name": "Google Gemini（OpenAI 兼容层）",
+    "name": "Google Gemini (OpenAI-compatible layer)",
     "category": "official",
     "format": "openai",
     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "auth_note": "API Key 走 Authorization: Bearer 头（aistudio.google.com 获取）",
-    "note": "官方 OpenAI 兼容层；不支持 Responses API。超过 200K 上下文的部分按高档计价。",
+    "auth_note": "API Key via Authorization: Bearer header (aistudio.google.com)",
+    "note": "Official OpenAI-compatible layer; Responses API not supported. Context beyond 200K is billed at the higher tier.",
     "models": [
       {
         "id": "gemini-3-pro",
@@ -206,8 +208,8 @@
     "category": "official",
     "format": "openai",
     "base_url": "https://api.x.ai/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（console.x.ai 获取）",
-    "note": "官方端点。grok-4.1-fast 支持 2M 上下文。",
+    "auth_note": "API Key via Authorization: Bearer header (console.x.ai)",
+    "note": "Official endpoint. grok-4.1-fast supports 2M context.",
     "models": [
       {
         "id": "grok-4.1-fast",
@@ -227,8 +229,8 @@
     "category": "official",
     "format": "openai",
     "base_url": "https://api.mistral.ai/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（console.mistral.ai 获取）",
-    "note": "官方端点，OpenAI 兼容。",
+    "auth_note": "API Key via Authorization: Bearer header (console.mistral.ai)",
+    "note": "Official endpoint, OpenAI compatible.",
     "models": [
       {
         "id": "mistral-large-latest",
@@ -239,12 +241,12 @@
   },
   {
     "id": "cohere",
-    "name": "Cohere（OpenAI 兼容层）",
+    "name": "Cohere (OpenAI-compatible layer)",
     "category": "official",
     "format": "openai",
     "base_url": "https://api.cohere.com/compatibility/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（dashboard.cohere.com 获取）",
-    "note": "官方 OpenAI 兼容层（compatibility/v1）；原生 Cohere 协议另有主端点。",
+    "auth_note": "API Key via Authorization: Bearer header (dashboard.cohere.com)",
+    "note": "Official OpenAI-compatible layer (compatibility/v1); the native Cohere protocol has a separate primary endpoint.",
     "models": [
       {
         "id": "command-a-03-2025",
@@ -259,8 +261,8 @@
     "category": "official",
     "format": "openai",
     "base_url": "https://api.perplexity.ai",
-    "auth_note": "API Key 走 Authorization: Bearer 头（perplexity.ai/settings/api 获取）",
-    "note": "无在线模型列表接口——模型名直接手填（sonar / sonar-pro / sonar-reasoning-pro）。",
+    "auth_note": "API Key via Authorization: Bearer header (perplexity.ai/settings/api)",
+    "note": "No online model-list API — type model names manually (sonar / sonar-pro / sonar-reasoning-pro).",
     "models": [
       {
         "id": "sonar-pro",
@@ -286,8 +288,8 @@
     "format": "openai",
     "base_url": "https://openrouter.ai/api/v1",
     "quota_template": "openrouter",
-    "auth_note": "API Key 走 Authorization: Bearer 头（openrouter.ai/keys 获取）",
-    "note": "聚合 400+ 模型（官方/开源/free 全齐），模型 id 带厂商前缀（如 anthropic/claude-sonnet-4.5）；:free 后缀为免费通道；模型列表接口带完整 context/定价元数据。",
+    "auth_note": "API Key via Authorization: Bearer header (openrouter.ai/keys)",
+    "note": "Aggregates 400+ models (official/open-source/free); model ids carry a vendor prefix (e.g. anthropic/claude-sonnet-4.5); the :free suffix marks free routes; the model-list API returns full context/pricing metadata.",
     "models": [
       {
         "id": "deepseek/deepseek-chat",
@@ -307,8 +309,8 @@
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://api.groq.com/openai/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（console.groq.com 获取）",
-    "note": "开源模型高速推理（Llama/Qwen/Kimi 开源版）。",
+    "auth_note": "API Key via Authorization: Bearer header (console.groq.com)",
+    "note": "High-speed inference for open-source models (Llama/Qwen/Kimi open releases).",
     "models": [
       {
         "id": "llama-3.3-70b-versatile",
@@ -333,8 +335,8 @@
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://api.together.xyz/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（api.together.ai 获取）",
-    "note": "开源模型托管（DeepSeek/Qwen/Llama 系列），OpenAI 兼容。",
+    "auth_note": "API Key via Authorization: Bearer header (api.together.ai)",
+    "note": "Open-source model hosting (DeepSeek/Qwen/Llama families), OpenAI compatible.",
     "models": [
       {
         "id": "deepseek-ai/DeepSeek-V3.2",
@@ -349,8 +351,8 @@
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://api.fireworks.ai/inference/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（fireworks.ai 获取）",
-    "note": "开源模型托管；另支持 Responses API。",
+    "auth_note": "API Key via Authorization: Bearer header (fireworks.ai)",
+    "note": "Open-source model hosting; also supports the Responses API.",
     "models": [
       {
         "id": "deepseek-ai/DeepSeek-V3.2",
@@ -365,8 +367,8 @@
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://api.deepinfra.com/v1/openai",
-    "auth_note": "API Key 走 Authorization: Bearer 头（deepinfra.com 获取）",
-    "note": "注意路径：OpenAI 兼容端点是 /v1/openai（多一层 /openai），裸 /v1 是其自有 API——最常见的配错点。",
+    "auth_note": "API Key via Authorization: Bearer header (deepinfra.com)",
+    "note": "Mind the path: the OpenAI-compatible endpoint is /v1/openai (an extra /openai layer) — bare /v1 is their own API, the most common misconfiguration.",
     "models": [
       {
         "id": "deepseek-ai/DeepSeek-V3.2",
@@ -381,8 +383,8 @@
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://api.cerebras.ai/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（cloud.cerebras.ai 获取）",
-    "note": "超低延迟开源推理（gpt-oss/Llama/Qwen）。",
+    "auth_note": "API Key via Authorization: Bearer header (cloud.cerebras.ai)",
+    "note": "Ultra-low-latency open-source inference (gpt-oss/Llama/Qwen).",
     "models": [
       {
         "id": "gpt-oss-120b",
@@ -397,8 +399,8 @@
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://integrate.api.nvidia.com/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（build.nvidia.com 获取）",
-    "note": "NVIDIA 托管开源模型，模型 id 带厂商前缀（meta/llama-3.3-70b-instruct 等）。",
+    "auth_note": "API Key via Authorization: Bearer header (build.nvidia.com)",
+    "note": "NVIDIA-hosted open-source models; model ids carry a vendor prefix (meta/llama-3.3-70b-instruct etc.).",
     "models": [
       {
         "id": "meta/llama-3.3-70b-instruct",
@@ -409,13 +411,13 @@
   },
   {
     "id": "siliconflow",
-    "name": "硅基流动 SiliconFlow",
+    "name": "SiliconFlow",
     "category": "aggregate",
     "format": "openai",
     "base_url": "https://api.siliconflow.cn/v1",
     "quota_template": "siliconflow",
-    "auth_note": "API Key 走 Authorization: Bearer 头（cloud.siliconflow.cn 获取）",
-    "note": "聚合 150+ 开源模型（DeepSeek/Qwen/GLM 等），部分免费。",
+    "auth_note": "API Key via Authorization: Bearer header (cloud.siliconflow.cn)",
+    "note": "Aggregates 150+ open-source models (DeepSeek/Qwen/GLM etc.), some free.",
     "models": [
       {
         "id": "deepseek-ai/DeepSeek-V3.2",
@@ -436,13 +438,13 @@
   },
   {
     "id": "deepseek",
-    "name": "DeepSeek 官方",
+    "name": "DeepSeek (official)",
     "category": "official",
     "format": "openai",
     "base_url": "https://api.deepseek.com/v1",
     "quota_template": "deepseek",
-    "auth_note": "API Key 走 Authorization: Bearer 头（platform.deepseek.com 获取）",
-    "note": "官方端点。Anthropic 协议双端点：https://api.deepseek.com/anthropic ——Claude Code 类工具直连用它（可另建一条 anthropic 格式配置）。",
+    "auth_note": "API Key via Authorization: Bearer header (platform.deepseek.com)",
+    "note": "Official endpoint. Dual Anthropic-protocol endpoint: https://api.deepseek.com/anthropic — Claude Code-style tools connect directly with it (or create a separate anthropic-format config).",
     "models": [
       {
         "id": "deepseek-chat",
@@ -458,13 +460,13 @@
   },
   {
     "id": "zhipu",
-    "name": "智谱 GLM",
+    "name": "Zhipu GLM",
     "category": "official",
     "format": "openai",
     "base_url": "https://open.bigmodel.cn/api/paas/v4",
     "quota_template": "zhipu",
-    "auth_note": "API Key 走 Authorization: Bearer 头（bigmodel.cn 获取）",
-    "note": "官方端点。glm-4.7-flash 有免费额度，常作兜底通道；Claude Code 类工具走 /api/coding/paas/v4。",
+    "auth_note": "API Key via Authorization: Bearer header (bigmodel.cn)",
+    "note": "Official endpoint. glm-4.7-flash has a free quota and is a common fallback; Claude Code-style tools go via /api/coding/paas/v4.",
     "models": [
       {
         "id": "glm-4.7",
@@ -481,12 +483,12 @@
   },
   {
     "id": "dashscope",
-    "name": "阿里云百炼（通义）",
+    "name": "Alibaba Cloud Bailian (Tongyi)",
     "category": "official",
     "format": "openai",
     "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（bailian.console.aliyun.com 获取）",
-    "note": "OpenAI 兼容模式专属域名（与原生 DashScope 协议是两套端点，别混用）。",
+    "auth_note": "API Key via Authorization: Bearer header (bailian.console.aliyun.com)",
+    "note": "Domain dedicated to the OpenAI-compatible mode (separate from the native DashScope protocol endpoints — do not mix).",
     "models": [
       {
         "id": "qwen3-max",
@@ -502,12 +504,12 @@
   },
   {
     "id": "moonshot",
-    "name": "Kimi（月之暗面）",
+    "name": "Kimi (Moonshot AI)",
     "category": "official",
     "format": "openai",
     "base_url": "https://api.moonshot.cn/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（platform.moonshot.cn 获取）",
-    "note": "国内端点。注意：国内（moonshot.cn）与国际站（moonshot.ai）的 Key 与域名必须配对使用，混用 401。",
+    "auth_note": "API Key via Authorization: Bearer header (platform.moonshot.cn)",
+    "note": "Mainland-China endpoint. Note: keys and domains for the CN site (moonshot.cn) and the international site (moonshot.ai) must be paired — mixing them returns 401.",
     "models": [
       {
         "id": "kimi-k2-thinking",
@@ -528,13 +530,13 @@
   },
   {
     "id": "minimax",
-    "name": "MiniMax（Anthropic 兼容入口）",
+    "name": "MiniMax (Anthropic-compatible entry)",
     "category": "official",
     "format": "anthropic",
     "base_url": "https://api.minimax.io/anthropic",
     "quota_template": "minimax",
-    "auth_note": "API Key 走 x-api-key 头（platform.minimax.io 获取）",
-    "note": "官方 OpenAI 风格路径是 /v1/text/chatcompletion_v2（非标准，本平台不适配），Anthropic 兼容端点可用——选本条（anthropic 格式）。国际站 minimax.io / 国内站 minimaxi.com，Key 与域名配对。",
+    "auth_note": "API Key via x-api-key header (platform.minimax.io)",
+    "note": "The official OpenAI-style path is /v1/text/chatcompletion_v2 (non-standard, not adapted by this platform) — the Anthropic-compatible endpoint works: pick this card (anthropic format). International site minimax.io / mainland site minimax.com keys are not interchangeable.",
     "models": [
       {
         "id": "MiniMax-M2.5",
@@ -551,13 +553,13 @@
   },
   {
     "id": "stepfun",
-    "name": "阶跃星辰 Step",
+    "name": "StepFun",
     "category": "official",
     "format": "openai",
     "base_url": "https://api.stepfun.com/v1",
     "quota_template": "stepfun",
-    "auth_note": "API Key 走 Authorization: Bearer 头（platform.stepfun.com 获取）",
-    "note": "官方端点，OpenAI 兼容。",
+    "auth_note": "API Key via Authorization: Bearer header (platform.stepfun.com)",
+    "note": "Official endpoint, OpenAI compatible.",
     "models": [
       {
         "id": "step-3",
@@ -573,12 +575,12 @@
   },
   {
     "id": "qianfan",
-    "name": "百度千帆 v2",
+    "name": "Baidu Qianfan v2",
     "category": "official",
     "format": "openai",
     "base_url": "https://qianfan.baidubce.com/v2",
-    "auth_note": "API Key 走 Authorization: Bearer 头（千帆控制台获取）",
-    "note": "v2 接口兼容 OpenAI/DeepSeek 规范；旧 v1 按应用分开鉴权，别用旧地址。",
+    "auth_note": "API Key via Authorization: Bearer header (Qianfan console)",
+    "note": "The v2 API follows the OpenAI/DeepSeek spec; legacy v1 authenticates per-app — do not use the old address.",
     "models": [
       {
         "id": "ernie-4.5-turbo-128k",
@@ -594,12 +596,12 @@
   },
   {
     "id": "hunyuan",
-    "name": "腾讯混元",
+    "name": "Tencent Hunyuan",
     "category": "official",
     "format": "openai",
     "base_url": "https://api.hunyuan.cloud.tencent.com/v1",
-    "auth_note": "API Key 走 Authorization: Bearer 头（腾讯云 API 密钥）",
-    "note": "官方兼容端点；与 OpenAI 标准有少量参数差异（官方差异表）。",
+    "auth_note": "API Key via Authorization: Bearer header (Tencent Cloud API key)",
+    "note": "Official compatible endpoint; minor parameter differences from the OpenAI standard (see the official diff table).",
     "models": [
       {
         "id": "hunyuan-turbos",
@@ -615,12 +617,12 @@
   },
   {
     "id": "longcat",
-    "name": "美团 LongCat（Anthropic 协议）",
+    "name": "Meituan LongCat (Anthropic protocol)",
     "category": "official",
     "format": "anthropic",
     "base_url": "https://api.longcat.chat/anthropic",
-    "auth_note": "API Key 走 x-api-key 头（longcat.chat/platform 获取）",
-    "note": "Anthropic 协议端点（实测可用）。OpenAI 兼容路径多一层 /openai：api.longcat.chat/openai/v1——走 OpenAI 协议时注意别漏。",
+    "auth_note": "API Key via x-api-key header (longcat.chat/platform)",
+    "note": "Anthropic-protocol endpoint (verified working). The OpenAI-compatible path has an extra /openai layer: api.longcat.chat/openai/v1 — do not drop it when using the OpenAI protocol.",
     "models": [
       {
         "id": "LongCat-Flash-Chat",
@@ -637,12 +639,12 @@
   },
   {
     "id": "ollama",
-    "name": "Ollama（本地）",
+    "name": "Ollama (local)",
     "category": "local",
     "format": "openai",
     "base_url": "http://localhost:11434/v1",
-    "auth_note": "免认证（Key 留空即可）",
-    "note": "本机 Ollama 的 OpenAI 兼容子集（/v1）；模型列表在线拉取（列出已 pull 的模型）。远程机器把 localhost 换成对应 IP。",
+    "auth_note": "No auth (leave Key empty)",
+    "note": "The OpenAI-compatible subset (/v1) of a local Ollama; the model list is fetched online (models already pulled). For a remote machine, replace localhost with its IP.",
     "models": [
       {
         "id": "qwen3:14b",
@@ -658,52 +660,52 @@
   },
   {
     "id": "lmstudio",
-    "name": "LM Studio（本地）",
+    "name": "LM Studio (local)",
     "category": "local",
     "format": "openai",
     "base_url": "http://localhost:1234/v1",
-    "auth_note": "免认证（Key 填任意占位串即可）",
-    "note": "本机 LM Studio 服务；另有 Anthropic 兼容端点与 /v1/responses。",
+    "auth_note": "No auth (any placeholder Key works)",
+    "note": "Local LM Studio server; also offers an Anthropic-compatible endpoint and /v1/responses.",
     "models": []
   },
   {
     "id": "vllm",
-    "name": "vLLM（自建）",
+    "name": "vLLM (self-hosted)",
     "category": "local",
     "format": "openai",
     "base_url": "http://localhost:8000/v1",
-    "auth_note": "默认免认证；服务端 --api-key 启动时才需要填",
-    "note": "自建 vLLM 推理服务（OpenAI 兼容）；单实例通常只挂一个模型。",
+    "auth_note": "No auth by default; only needed if the server was started with --api-key",
+    "note": "Self-hosted vLLM inference (OpenAI compatible); a single instance usually serves one model.",
     "models": []
   },
   {
     "id": "llamacpp",
-    "name": "llama.cpp server（本地）",
+    "name": "llama.cpp server (local)",
     "category": "local",
     "format": "openai",
     "base_url": "http://localhost:8080/v1",
-    "auth_note": "免认证",
-    "note": "llama-server 内置 /v1 chat 与模型列表接口。",
+    "auth_note": "No auth",
+    "note": "llama-server's built-in /v1 chat and model-list endpoints.",
     "models": []
   },
   {
     "id": "custom-relay",
-    "name": "自定义中转站（OpenAI 兼容）",
+    "name": "Custom relay (OpenAI compatible)",
     "category": "relay",
     "format": "openai",
     "base_url": "",
-    "auth_note": "API Key 走 Authorization: Bearer 头",
-    "note": "适用于 one-api/new-api 等中转站、公司内网网关：填中转站给你的 base_url（通常以 /v1 结尾）与 key，模型列表以在线拉取为准。Azure OpenAI 因认证头特殊（api-key 头/Entra ID）暂不支持直连，请经网关接入。",
+    "auth_note": "API Key via Authorization: Bearer header",
+    "note": "For one-api/new-api relays and corporate gateways: enter the base_url the relay gave you (usually ending in /v1) and the key; the model list is whatever the online fetch returns. Azure OpenAI needs a special auth header (api-key header/Entra) — not covered here.",
     "models": []
   },
   {
     "id": "custom-relay-anthropic",
-    "name": "自定义中转站（Anthropic 协议）",
+    "name": "Custom relay (Anthropic protocol)",
     "category": "relay",
     "format": "anthropic",
     "base_url": "",
-    "auth_note": "API Key 走 x-api-key 头",
-    "note": "走 Anthropic 协议的中转通道（如 new-api 的 Claude 通道、DeepSeek 官方 anthropic 端点 api.deepseek.com/anthropic）：填中转地址与 key。连通测试报「协议或路径不匹配」时，换用 OpenAI 兼容模板重试。",
+    "auth_note": "API Key via x-api-key header",
+    "note": "Anthropic-protocol relays (e.g. new-api's Claude channel, DeepSeek's official anthropic endpoint api.deepseek.com/anthropic): enter the relay address and key. Connectivity test",
     "models": [],
     "max_tokens": 8192
   }

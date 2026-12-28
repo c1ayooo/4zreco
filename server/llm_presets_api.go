@@ -88,17 +88,18 @@ func (s *Server) llmURLHint(w http.ResponseWriter, r *http.Request) {
 
 // llmProbeReq 是 /api/llm/probe 的请求体（与 /llm/models、/llm/test 同形）。
 type llmProbeReq struct {
-	Provider         string `json:"provider"`
-	Model            string `json:"model"`
-	BaseURL          string `json:"base_url"`
-	Proxy            string `json:"proxy"`
-	APIKey           string `json:"api_key"`
-	ThinkingType     string `json:"thinking_type"`
-	ReasoningEffort  string `json:"reasoning_effort"`
-	ProfileID        *int64 `json:"profile_id"`
-	Streaming        *bool  `json:"streaming"`
-	SessionHeaderKey string `json:"session_header_key"`
-	UserAgent        string `json:"user_agent"`
+	Provider             string `json:"provider"`
+	Model                string `json:"model"`
+	BaseURL              string `json:"base_url"`
+	Proxy                string `json:"proxy"`
+	APIKey               string `json:"api_key"`
+	ThinkingType         string `json:"thinking_type"`
+	ReasoningEffort      string `json:"reasoning_effort"`
+	ProfileID            *int64 `json:"profile_id"`
+	Streaming            *bool  `json:"streaming"`
+	SessionHeaderKey     string `json:"session_header_key"`
+	UserAgent            string `json:"user_agent"`
+	StripHistoryThinking bool   `json:"strip_history_thinking"`
 }
 
 type probeCombo struct {
@@ -148,6 +149,9 @@ func (s *Server) llmProbe(w http.ResponseWriter, r *http.Request) {
 			}
 			if strings.TrimSpace(req.UserAgent) == "" {
 				req.UserAgent = p.UserAgent
+				if p.StripHistoryThinking {
+					req.StripHistoryThinking = true
+				}
 			}
 		}
 	}
@@ -257,6 +261,7 @@ func (s *Server) llmProbe(w http.ResponseWriter, r *http.Request) {
 			}
 			cfg.SessionHeaderKey = req.SessionHeaderKey
 			cfg.UserAgent = req.UserAgent
+			cfg.StripHistoryThinking = req.StripHistoryThinking
 			ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 			lat, reply, err := llmProbeChat(ctx, cfg)
 			cancel()

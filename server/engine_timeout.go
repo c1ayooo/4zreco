@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"path/filepath"
+	"strings"
 
 	"fmt"
 	"github.com/c1ayooo/4zreco/intercept"
@@ -78,7 +79,16 @@ func (e *Engine) beginTaskOperation(taskID string) bool {
 	return true
 }
 
-func (e *Engine) decInflight(taskID string) { atomic.AddInt64(e.inflightCounter(taskID), -1) }
+// decInflight 只减已存在的计数（内部版 v0.12.69 取长，批六 A6）：脱离 runtime
+// waitgroup 的操作（bootstrap 目标拆解协程、人工消息直投、ManualFinishTask 收尾
+// 协程等）收尾时递减的是同一个计数；StopTask 清理时不能 Delete 条目——否则
+// 之后仍在跑的操作结束时 LoadOrStore 会新建计数再被减成 -1，让
+// waitTaskQuiescent/inflightCount 永远等不到 0（甚至误判为有在跑）。
+func (e *Engine) decInflight(taskID string) {
+	if p, ok := e.inflight.Load(taskID); ok {
+		atomic.AddInt64(p.(*int64), -1)
+	}
+}
 func (e *Engine) inflightCount(taskID string) int64 {
 	return atomic.LoadInt64(e.inflightCounter(taskID))
 }
@@ -121,6 +131,9 @@ func (e *Engine) resetTerminalRevival(taskID string) {
 	// plannerRound 是进程内累计计数器；复活任务若不清零，auto_finish_max_rounds
 	// 会在复活第一轮立刻再次触发，把人工跟进秒收掉。
 	e.plannerRound.Delete(taskID)
+	// 轮数预算同理（批七 A14）：上一世「有产出则延长」攒出来的额度不能继承到
+	// 复活后的新一世，否则复活任务多跑出一段用户没批的预算。
+	e.roundsBudget.Delete(taskID)
 	// task_progress.round_no 是上一世的规划轮号：复活后内存计数从 1 重新起，
 	// 若不把它一并归零，RecordTaskProgress 的 round_no<=旧值 守卫会让 idle_rounds
 	// 一直停在 0，auto_idle/auto_coverage 对复活任务静默失效一整个旧预算周期。
@@ -158,7 +171,7 @@ func (e *Engine) clockCtx(base context.Context, t *Task, final bool, reason stri
 	if dl <= 0 && !final {
 		return base // no timeout → unchanged behavior
 	}
-	return agent.WithTaskClock(base, agent.TaskClock{DeadlineUnix: dl, Final: final, FinalReason: reason})
+	return agent.WithTaskClock(base, agent.TaskClock{DeadlineUnix: dl, Final: final, FinalReason: reason, TotalSeconds: t.TimeoutSeconds})
 }
 
 // ---------- 协调器 ----------
@@ -277,12 +290,40 @@ func settleTerminalStatus(metGoals, totalGoals int, reason string, finalRoundMet
 	if reason == "budget" && !finalRoundMet {
 		return "timeout"
 	}
+	// 人工结束按「未完成」落 timeout（同预算口径），避免显示成 done。
+	if reason == "manual_finish" && !finalRoundMet {
+		return "timeout"
+	}
 	return "done"
 }
 
 // settleTask runs the ordered settle sequence once (§4 steps ①–⑥).
 func (e *Engine) settleTask(ctx context.Context, t *Task) {
 	e.settleTaskWithReason(ctx, t, "timeout", "到达任务超时上限")
+}
+
+// ManualFinishTask 由运营者显式结束任务（含自主推进且目标被外部条件永久阻塞的情况）。
+// 目标未达成时按现有终态口径落 timeout（界面显示「未完成·已停止」），不伪造 goal met。
+// 修复 autopilot + 无 deadline 目标被外部条件永久阻塞时的无限循环：planner 遵人工收尾
+// 不再派意图，但 autopilot 看门狗仍每轮唤醒。settle 在后台执行（需要 drain 在跑 worker），
+// 调用后返回即可轮询任务状态。（内部版 v0.12.66 取长，批四 P1）
+func (e *Engine) ManualFinishTask(taskID, detail string) error {
+	if e == nil || e.m == nil {
+		return fmt.Errorf("引擎不可用")
+	}
+	t, ok := e.m.Task(taskID)
+	if !ok || t == nil {
+		return fmt.Errorf("任务不存在")
+	}
+	if isTerminalStatus(t.lifecycleSnapshot().Status) {
+		return fmt.Errorf("任务已是终态，无需结束")
+	}
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		detail = "人工结束任务"
+	}
+	go e.settleTaskWithReason(context.Background(), t, "manual_finish", detail)
+	return nil
 }
 
 // settleTaskWithReason 是统一收尾入口。reason:
@@ -310,14 +351,28 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 		label = "自动收尾：" + detail
 	case "budget":
 		label = "任务预算耗尽：" + detail
+	case "manual_finish":
+		label = "人工结束任务"
 	}
 	log.Printf("[settle] task %s 进入收尾（%s）", t.ID, label)
 	if reason != "timeout" {
+		summary := fmt.Sprintf("自动收尾：%s", detail)
+		if reason == "manual_finish" {
+			summary = "人工结束任务：" + detail
+		}
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
-			Summary: fmt.Sprintf("自动收尾：%s", detail)})
+			Summary: summary})
 	}
 	// ④ 等在跑 worker/planner drain(在跑 run 因夹逼的 MaxDuration 自行进收尾);
 	// 超过 grace 仍未清空 → 硬 cancel 该任务 exec ctx(settling-aware 分支正确归类)。
+	// 非超时收尾：在跑 worker 没有自己的收尾阶段可依靠，先让它们进入「只写回、然后
+	// 结束」（批七 A1，见 engine_settle.go）。必须排在 markSettling 之后：原因码已
+	// 登记，晚于这里启动的 work 由 runIntent 复查 settling 自行置位。
+	if wrapsRunningWorkers(reason) {
+		if n := e.beginWorkerWrapUp(t, reason); n > 0 {
+			log.Printf("[settle] task %s 已通知 %d 个在跑 worker 收尾写回", t.ID, n)
+		}
+	}
 	hardStop := time.Now().Add(settleDrainGrace)
 	for e.inflightCount(t.ID) > 0 {
 		if time.Now().After(hardStop) {
@@ -335,7 +390,7 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 	// timeout 用超时收尾词，自动收尾用“按策略收尾”词。
 	met := reason == "goal_met"
 	// 预算收尾不再跑终局 planner：多跑一轮只会继续烧预算，且目标判定已无意义。
-	if reason != "goal_met" && reason != "budget" {
+	if reason != "goal_met" && reason != "budget" && reason != "manual_finish" {
 		met = e.runFinalPlannerRound(ctx, t, reason)
 	}
 	if !e.beginTaskOperation(t.ID) {
@@ -355,13 +410,14 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 	// ⑥ 定终态(带守卫)：有目标时以数据库的达成情况为准（见 settleTerminalStatus）。
 	// 红队版 v0.6.31 下放：自动收尾（idle/coverage/轮数）与 goal_met 在目标未达成时
 	// 一律落 timeout，由界面显示「未完成·已停止」——旧的「自动收尾统一 done」正是
-	// 「只做了一部分却显示完成」的来源。
+	// 「只做了一部分却显示完成」的来源。原因码随终态落库（批七 A10）：前端按它把
+	// 「人工停止/轮数上限/预算耗尽」与真超时区分开。
 	metGoals, totalGoals := taskGoalProgress(t)
 	status := settleTerminalStatus(metGoals, totalGoals, reason, met)
 	if status == "timeout" && metGoals < totalGoals {
 		log.Printf("[settle] task %s 目标未全部达成(%d/%d)，终态记 timeout（未完成）而非 done", t.ID, metGoals, totalGoals)
 	}
-	won, err := e.m.SetTaskStatusGuarded(t.ID, status)
+	won, err := e.m.SetTaskStatusGuardedReason(t.ID, status, reason)
 	switch {
 	case err != nil:
 		// 终态写库失败：清掉 settling 并重新登记，避免任务永久卡在收尾中。

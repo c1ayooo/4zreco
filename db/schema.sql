@@ -478,6 +478,10 @@ ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS session_header_key TEXT NOT NU
 -- LLM 请求 User-Agent；补旧库。默认 '' = 不覆盖(保持 SDK/Go 默认)，旧配置行为不变。
 -- 非空时由 agent 的 RoundTripper 给每个模型请求注入该 UA，用于绕开拦截默认 UA 的网关/WAF。
 ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS user_agent TEXT NOT NULL DEFAULT '';
+-- 剥离请求历史里的 thinking 块（仅 anthropic 格式）。默认 false = 保持官方协议语义；
+-- 第三方 anthropic 兼容端点（DeepSeek/Zen 等）不要求回传 thinking，实测重放的 thinking
+-- 占长会话输入 token 的 40%+，开启是纯省（docs/能力对照实验-DVWA-2026-12-16.md）。
+ALTER TABLE llm_profiles ADD COLUMN IF NOT EXISTS strip_history_thinking BOOLEAN NOT NULL DEFAULT false;
 
 -- 单配置的重试覆盖（见 docs/LLM重试设计.md）。三组各自一对「次数 + 固定间隔」，
 -- 语义统一：次数 0=沿用全局默认、-1=关闭该层重试、>0=用该值；间隔 0=沿用该层的
@@ -777,6 +781,13 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS autopilot BOOLEAN NOT NULL DEFAULT fa
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS autopilot_extensions INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_tasks_autopilot ON tasks(created_at DESC)
     WHERE autopilot AND deleted_at IS NULL;
+
+-- 任务终态原因（批七 A10，内部版 v0.12.72 取长）：收尾时把原因码落库，前端按原因
+-- 显示「人工停止/轮数上限/预算耗尽/到达截止」而不是统一「已超时」。空=历史数据
+-- （回退旧文案）。
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS terminal_reason TEXT NOT NULL DEFAULT '';
+-- 从终态恢复续跑（reopen）的次数：观测口径，不做硬限制（批七 A11）。
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reopen_count INTEGER NOT NULL DEFAULT 0;
 
 -- 自主推进的决策留痕：开启/关闭、停滞唤醒、deadline 延长、收尾抑制。
 -- task_id 用 TEXT 与 task_progress/intercept_pending 的约定一致（不做外键，

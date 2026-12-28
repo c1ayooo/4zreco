@@ -413,7 +413,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
-		// scope_auto_approve 策略注入（默认 all；ZRECO_SCOPE_AUTO_APPROVE/设置页可覆盖）。
+		// scope_auto_approve 策略注入（默认 covered；ZRECO_SCOPE_AUTO_APPROVE/设置页可覆盖）。
 		m.pg.SetScopeAutoApprove(func() string { return scopeAutoApproveFromPG(m.pg) })
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools)                   // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
 		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir))            // CWE→方法论 skill 联动（漏洞情报工具输出 related_skills）
@@ -643,6 +643,7 @@ func (s *Server) loadLLMConfig() (agent.Config, bool) {
 	cfg.MaxTokens, cfg.MaxTokensField = p.MaxTokens, p.MaxTokensField
 	cfg.SessionHeaderKey = p.SessionHeaderKey
 	cfg.UserAgent = p.UserAgent
+	cfg.StripHistoryThinking = p.StripHistoryThinking
 	cfg.Vision = profileVision(p)
 	s.applyProfileRetry(&cfg, p)
 	if cfg.APIKey == "" {
@@ -670,6 +671,7 @@ func (s *Server) saveLLMConfig(cfg agent.Config) error {
 	var maxTokensField string
 	var sessionHeaderKey string
 	var userAgent string
+	var stripHistoryThinking bool
 	var visionMode string
 	var retry db.RetryOverride
 	if profs, _ := s.m.pg.ListProfiles(); profs != nil {
@@ -679,6 +681,7 @@ func (s *Server) saveLLMConfig(cfg agent.Config) error {
 				maxTokens, maxTokensField = p.MaxTokens, p.MaxTokensField
 				sessionHeaderKey = p.SessionHeaderKey
 				userAgent = p.UserAgent
+				stripHistoryThinking = p.StripHistoryThinking
 				visionMode = p.VisionMode
 				retry = p.Retry
 				break
@@ -691,7 +694,7 @@ func (s *Server) saveLLMConfig(cfg agent.Config) error {
 		ContextWindowK: cfg.ContextWindowK, ThinkingType: cfg.ThinkingType, ReasoningEffort: cfg.ReasoningEffort, IsDefault: true,
 		Priority: priority, PoolExclude: poolExclude, Streaming: streaming,
 		MaxTokens: maxTokens, MaxTokensField: maxTokensField, SessionHeaderKey: sessionHeaderKey,
-		UserAgent: userAgent, VisionMode: visionMode,
+		UserAgent: userAgent, StripHistoryThinking: stripHistoryThinking, VisionMode: visionMode,
 		Retry: retry,
 	})
 	if err != nil {
@@ -836,6 +839,7 @@ func (s *Server) profileConfig(p *db.LLMProfile) (agent.Config, bool) {
 	cfg.MaxTokens, cfg.MaxTokensField = p.MaxTokens, p.MaxTokensField
 	cfg.SessionHeaderKey = p.SessionHeaderKey
 	cfg.UserAgent = p.UserAgent
+	cfg.StripHistoryThinking = p.StripHistoryThinking
 	cfg.Vision = profileVision(p)
 	s.applyProfileRetry(&cfg, p)
 	if cfg.APIKey == "" {
@@ -1142,8 +1146,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/tasks/{id}/constraints/{cid}", s.editConstraint)    // 约束管理:修改约束
 	mux.HandleFunc("DELETE /api/tasks/{id}/constraints/{cid}", s.deleteConstraint) // 约束管理:删除约束
 	mux.HandleFunc("POST /api/tasks/{id}/control", s.control)
-	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)     // 超时任务重启（issue #110：timeout → running 续跑）
-	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot) // 一键自主推进（开关 + 可选恢复）
+	mux.HandleFunc("POST /api/tasks/{id}/finish", s.finishTaskManual)             // 人工结束任务收口（autopilot 无限循环修复，批四 P1）
+	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)                 // 超时任务重启（issue #110：timeout → running 续跑）
+	mux.HandleFunc("POST /api/tasks/{id}/reopen", s.reopenTask)                   // 终态恢复续跑（批七 A11）：进度/漏洞/资产全保留，预算重置
+	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot)             // 一键自主推进（开关 + 可选恢复）
+	mux.HandleFunc("GET /api/tasks/{id}/autopilot/events", s.taskAutopilotEvents) // 自主推进事件时间线（v0.4.68 补页面）
 	mux.HandleFunc("PUT /api/tasks/{id}/llm", s.updateTaskLLMProfiles)
 	mux.HandleFunc("GET /api/tasks/{id}/llm/resolution", s.taskLLMResolutionHandler)
 	mux.HandleFunc("POST /api/tasks/{id}/intents/{iid}/control", s.controlIntent)
@@ -1838,6 +1845,25 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
+// taskAutopilotEvents 返回任务自主推进的事件时间线（v0.4.68 数据已有、此前无路由无页面）。
+func (s *Server) taskAutopilotEvents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := s.m.Task(id); !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	if s.m.pg == nil {
+		writeJSON(w, 200, []any{})
+		return
+	}
+	events, err := s.m.pg.ListAutopilotEvents(id, 200)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, events)
+}
+
 // controlIntent pauses, resumes, or cancels one local worker intent. A running
 // worker is always stopped before state mutation/cleanup, preventing tool output
 // that arrives after the user action from recreating deleted blackboard records.
@@ -2023,6 +2049,15 @@ func (s *Server) setLLM(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// 掩码回传保护（批六 A5）：前端回显的是掩码后的代理，提交 *** 形态时保留旧值不覆盖
+	if preserveMaskedProxy(req.Proxy) {
+		s.cfgMu.Lock()
+		prev := s.llmCfg
+		s.cfgMu.Unlock()
+		if prev.Proxy != "" {
+			req.Proxy = prev.Proxy
+		}
+	}
 	cfg := agent.ConfigFrom(req.Provider, req.Model, req.BaseURL, req.APIKey, req.Proxy)
 	cfg.RatePerSecond, cfg.RatePerMinute = req.RatePerSecond, req.RatePerMinute
 	cfg.ThinkingType = req.ThinkingType
@@ -2067,17 +2102,18 @@ func (s *Server) setLLM(w http.ResponseWriter, r *http.Request) {
 // testLLM makes a real minimal completion to verify the config works.
 func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Provider         string `json:"provider"`
-		Model            string `json:"model"`
-		BaseURL          string `json:"base_url"`
-		Proxy            string `json:"proxy"`
-		APIKey           string `json:"api_key"`
-		ThinkingType     string `json:"thinking_type"`
-		ReasoningEffort  string `json:"reasoning_effort"`
-		ProfileID        *int64 `json:"profile_id"`         // 测已存 profile 时传入：api_key 为空则用它存的 key
-		Streaming        *bool  `json:"streaming"`          // 省略=流式，与保存 profile 时同一套默认
-		SessionHeaderKey string `json:"session_header_key"` // 非空=测试时也带该自定义会话头，值为一次性随机 session id
-		UserAgent        string `json:"user_agent"`         // 非空=测试请求也用这个 UA；空=该 profile 存的值/默认
+		Provider             string `json:"provider"`
+		Model                string `json:"model"`
+		BaseURL              string `json:"base_url"`
+		Proxy                string `json:"proxy"`
+		APIKey               string `json:"api_key"`
+		ThinkingType         string `json:"thinking_type"`
+		ReasoningEffort      string `json:"reasoning_effort"`
+		ProfileID            *int64 `json:"profile_id"`             // 测已存 profile 时传入：api_key 为空则用它存的 key
+		Streaming            *bool  `json:"streaming"`              // 省略=流式，与保存 profile 时同一套默认
+		SessionHeaderKey     string `json:"session_header_key"`     // 非空=测试时也带该自定义会话头，值为一次性随机 session id
+		StripHistoryThinking bool   `json:"strip_history_thinking"` // 测试请求同样剥离历史 thinking，与真实运行一致
+		UserAgent            string `json:"user_agent"`             // 非空=测试请求也用这个 UA；空=该 profile 存的值/默认
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -2097,6 +2133,8 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	// 见 TestConnection)。opencode zen 等强制要求 x-opencode-session 的端点，缺了它
 	// 直接 400，必须在测试路径上也带上，否则"对话通、测试 400"。
 	cfg.SessionHeaderKey = req.SessionHeaderKey
+	// 历史 thinking 剥离同样在测试路径上生效：测试必须与真实运行的请求形态一致。
+	cfg.StripHistoryThinking = req.StripHistoryThinking
 	// User-Agent 也照该配置来：测试请求必须和真实运行完全一致，否则会出现
 	// 「测试通过、跑任务 403」——被 WAF 拦默认 UA 的场景正是本字段要解决的。
 	cfg.UserAgent = req.UserAgent
@@ -3387,11 +3425,25 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 
 // deleteFinding removes a finding (findings row + originating exploration node).
 // id is the standalone findings-table id (DTO finding_id).
+// deleteFinding removes a finding (findings row + originating exploration node).
+// 合并主记录守卫（内部版 v0.12.64 取长，批六 A9）：仍有已合并来源（duplicate 源）
+// 的记录直接删会留下「duplicate + merged_into_id 悬空」的僵尸行——列表/统计/导出
+// 全过滤 duplicate，之后永远找不回。默认 409 要求确认；include_merged=1 才连同
+// 源记录及来源节点一起删。
 func (s *Server) deleteFinding(w http.ResponseWriter, r *http.Request) {
 	id := int64(atoiDefault(r.PathValue("id"), 0))
 	if id <= 0 {
 		writeErr(w, 400, "bad finding id")
 		return
+	}
+	includeMerged := r.URL.Query().Get("include_merged") == "1"
+	if !includeMerged {
+		var srcCount int
+		if err := s.m.pg.QueryRow(`SELECT count(*) FROM findings
+WHERE merged_into_id=$1 AND status='duplicate'`, id).Scan(&srcCount); err == nil && srcCount > 0 {
+			writeErr(w, 409, fmt.Sprintf("该记录已合并 %d 条来源记录：直接删除会留下不可见的僵尸行。确认要连源头一起删除时，请求加 include_merged=1。", srcCount))
+			return
+		}
 	}
 	n, err := s.m.pg.DeleteFinding(id)
 	if err != nil {
@@ -3401,6 +3453,16 @@ func (s *Server) deleteFinding(w http.ResponseWriter, r *http.Request) {
 	if n == 0 {
 		writeErr(w, 404, "finding not found")
 		return
+	}
+	if includeMerged {
+		// 连带删除指向本记录的 duplicate 源（含来源节点），不留僵尸行。
+		if _, err := s.m.pg.Exec(`DELETE FROM exploration_nodes WHERE id IN (
+SELECT node_id FROM findings WHERE merged_into_id=$1 AND status='duplicate')`, id); err != nil {
+			log.Printf("[findings] task 合并源节点清理失败 id=%d: %v", id, err)
+		}
+		if _, err := s.m.pg.Exec(`DELETE FROM findings WHERE merged_into_id=$1 AND status='duplicate'`, id); err != nil {
+			log.Printf("[findings] 合并源记录清理失败 id=%d: %v", id, err)
+		}
 	}
 	writeJSON(w, 200, map[string]any{"deleted": true, "id": id})
 }
@@ -4380,11 +4442,12 @@ func (s *Server) settingsPayload() map[string]any {
 		"task_concurrency_enabled": concOn,    // 任务并发上限开关(默认关)
 		"task_concurrency_limit":   concLimit, // 同时运行任务上限(开启后默认5)
 		// 任务自动收尾（v0.5.0）：连续无新增 / 覆盖率达标 / 最大规划轮数。
-		"auto_finish_enabled":      af.Enabled,
-		"auto_finish_idle_rounds":  af.IdleRounds,
-		"auto_finish_min_rounds":   af.MinRounds,
-		"auto_finish_coverage_pct": af.CoveragePct,
-		"auto_finish_max_rounds":   af.MaxRounds,
+		"auto_finish_enabled":            af.Enabled,
+		"auto_finish_idle_rounds":        af.IdleRounds,
+		"auto_finish_min_rounds":         af.MinRounds,
+		"auto_finish_coverage_pct":       af.CoveragePct,
+		"auto_finish_max_rounds":         af.MaxRounds,
+		"auto_finish_extend_on_progress": af.ExtendOnProgress, // v0.12.71 取长：max 到点后仍有产出则延长（默认开）
 		// 派发节流（v0.4.68）：本轮新增上限阈值；串行前置闸门默认关。
 		"intent_queue_limit":   intentQueueLimitFromPG(s.m.pg),
 		"intent_requires_gate": intentRequiresGateFromPG(s.m.pg),
@@ -4524,6 +4587,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		AutoFinishMinRounds  *int  `json:"auto_finish_min_rounds"`
 		AutoFinishCoverage   *int  `json:"auto_finish_coverage_pct"`
 		AutoFinishMaxRounds  *int  `json:"auto_finish_max_rounds"`
+		// v0.12.71 取长（批七 A14）：轮数到点后近窗口仍有新产出则延长上限（硬上限=配置×3）。
+		AutoFinishExtendOnProgress *bool `json:"auto_finish_extend_on_progress"`
 		// 意图级软预算（v0.4.28）：单意图 token 上限，500k–20M。
 		IntentBudgetEnabled *bool   `json:"intent_budget_enabled"`
 		IntentBudgetTokens  *int    `json:"intent_budget_tokens"`
@@ -4739,6 +4804,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutoFinishMaxRounds, strconv.Itoa(*req.AutoFinishMaxRounds)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.AutoFinishExtendOnProgress != nil {
+		if err := s.m.pg.SetBool(settingAutoFinishExtendOnProgress, *req.AutoFinishExtendOnProgress); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

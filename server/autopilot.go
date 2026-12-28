@@ -7,7 +7,7 @@ package server
 //  2. 停滞看门狗：本文件每 60s 扫一次「自主推进中」的任务，长时间无进展就唤醒 planner 重规划，
 //     连续无进展则延长 deadline（次数落库、有上限）；
 //  3. 完成优先：auto_finish 的 idle/coverage 判据对 autopilot 任务不生效（见 auto_finish.go），
-//     只有 goal_met 与 auto_rounds（成本硬上限）能收尾。
+//     只有 goal_met 能自然收尾；auto_rounds（成本硬上限）与 timeout（延长用尽）不受抑制照常收尾。
 //
 // 关键事实（避免踩坑）：
 //   - engine.LastActivity 会被 planner 心跳（≥600s 一轮）刷新，不能用来判断停滞；
@@ -145,6 +145,11 @@ func (e *Engine) autopilotTick(now time.Time) {
 		if !e.Started(id) || e.IsDeleting(id) || e.isSettling(id) {
 			continue
 		}
+		// 停滞看门狗跳过暂停/排队任务（内部版 v0.12.69 取长，批六 A13）：暂停期间
+		// 不写停滞活动与 autopilot_events（否则恢复后挂着一段虚假停滞史）。
+		if t.lifecycleSnapshot().Paused {
+			continue
+		}
 		inflight := e.inflightCount(id) > 0 || e.ActiveLLMCalls(id) > 0
 		if !st.Unmet() { // 目标已全部达成：看门狗退场
 			e.autoTrack.Delete(id)
@@ -241,15 +246,22 @@ func (e *Engine) tryAutopilotExtend(t *Task, cfg autopilotConfig) bool {
 }
 
 // suppressAutopilotSettle 判断某收尾原因是否应被自主推进抑制。
-// 只抑制「没进展」类判据；goal_met / timeout（延长用尽）照旧。
+// 只抑制「没进展」类判据（auto_idle / auto_coverage）；goal_met /
+// timeout（延长用尽）/ manual_finish / auto_rounds 照旧。
+// auto_rounds 是成本硬上限（内部版 #106 实测：目标不可达成且无 deadline 的
+// autopilot 任务曾跑 4 小时、约 8 亿 input token 仍不自然结束——把它当软约束
+// 继续抑制会让任务无限烧 LLM。需要完全不设上限时把 auto_finish_max_rounds 设 0）。
 func suppressAutopilotSettle(t *Task, reason string) bool {
 	if t == nil || !t.AutopilotEnabled() {
 		return false
 	}
+	if reason == "manual_finish" {
+		// 人工显式结束（内部版 v0.12.66 取长）：运营者的收口指令不受自主推进抑制，
+		// 否则目标被外部条件阻塞时任务永不终态、无限烧 LLM。
+		return false
+	}
 	switch reason {
-	case "auto_idle", "auto_coverage", "auto_rounds":
-		// auto_rounds 是「规划轮数上限」成本硬上限。不达目的不罢休模式下它同样
-		// 不该收尾——用户明确要求没有预算/套现上限，只有真正穷尽才结束。
+	case "auto_idle", "auto_coverage":
 		return true
 	}
 	return false

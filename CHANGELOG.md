@@ -2,6 +2,78 @@
 
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [Unreleased]
+
+### agent：空转收场估计器 kalman 改为默认开启
+
+- **默认翻转**：`ZRECO_IDLESTOP_ESTIMATOR` 未设时由 legacy 改为 **kalman**（0.4.141
+  引入的 Beta-Bernoulli 产出率估计器）；只有显式写 `legacy` 才退回「连续无写回
+  轮数 + 手工价值分」判据，空白/未知值一律按默认。**行为变化**：升级后所有 worker
+  run 的空转收场判定走后验上界——新鲜方向仍在第 3 个干步收场（反应速度与
+  legacy 对齐），有产出的方向按后验自动延长耐心，失败工具按删失处理（不折入
+  「无产出」，连续失败仍由失败断路器收）；每个意图 run 结束把 α/β/观测数写进
+  `exploration_nodes.payload.kalman`（重派续接不归零），`graph_overview` 的意图行
+  带 `kalman_mean`/`kalman_obs`。
+- 依据与口径（沿用 0.4.141 的回放）：318 条有判定的真实 worker trace 里 308 条
+  两机制判定点一致；6 条 legacy 会错杀的方向合计 19 次真实写回得以保留，21 条
+  kalman 收得更早（其中 6 条判定后仍有写回，约 2% 的轻微提前风险）。回放数据由
+  legacy 的 nudge 塑形，属机制级反事实而非 A/B；默认开启后的收场日志才是真正的
+  校准数据，滤波器参数仍是保守初值。
+- 回退：`ZRECO_IDLESTOP_ESTIMATOR=legacy`（走 envcompat，旧前缀同样认）。
+- 装配层守门测试：`TestIdleStopEstimatorEnvSwitch`（未设/显式 kalman/大小写与
+  首尾空白不敏感的 legacy/未知值落默认）、`TestIntentEstimatorDefaultsToKalman`
+  （默认必须落到 intentEstimator 的返回值上，legacy 返回 nil,nil）。
+
+### 上游同步：后端随上游更新（上游 v0.4.142–v0.4.145 + 未发版的批五/六/七）
+
+本仓库的源码基线是上游 v0.4.139，这次把上游此后的**后端**改动一次性并进来（以
+v0.4.139 为合并基的三方合并）。web、截图、i18n 语言包不同步：本仓库前端已整体
+改版，与上游的英文 UI 键化（PR #164）没有合并基础。新后端接口（人工结束/恢复
+续跑、autopilot 事件时间线、收尾原因码展示）在本仓库前端暂无对应页面。
+
+**能力修复与提效**（上游「能力专项」，起因见并入的 `docs/能力倒退调查-2026-12-16.md`
+与 `docs/能力对照实验-DVWA-2026-12-16.md`：提示词肥大 + 元工具开销让 DVWA 对照
+实验稳定缺 Blind SQLi / Weak Session IDs、单请求效率 -42%）
+- **idle-stop 防盲拦**：prevent 态放行整理性只读查询（`idleStopReadonlyTools`
+  白名单 26 项；上游 Kali 取证实测曾被盲拦约 150 次，模型拿不到上下文只能
+  空手收场）。legacy 与 kalman 两种估计器都受益。
+- **planner 提示词瘦身**：`plannerDefaultTmpl` 8645 → 3829 字符（25 项行为锚点
+  全保留，删版本标注与同义反复）；内置提示词随版本自动下发，手改过的不动。
+- **预算临期收尾**：任务最后 1/4 墙钟给 planner/worker 分别注入收尾提示
+  （剩余 ≤5 分钟时 planner 派 1–3 条快验意图、不开新链）；**目标模块覆盖核对**
+  （goal_coverage，从目标文本提取点名的漏洞模块、每轮列出缺口）；弱键与语义
+  重复候选回执；新增 planner 工具 `merge_findings`（合并已落库的重复漏洞，
+  reason 必填留审计）。
+- **省 token 三件套**：LLM 历史 thinking 剥离开关（`strip_history_thinking`，
+  仅 anthropic 格式，opencode-go 预设默认开、官方 API 默认关）；`node_detail`
+  单串超 6KB 截断；`list_findings` 分页（默认 20 条）；opencode-go 预设压缩窗口 96K。
+- **扫描限速放宽到均衡档**：ffuf `-t 30 -rate 50`、nuclei `-rate-limit 50`、
+  feroxbuster `-rate-limit 50`、gobuster `--delay 100ms`。
+
+**收尾与恢复**
+- **收尾闸门**：非超时收尾先写回——收尾期拦命令/探测类工具、放行写回/只读/
+  落盘，被拦 6 次或工具 40 次有界取消。
+- **收尾原因码** `tasks.terminal_reason`（manual_finish/auto_rounds/budget/…）随
+  终态一次写入；`POST /api/tasks/{id}/finish` 人工结束任务；`POST /api/tasks/{id}/reopen`
+  从终态恢复续跑（`reopen_count`，进度/漏洞/资产全保留、预算重置）。
+- auto_rounds 有产出则延长（`auto_finish_extend_on_progress`，默认开，硬上限为
+  配置×3）；拆解分层重试（总窗 8 分钟、单次 2 分钟）；goals 约束抽取修正
+  （「禁止 DoS」不再被抽成整站 deny）；约束增删改运行时同步到运行中 worker；
+  reporter 单轮输出下限 16K。
+
+**稳定性**
+- **回合安全网**：内置 worker/planner 的 `max_turns` 由 0（不限）一次性迁移为
+  300 / 48（`agents_max_turns_depth_v1`；只动仍为 0 的内置行，Agent 管理里可改回
+  0）；回合预算提醒（60 轮零写回「先写回再继续」、92% 临期收尾，每意图至多 4 次）。
+- 套餐窗口熔断（从 429/402 正文解析重置时间、熔断到重置点）+ 故障分层（只有真实
+  额度/鉴权耗尽才写 `llm_quota_exhausted`）；SSE 提交前缓冲；响应头阶段超时；
+  聊天循环守卫；漏洞编号撞号修复（FindingRef 三口径，歧义时拒绝写入）；
+  auto_rounds 硬上限恢复；复测结论闸门；已批准域名解析出的 IP 不再被误隔离。
+
+**本仓库策略保留（未随上游改）**：`scope_auto_approve` 缺省仍为 covered（上游
+公开版为 all）；`agent_traffic_binding` 缺省仍为开；S 系列范围控制里的迭代中断
+fail-closed 检查（`rows.Err()`）保留。
+
 ## [0.4.142] - 2026-12-24
 
 ### 修复：install.sh 多字节变量展开崩溃 + 镜像构建原生双架构
@@ -1486,7 +1558,6 @@ S2a=469ce3de），适配公开版底座：跨任务出口闸（`scope_egress_gat
   归档置空/恢复不回填、Handler 401/404/200(built=false/built=true) 与
   schema 不兼容降级、`taskCols` 不含回执列、UA 常量一致性。
 
-## [Unreleased]
 ### 变更：全链路页重构为清单与关系图两种读法
 
 - 装配链页重写：一个模型（`web/src/lib/chain-model.ts`）两种读法（清单 / 关系图）加常驻

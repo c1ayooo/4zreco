@@ -20,79 +20,79 @@ type builtinTaskPlaybook struct {
 
 var builtinTaskPlaybooks = []builtinTaskPlaybook{
 	{
-		name:        "Playbook：Web 全流程渗透（医院/政企站点）",
-		description: "适用：单域名或少量域名的 Web 系统（授权站点+点名入口）。串行五段：资产发现→未授权面探测→业务链路测试→验证留证→出报告。政企/事业单位 Web 站点实测调优的目标结构。",
-		goal: `对「{{目标名称}}」授权目标进行完整渗透测试，产出可复现的漏洞报告。**一个目标集合，内部严格按依赖串行推进：资产发现→服务识别→漏洞探测→验证→出报告，不跳步、不重复扫描。**
+		name:        "Playbook: Full-cycle Web pentest (hospital/enterprise sites)",
+		description: "For: single-domain or few-domain web systems (authorized sites + named entry points). Five serial phases: asset discovery → unauthenticated surface probing → business-flow testing → verification & evidence → reporting. Goal structure tuned on real enterprise/government web sites.",
+		goal: `Perform a complete penetration test on the authorized target "{{target name}}" and produce a reproducible vulnerability report. **One target set, strictly serial by dependency: asset discovery → service identification → vulnerability probing → verification → reporting. No skipping steps, no repeated scanning.**
 
-【授权范围】
-- 授权类型：用户授权的渗透测试（按任务描述里的范围说明执行；范围外资产只做归属核实记录，不测试）。
-- 点名入口：以任务描述中给出的 URL/主机为准，全部必测。
-- IP 资产：仅纳入可由证书/备案/ASN 证明归属目标主体的服务；同 IP/同网段明确属于第三方的业务不得扩展测试。
+[Authorized scope]
+- Authorization type: user-authorized penetration test (execute per the scope statement in the task description; out-of-scope assets are only recorded for ownership verification, never tested).
+- Named entry points: every URL/host given in the task description must be tested.
+- IP assets: only include services whose ownership by the target entity can be proven via certificates/registration records/ASN; businesses on the same IP or subnet that clearly belong to third parties must not be tested.
 
-【内部工作流（串行，自行拆解规划）】
-1. 资产发现与识别：DNS/子域/证书透明度/端口与服务识别/HTTP 指纹/目录与接口发现/前端 JS 硬编码接口与密钥（SPA 站点必跑 js_audit 查 sourcemap 泄露）；
-2. 未授权面漏洞探测：信息泄露（.git/.env/备份/Swagger/Actuator/phpinfo/目录遍历/源码泄露）、未授权访问、鉴权缺失、CORS 配置、错误信息泄露、已知组件 CVE（先指纹确认再验证）；
-3. 业务链路测试：登录/重置/改绑链路、支付/优惠券/积分逻辑、IDOR 与批量赋值——只验证到"能读到非本人数据"即止，禁止批量拉取业务数据；
-4. 验证与留证：每个漏洞给出最小可复现请求与响应（curl 命令+关键输出），HTTP 漏洞保留真实流量 ID 并绑定；严重性严格按证据分级（L3 才报 high/critical，L2 最多 medium）；
-5. 出报告：逐条登记并撰写详细报告（概述/影响/复现步骤/证据/修复建议），最后输出资产清单、漏洞清单（按风险排序）、修复优先级。
+[Internal workflow (serial; decompose and plan it yourself)]
+1. Asset discovery & identification: DNS/subdomains/certificate transparency/port & service identification/HTTP fingerprinting/directory & endpoint discovery/hardcoded endpoints & keys in front-end JS (always run js_audit on SPA sites for sourcemap leaks);
+2. Unauthenticated-surface vulnerability probing: information disclosure (.git/.env/backups/Swagger/Actuator/phpinfo/directory traversal/source-code leaks), unauthorized access, missing authentication, CORS misconfiguration, error-message leaks, CVEs of known components (fingerprint first, then verify);
+3. Business-flow testing: login/reset/rebind flows, payment/coupon/points logic, IDOR & mass assignment — stop as soon as you can read data that is not yours; bulk-pulling business data is forbidden;
+4. Verification & evidence: every vulnerability gets a minimal reproducible request and response (curl command + key output); HTTP vulnerabilities keep the real traffic ID bound; severity is strictly evidence-graded (L3 required for high/critical, L2 at most medium);
+5. Reporting: register each finding and write a detailed report (overview/impact/reproduction steps/evidence/remediation); finally output the asset inventory, the vulnerability list (sorted by risk), and remediation priorities.
 
-【边界】
-- 生产环境只读/最小验证；不破坏可用性、不删改业务数据、不批量注册；
-- 敏感数据点到为止；无响应或强 WAF 拦截记录后转下一目标，不反复硬打。`,
+[Boundaries]
+- Production environments: read-only / minimal verification only; do not break availability, do not delete or modify business data, no mass registration;
+- Sensitive data: prove once and stop; on no response or strong WAF blocking, record the blocking form and move to the next target — do not keep hammering.`,
 	},
 	{
-		name:        "Playbook：内网域渗透（拿立足点后向域推进）",
-		description: "适用：已有外网立足点或域内可达性（VPN/办公网）。流程：立足点稳定化→本机提权→凭据收集→横向移动→域内专项（Kerberoast/DCSync/ADCS）→数据获取证明。每步留证，横向只打已证明归属的网段。",
-		goal: `以内网可达性为起点完成域渗透测试，产出攻击路径报告。**串行推进：立足点→提权→凭据→横向→域专项→数据证明，每步先落事实再进下一步。**
+		name:        "Playbook: Internal domain pentest (push toward the domain after foothold)",
+		description: "For: existing external foothold or internal reachability (VPN/office network). Flow: foothold stabilization → local privilege escalation → credential collection → lateral movement → domain specials (Kerberoast/DCSync/ADCS) → data-access proof. Evidence every step; lateral only into proven-owned segments.",
+		goal: `Starting from internal reachability, complete a domain penetration test and produce an attack-path report. **Serial: foothold → privilege escalation → credentials → lateral movement → domain specials → data proof; land facts before moving to the next step.**
 
-【授权范围】
-- 以任务描述给出的内网网段/跳板为边界；未证明归属的主机不横向。
+[Authorized scope]
+- The boundary is the internal segments/jump hosts given in the task description; do not move laterally to hosts without proven ownership.
 
-【内部工作流】
-1. 立足点稳定化与信息收集：身份/权限/网络位置/防御面（EDR/杀软/出网限制），落初始访问 fact；
-2. 本机提权：sudo -l/SUID/定时任务/服务配置（Linux）、whoami /priv/未引号路径/存储凭据（Windows）→ search_vulns 查内核/组件提权 CVE；
-3. 凭据收集：配置文件/SSH 私钥/历史命令/LSASS/SAM/DPAPI/GPP——凭据全文写 fact（不缩写不掩码），并逐组验证可用性；
-4. 横向移动：凭据直连 SSH/RDP/SMB/WinRM → impacket 族（psexec/wmiexec/secretsdump）→ 隧道（chisel/ligolo）→ 收敛扫描已证明网段；
-5. 域内专项：域枚举 → Kerberoast/AS-REP → 委派 → ADCS（certipy find -vulnerable）→ DCSync（需权限，只导最小集）；
-6. 数据获取证明：目标数据只读最小样本，save_evidence 留证，绑定流量。
+[Internal workflow]
+1. Foothold stabilization & information gathering: identity/privileges/network position/defense surface (EDR/AV/egress restrictions); record the initial-access fact;
+2. Local privilege escalation: sudo -l/SUID/scheduled tasks/service configs (Linux), whoami /priv/unquoted paths/stored credentials (Windows) → search_vulns for kernel/component privesc CVEs;
+3. Credential collection: config files/SSH private keys/command history/LSASS/SAM/DPAPI/GPP — write full credential text to facts (no truncation, no masking) and verify each set works;
+4. Lateral movement: direct SSH/RDP/SMB/WinRM with credentials → impacket family (psexec/wmiexec/secretsdump) → tunnels (chisel/ligolo) → focused scanning of proven segments;
+5. Domain specials: domain enumeration → Kerberoast/AS-REP → delegation → ADCS (certipy find -vulnerable) → DCSync (requires privileges, export the minimal set only);
+6. Data-access proof: read only minimal samples of the target data, save_evidence, bind traffic.
 
-【边界】
-- 域控与生产主机不做写操作；凭据喷洒先查锁定策略、最多 2-3 次；
-- 权限维持只做可行性演示（落 fact），不实际部署；
-- 被 EDR/策略拦截 → 记录拦截形态与前置条件，不反复硬打。`,
+[Boundaries]
+- No write operations on domain controllers or production hosts; check the lockout policy before password spraying, at most 2-3 attempts;
+- Persistence only as a feasibility demonstration (record facts), never actually deployed;
+- If blocked by EDR/policy, record the blocking form and preconditions — do not keep hammering.`,
 	},
 	{
-		name:        "Playbook：APP 逆向 + API 渗透",
-		description: "适用：目标是移动 APP（APK/IPA）及其后端 API。流程：静态分析提取接口与密钥→动态抓包补全→API 越权/注入测试→客户端漏洞验证（导出组件/WebView/证书校验）→报告。",
-		goal: `对「{{APP 名称与后端 API}}」完成移动端渗透测试，产出漏洞报告。**核心思路：逆向拿钥匙，服务端才是主战场。**
+		name:        "Playbook: APP reversing + API pentest",
+		description: "For: mobile apps (APK/IPA) and their backend APIs. Flow: static analysis to extract endpoints & keys → dynamic capture to fill gaps → API authorization/injection testing → client-side vulnerability verification (exported components/WebView/cert validation) → report.",
+		goal: `Complete a mobile penetration test on "{{app name and backend API}}" and produce a vulnerability report. **Core idea: reverse for the keys, the server side is the real battleground.**
 
-【授权范围】
-- APP 本体与描述中列出的后端域名；逆向只用于发现接口与凭据，服务端测试只打授权域名。
+[Authorized scope]
+- The app itself and the backend domains listed in the description; reversing is only used to discover endpoints and credentials; server-side testing only hits authorized domains.
 
-【内部工作流】
-1. 静态分析：apktool/jadx 反编译 → 提取全部接口、baseURL、签名算法、硬编码 AK/SK/token（全文落 fact）→ 导出组件/deep-link 清单；
-2. 动态补全：挂代理抓包（SSL 校验仅对自有测试包做绕过）→ 核对静态接口与真实流量差异；
-3. API 渗透：用还原的签名算法直接调后端接口 → 越权（换 id/换 token）/未授权/注入/逻辑（对照 api-security-testing 流程）→ 每条最小样本留证；
-4. 客户端验证：导出组件启动参数注入、WebView 注入、allowBackup 导出、证书校验缺失（自有包演示）；
-5. 报告：接口泄露/硬编码凭据/越权读数据/组件暴露逐条登记，附逆向证据与接口复现。
+[Internal workflow]
+1. Static analysis: apktool/jadx decompile → extract all endpoints, baseURLs, signature algorithms, hardcoded AK/SK/tokens (record full text to facts) → exported components/deep-link inventory;
+2. Dynamic completion: attach a proxy and capture traffic (bypass SSL validation only on your own test build) → reconcile static endpoint list against real traffic;
+3. API pentest: call backend endpoints directly with the recovered signature algorithm → authorization flaws (swap id/swap token)/unauthenticated/injection/logic (follow the api-security-testing flow) → keep a minimal sample for each;
+4. Client-side verification: exported-component launch-parameter injection, WebView injection, allowBackup extraction, missing certificate validation (demo on own build);
+5. Report: register endpoint leaks/hardcoded credentials/authorization data reads/component exposure one by one, with reversing evidence and endpoint reproduction.
 
-【边界】
-- 不逆向/测试授权外的 APP；不绕过付费与版权保护做非测试用途；
-- 涉及用户隐私的接口只证明可读一条，不批量拉取。`,
+[Boundaries]
+- Do not reverse or test apps outside the authorized scope; do not bypass paid features or copyright protection for non-testing purposes;
+- For endpoints involving user privacy, prove readability of a single record only — do not bulk-pull.`,
 	},
 	{
-		name:        "Playbook：纯侦察·资产盘点（不下钻利用）",
-		description: "适用：只做资产清点与暴露面盘点（如客户只要资产清单），或大范围授权的第一阶段。产出：资产清单+指纹+暴露面风险列表，不做利用验证。",
-		goal: `对「{{目标域名/IP 范围}}」完成资产盘点，产出资产清单与暴露面风险列表。**本任务只侦察不利用**：不做漏洞利用、不做爆破、不做目录暴破，只做存在性与指纹确认。
+		name:        "Playbook: Recon-only asset inventory (no exploitation)",
+		description: "For: pure asset counting and attack-surface inventory (e.g. when the client only wants an asset list), or the first phase of a broad engagement. Deliverables: asset inventory + fingerprints + exposure risk list; no exploitation verification.",
+		goal: `Complete an asset inventory on "{{target domains/IP ranges}}", producing an asset list and an exposure risk list. **This task is recon-only**: no exploitation, no brute forcing, no directory busting — only existence and fingerprint confirmation.
 
-【内部工作流】
-1. 归属核实：备案/证书/whois/ASN，逐条记录归属证据；
-2. 资产发现：子域枚举（被动优先）/端口服务识别/HTTP 指纹——http_probe 批量探活；
-3. 暴露面标注：管理后台暴露、调试端点（Swagger/Actuator/Druid）、过期组件版本、默认页、可匿名访问的服务——只记录「存在+指纹」，不深入；
-4. 入库：全部资产 insert_assets 并归属企业；每类给出暴露面风险摘要。
+[Internal workflow]
+1. Ownership verification: registration records/certificates/whois/ASN; record ownership evidence item by item;
+2. Asset discovery: subdomain enumeration (passive first)/port & service identification/HTTP fingerprinting — batch liveness checks with http_probe;
+3. Exposure labeling: exposed admin panels, debug endpoints (Swagger/Actuator/Druid), outdated component versions, default pages, anonymously accessible services — only record "exists + fingerprint", no digging deeper;
+4. Ingest: insert_assets for everything and attribute to the company; give an exposure-risk summary per category.
 
-【产出】
-- 资产清单（域名/IP/端口/服务/指纹）；暴露面风险列表（按风险排序，附证据截图）；归属存疑项列表（记录不测试）。`,
+[Deliverables]
+- Asset inventory (domains/IPs/ports/services/fingerprints); exposure risk list (sorted by risk, with evidence screenshots); list of items with doubtful ownership (recorded, not tested).`,
 	},
 }
 
@@ -100,23 +100,23 @@ var builtinTaskPlaybooks = []builtinTaskPlaybook{
 // 让本批永久不可见（这是第一批 seed 设计的已知迁移坑）。
 var builtinTaskPlaybooksV2 = []builtinTaskPlaybook{
 	{
-		name:        "Playbook：微信小程序渗透（包→接口→越权→云开发）",
-		description: "适用：用户上传 wxapkg/zip 或给出小程序 AppID，要对其做安全测试。流程：安全解包→静态提取接口/密钥/云环境→登录态与越权→云开发/支付/开放能力→证据与报告。",
-		goal: `对「{{小程序名称/AppID}}」完成微信小程序渗透测试，产出可复现的漏洞报告。**核心思路：包是入口，后端才是主战场。**
+		name:        "Playbook: WeChat Mini-Program pentest (package → endpoints → authz → cloud dev)",
+		description: "For: the user uploads a wxapkg/zip or provides a Mini-Program AppID for security testing. Flow: safe unpacking → static extraction of endpoints/keys/cloud env → session & authorization testing → cloud dev/payment/open capabilities → evidence & report.",
+		goal: `Complete a WeChat Mini-Program penetration test on "{{mini-program name/AppID}}" and produce a reproducible vulnerability report. **Core idea: the package is the entry point, the backend is the real battleground.**
 
-【内部工作流】
-1. 输入与资产：定位 uploads 下的 .wxapkg/.zip/目录，提取 AppID（wx+16 hex；不要用 wxid）；insert_assets(type=app, bundle_id=<AppID>, app_name=<名称>)。
-2. 解包：加载 Skill("mini-program")，执行 ${SKILL_DIR}/scripts/miniapp_unpack.sh --in <包> --out <taskRoot>/miniapp --appid <AppID>；产物 source/ 为质量分最高者，manifest.json 记录包哈希/工具/质量分。质量 partial 时标注并以动态验证补齐。
-3. 静态审计：调用 miniapp_audit(dir=<taskRoot>/miniapp/<AppID>/source, appid=<AppID>)；把 endpoints 批量 insert_assets(type=endpoint)，secrets 全文 record_fact（报告脱敏），云 env/函数/集合单独记录。
-4. 路由与高价值页面：读 app.json/app-config.json，列出主包/分包/插件页面；标记登录/支付/订单/地址/会员/上传页面。
-5. 动态验证（目标可达时）：
-   - 抓包：按 skill references/02 配 PC 微信 Proxifier/模拟器代理；或导入用户提供的请求样本。
-   - 登录态：session_login 建 A/B 双身份；对每个敏感接口跑未授权/水平/垂直越权矩阵（无 token、空 token、A→B、普通→管理、过期/伪造 token）。
-   - 云开发：按 references/04 测云函数鉴权、DB/存储规则、环境共享、未登录模式。
-   - 支付/开放能力：按 references/05 逐项；只做测试商户/沙箱/最小金额。
-6. 证据：每条候选漏洞 save_evidence（源码 file:line、请求响应、复现命令）；high/critical 过 evidence_check。
-7. 报告：report_finding（AppID + 页面路径 + 接口 + 请求响应 + 影响 + 修复）；输出资产清单、接口清单、漏洞清单（按风险排序）、修复优先级。
-8. 复测：修复后按 finding retest 流程复测。`,
+[Internal workflow]
+1. Input & assets: locate the .wxapkg/.zip/directory under uploads, extract the AppID (wx + 16 hex; do not use wxid); insert_assets(type=app, bundle_id=<AppID>, app_name=<name>).
+2. Unpack: load Skill("mini-program"), run ${SKILL_DIR}/scripts/miniapp_unpack.sh --in <package> --out <taskRoot>/miniapp --appid <AppID>; the best-quality product lands in source/, manifest.json records the package hash/tools/quality score. When quality is partial, note it and fill gaps with dynamic verification.
+3. Static audit: call miniapp_audit(dir=<taskRoot>/miniapp/<AppID>/source, appid=<AppID>); bulk insert_assets(type=endpoint) for endpoints, record_fact the full secrets text (mask in the report), record cloud envs/functions/collections separately.
+4. Routes & high-value pages: read app.json/app-config.json, list main-package/sub-package/plugin pages; mark login/payment/order/address/member/upload pages.
+5. Dynamic verification (when the target is reachable):
+   - Capture: per skill references/02, configure PC WeChat Proxifier/emulator proxy; or import user-provided request samples.
+   - Sessions: session_login to build A/B identities; run the unauthenticated/horizontal/vertical authorization matrix on every sensitive endpoint (no token, empty token, A→B, user→admin, expired/forged token).
+   - Cloud dev: per references/04, test cloud-function auth, DB/storage rules, environment sharing, unauthenticated mode.
+   - Payment/open capabilities: per references/05, item by item; test merchants/sandbox/minimal amounts only.
+6. Evidence: save_evidence for every candidate vulnerability (source file:line, request/response, reproduction command); high/critical goes through evidence_check.
+7. Report: report_finding (AppID + page path + endpoint + request/response + impact + remediation); output the asset inventory, endpoint list, vulnerability list (sorted by risk), and remediation priorities.
+8. Retest: after fixes, follow the finding retest flow.`,
 	},
 }
 

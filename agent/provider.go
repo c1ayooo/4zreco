@@ -10,6 +10,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -18,6 +20,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Autumn-27/norma/agentcore"
@@ -83,6 +86,13 @@ type Config struct {
 	// OpenAI 推理模型(o 系列/GPT-5)只认后者,收到 max_tokens 会直接报
 	// unsupported_parameter;而多数兼容网关只认前者,故不做自动推断,交由用户按端点选。
 	MaxTokensField string
+	// StripHistoryThinking 剥离请求历史里的 thinking 块（仅 anthropic 格式生效）。
+	// Anthropic 官方 API 在工具循环里要求回传 thinking 块;但 DeepSeek/Zen 网关等
+	// 第三方 anthropic 兼容端点既不要求也不使用它们——实测长会话里被重放的
+	// thinking 占输入 token 的 40% 以上（docs/能力对照实验-DVWA-2026-12-16.md）,
+	// 剥掉是纯收益。默认 false（保持官方协议语义）,由 profile/预设按端点开启。
+	StripHistoryThinking bool
+
 	// SessionHeaderKey,非空时,让每次 LLM 请求带上一个自定义 HTTP 头,头名为该值、
 	// 头值为【当前会话的 session id】(chat 会话=conv-<id>,worker=exp<x>-worker-i<intent>
 	// 等,见 WorkerSessionID)。用于某些按 session-id 头做提示缓存/粘性路由的网关。
@@ -335,7 +345,8 @@ func (c Config) Provider() string {
 // limiter lives on the single provider instance — so planner + all workers +
 // main agent (which share this provider) are bounded by one shared rate limit.
 func (c Config) NewProvider() (llm.Provider, error) {
-	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey, c.UserAgent)
+	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey, c.UserAgent,
+		c.Format == llm.FormatAnthropic && c.StripHistoryThinking)
 	if err != nil {
 		return nil, err
 	}
@@ -433,6 +444,20 @@ type quotaAwareTransport struct {
 	// userAgent, when non-empty, replaces the request's User-Agent header. Empty
 	// keeps the SDK/Go default. See Config.UserAgent.
 	userAgent string
+	// stripHistoryThinking, when true, rewrites the anthropic request body to
+	// drop replayed thinking blocks from message history. Only wired for
+	// anthropic-format providers — OpenAI-family formats carry reasoning
+	// differently and are left untouched. See Config.StripHistoryThinking.
+	stripHistoryThinking bool
+	// headerTimeout overrides llmResponseHeaderTimeout for tests (0 = setting).
+	headerTimeout time.Duration
+}
+
+func (t quotaAwareTransport) responseHeaderTimeout() time.Duration {
+	if t.headerTimeout > 0 {
+		return t.headerTimeout
+	}
+	return llmResponseHeaderTimeout()
 }
 
 func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -452,16 +477,71 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 			req.Header.Set(t.sessionHeaderKey, sid)
 		}
 	}
+	// History-thinking strip: rewrite the request body so replayed thinking
+	// blocks never leave the process. Applied before the capture snapshot, so
+	// the recorder shows exactly what the gateway receives. See
+	// Config.StripHistoryThinking for why this is opt-in.
+	if t.stripHistoryThinking {
+		if stripped, ok := stripHistoryThinkingBody(req); ok {
+			req = stripped
+		}
+	}
 	// When LLM recording is on, the Recorder puts a Capture on the context so the
 	// raw wire bodies can be persisted. This is the only layer that still sees
 	// them: norma builds the request body internally and decodes the SSE response
 	// before either reaches the recorder.
+	// When LLM recording is on, the Recorder puts a Capture on the context so the
+	// raw wire bodies can be persisted. This is the only layer that still sees
+	// them: norma builds the request body internally and decodes the SSE response
+	// before either reaches the recorder.
+	// 响应头超时（内部版 v0.12.70 取长，批七 A6）：网关收连不回头时挂在 run
+	// deadline（数小时）——CAS 计时器把「超时」与「响应已到」互斥，响应头返回后
+	// 立即解除。超时作为 failover-eligible 的传输错误返回。
+	var (
+		headerCancel  context.CancelFunc
+		headerTimer   *time.Timer
+		headerTimeout time.Duration
+		headerFired   atomic.Bool
+	)
+	if d := t.responseHeaderTimeout(); d > 0 {
+		headerTimeout = d
+		var ctx context.Context
+		ctx, headerCancel = context.WithCancel(req.Context())
+		req = req.WithContext(ctx)
+		headerTimer = time.AfterFunc(d, func() {
+			if headerFired.CompareAndSwap(false, true) {
+				headerCancel()
+			}
+		})
+	}
 	capt := llmrec.CaptureFrom(req.Context())
 	capt.SetRequest(requestBodySnapshot(req))
 
 	resp, err := t.base.RoundTrip(req)
+	timedOut := false
+	if headerTimer != nil {
+		headerTimer.Stop()
+		timedOut = !headerFired.CompareAndSwap(false, true)
+	}
 	if err != nil || resp == nil {
+		if headerCancel != nil {
+			headerCancel()
+		}
+		if headerTimeout > 0 && timedOut {
+			return nil, fmt.Errorf("%w after %s: %v", errLLMResponseHeaderTimeout, headerTimeout, err)
+		}
 		return resp, err
+	}
+	if headerTimeout > 0 && timedOut {
+		_ = resp.Body.Close()
+		if headerCancel != nil {
+			headerCancel()
+		}
+		return nil, fmt.Errorf("%w after %s", errLLMResponseHeaderTimeout, headerTimeout)
+	}
+	// 响应头已返回：解除看门狗 ctx（提前取消会中断流读取），改由 body Close 释放。
+	if headerCancel != nil {
+		resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, cancel: headerCancel}
 	}
 	// Tee rather than read: a 200 is an SSE stream that must keep streaming. The
 	// 429 branch below reads through this wrapper, so its body lands in the
@@ -485,6 +565,122 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return resp, nil
 }
 
+// stripHistoryThinkingBody rewrites the request so replayed thinking blocks are
+// dropped from message history. Returns the rewritten request (ok=true) or the
+// original (ok=false) when the body isn't a rewrite candidate — missing/unreadable
+// body, non-block content, or nothing stripped. norma builds bodies from a
+// *bytes.Reader, so replacing Body+GetBody+Content-Length is safe for the SDK's
+// retry paths (they rebuild via GetBody).
+func stripHistoryThinkingBody(req *http.Request) (*http.Request, bool) {
+	if req.GetBody == nil {
+		return req, false
+	}
+	rc, err := req.GetBody()
+	if err != nil {
+		return req, false
+	}
+	raw, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil || len(raw) == 0 {
+		return req, false
+	}
+	stripped, changed, err := stripThinkingFromAnthropicBody(raw)
+	if err != nil || !changed {
+		return req, false
+	}
+	body := bytes.NewReader(stripped)
+	req.Body = io.NopCloser(body)
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(stripped)), nil
+	}
+	req.ContentLength = int64(len(stripped))
+	return req, true
+}
+
+// stripThinkingFromAnthropicBody removes type=="thinking" blocks from every
+// message in an anthropic /v1/messages body, then drops messages whose content
+// collapses to empty (a thinking-only assistant turn). tool_result pairing is
+// untouched: only assistant turns are ever removed, and a thinking-only turn by
+// definition carries no tool_use. Blocks are handled as raw JSON so text/
+// tool_use/tool_result fields survive byte-for-byte. Returns changed=false when
+// no thinking block existed, so untouched requests keep their original body.
+func stripThinkingFromAnthropicBody(raw []byte) ([]byte, bool, error) {
+	var probe struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, false, err
+	}
+	changed := false
+	kept := make([]json.RawMessage, 0, len(probe.Messages))
+	for _, mraw := range probe.Messages {
+		var m struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if err := json.Unmarshal(mraw, &m); err != nil {
+			return nil, false, err
+		}
+		var blocks []json.RawMessage
+		if err := json.Unmarshal(m.Content, &blocks); err != nil {
+			kept = append(kept, mraw) // string content or unexpected shape — leave as-is
+			continue
+		}
+		inner := make([]json.RawMessage, 0, len(blocks))
+		for _, braw := range blocks {
+			var b struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(braw, &b); err != nil {
+				return nil, false, err
+			}
+			if b.Type == "thinking" {
+				changed = true
+				continue
+			}
+			inner = append(inner, braw)
+		}
+		if len(inner) == 0 {
+			changed = true
+			continue // thinking-only turn collapses away
+		}
+		if len(inner) == len(blocks) {
+			kept = append(kept, mraw) // untouched message keeps its exact bytes
+			continue
+		}
+		content, err := json.Marshal(inner)
+		if err != nil {
+			return nil, false, err
+		}
+		var generic map[string]json.RawMessage
+		if err := json.Unmarshal(mraw, &generic); err != nil {
+			return nil, false, err
+		}
+		generic["content"] = content
+		mout, err := json.Marshal(generic)
+		if err != nil {
+			return nil, false, err
+		}
+		kept = append(kept, mout)
+	}
+	if !changed {
+		return nil, false, nil
+	}
+	var generic map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &generic); err != nil {
+		return nil, false, err
+	}
+	msgs, err := json.Marshal(kept)
+	if err != nil {
+		return nil, false, err
+	}
+	generic["messages"] = msgs
+	out, err := json.Marshal(generic)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
 // requestBodySnapshot copies an outgoing request body without consuming it.
 // norma builds every model request from a *bytes.Reader, so net/http populates
 // GetBody and the copy has no effect on what gets sent.
@@ -504,7 +700,7 @@ func requestBodySnapshot(req *http.Request) string {
 	return string(b)
 }
 
-func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string) (*http.Client, error) {
+func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string, stripHistoryThinking bool) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	proxy = strings.TrimSpace(proxy)
 	if proxy == "" {
@@ -523,7 +719,7 @@ func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string) (*http.Clie
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
-	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey), userAgent: sanitizeUserAgent(userAgent)}}, nil
+	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey), userAgent: sanitizeUserAgent(userAgent), stripHistoryThinking: stripHistoryThinking, headerTimeout: llmResponseHeaderTimeout()}}, nil
 }
 
 // sanitizeUserAgent makes any user-supplied UA safe to send as a single HTTP
@@ -543,6 +739,34 @@ func sanitizeUserAgent(s string) string {
 	}, s)
 }
 
+// errLLMResponseHeaderTimeout covers the window BEFORE HTTP response headers
+// arrive. idleTimeoutBody only starts reading after RoundTrip returns; a gateway
+// that accepts the connection then never sends headers used to hang until the
+// run deadline (hours). Treated as a failover-eligible transport error.
+// （内部版 v0.12.70 取长，批七 A6。）
+var errLLMResponseHeaderTimeout = errors.New("llm response header timeout")
+
+// llmResponseHeaderTimeout reuses the stream idle watchdog setting so operators
+// have one knob. 0/negative disables both.
+func llmResponseHeaderTimeout() time.Duration {
+	return defaultStreamIdleTimeout
+}
+
+// cancelOnCloseBody releases the per-request header-watchdog context when the
+// response body is closed (canceling it earlier would abort stream reads).
+type cancelOnCloseBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnCloseBody) Close() error {
+	err := b.ReadCloser.Close()
+	if b.cancel != nil {
+		b.cancel()
+	}
+	return err
+}
+
 // logTestConnection prints the raw HTTP status code(s) and response body of a
 // connection test to the server log, so "点击测试" leaves a diagnosable trail of
 // exactly what the gateway returned — 401 bodies, quota text, empty frames — not
@@ -556,6 +780,14 @@ func logTestConnection(c Config, capt *llmrec.Capture) {
 		return
 	}
 	for i, a := range attempts {
+		// 成功响应体是 SSE 流，含模型思考/正式回答（可能还有用户目标内容）；
+		// 连接测试通过时只需要状态码与体积，正文不落服务端日志。
+		// （内部版 v0.12.68 取长，批四 #9。）
+		if a.Status >= 200 && a.Status < 300 {
+			log.Printf("[llm-test] %s / %s @ %s — 尝试 %d/%d HTTP %d（成功，响应 %d 字节，正文不落日志）",
+				c.Provider(), c.Model, c.BaseURL, i+1, len(attempts), a.Status, len(a.Body))
+			continue
+		}
 		log.Printf("[llm-test] %s / %s @ %s — 尝试 %d/%d HTTP %d\n响应体: %s",
 			c.Provider(), c.Model, c.BaseURL, i+1, len(attempts), a.Status, clipBody(a.Body))
 	}

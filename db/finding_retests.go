@@ -80,6 +80,15 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 		return nil, nil, false, err
 	}
 	defer tx.Rollback()
+	// duplicate 源记录（弱键合并产物）不再发起复测：复测判 fixed 会把它置 fixed
+	// 且 merged_into_id 仍在，破坏「duplicate 只能经解除合并恢复」的不变量。
+	var dupStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM findings WHERE id=$1`, findingID).Scan(&dupStatus); err != nil {
+		return nil, nil, false, err
+	}
+	if dupStatus == FindingDuplicate {
+		return nil, nil, false, ErrRetestFindingDuplicate
+	}
 	var title string
 	var snapshot []byte
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(f.name,''), NULLIF(f.vulnclass,''), '未分类'),
@@ -204,6 +213,24 @@ func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64
 	return nil
 }
 
+// ErrRetestFindingDuplicate：被复测的记录是已合并的重复记录（status=duplicate），
+// 应改对主记录发起。（内部版 v0.12.64 取长：duplicate 源记录复测 fixed 会带着
+// merged_into_id 变 fixed，破坏「duplicate 只能经解除合并恢复」的不变量。）
+var ErrRetestFindingDuplicate = errors.New("该记录是已合并的重复记录，请对主记录发起复测")
+
+// retestMayMarkFixed 决定复测判「已修复」时能不能改漏洞状态：只改仍在处置流程里的
+// pending/in_progress/confirmed。误报/忽略/风险接受是运营者带理由的人工结论、resolved、
+// fixed 已终态、duplicate 是并入别的记录的源记录——复测结论不能把它们无理由改成
+// 「已修复」（导出会据此把误报重新放进客户报告；duplicate 还会带着 merged_into_id
+// 变成 fixed，破坏「duplicate 只能经解除合并恢复」的不变量）。结论本身照常落在复测记录里。
+func retestMayMarkFixed(status string) bool {
+	switch status {
+	case FindingPending, FindingInProgress, FindingConfirmed:
+		return true
+	}
+	return false
+}
+
 // FinishFindingRetest seals the result. Cancellation/failure takes precedence
 // over a staged verdict so an interrupted test cannot appear successfully fixed.
 // Only a newly completed fixed verdict updates triage, in the same transaction.
@@ -218,12 +245,16 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	defer tx.Rollback()
 	// Lock the finding before the retest, matching creation and cascading deletion.
 	var findingID int64
-	err = tx.QueryRow(`SELECT f.id FROM findings f WHERE f.id=(SELECT finding_id FROM finding_retests WHERE id=$1) FOR UPDATE OF f`, id).Scan(&findingID)
+	var findingStatus string
+	err = tx.QueryRow(`SELECT f.id, f.status FROM findings f WHERE f.id=(SELECT finding_id FROM finding_retests WHERE id=$1) FOR UPDATE OF f`, id).Scan(&findingID, &findingStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // Finding/retest already deleted.
 	}
 	if err != nil {
 		return err
+	}
+	if findingStatus == FindingDuplicate {
+		return ErrRetestFindingDuplicate
 	}
 	var finalStatus, verdict string
 	err = tx.QueryRow(`UPDATE finding_retests SET
@@ -236,7 +267,10 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	if err != nil {
 		return err
 	}
-	if finalStatus == "completed" && verdict == "fixed" {
+	// 复测结论不得改写人工处置结论（内部版 v0.12.64 取长）：fixed 只推进仍在
+	// 处置流程里的状态；误报/忽略/风险接受/resolved/fixed 是人工或终态结论，
+	// 复测判 fixed 不能把它们无理由改成「已修复」。结论本身照常记录在复测行里。
+	if finalStatus == "completed" && verdict == "fixed" && retestMayMarkFixed(findingStatus) {
 		// 走带通知的版本，与人工在详情页改状态共用同一套语义。
 		//
 		// 此前这里是裸的 UPDATE：复测判「已修复」时状态确实变了，但配了

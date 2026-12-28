@@ -30,26 +30,32 @@ func rawString(raw json.RawMessage) string {
 
 // ---- Task (frontend "Task") ---- created_at as RFC3339, plus a derived status.
 type TaskDTO struct {
-	ID                 string             `json:"id"`
-	ExplorationID      int64              `json:"exploration_id"`
-	Name               string             `json:"name"` // 可选任务名称;空=未命名
-	CategoryID         *int64             `json:"category_id,omitempty"`
-	CategoryName       string             `json:"category_name,omitempty"`
-	Pinned             bool               `json:"pinned"`
-	PinnedAt           string             `json:"pinned_at,omitempty"`
-	Description        string             `json:"description"`
-	Goal               string             `json:"goal"`
-	Status             string             `json:"status"` // created | running | paused | done | failed
-	CreatedAt          string             `json:"created_at"`
-	CreatedUnix        int64              `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
-	CompletedAt        string             `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
-	CompletedUnix      int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
-	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
-	Paused             bool               `json:"paused"`
+	ID            string `json:"id"`
+	ExplorationID int64  `json:"exploration_id"`
+	Name          string `json:"name"` // 可选任务名称;空=未命名
+	CategoryID    *int64 `json:"category_id,omitempty"`
+	CategoryName  string `json:"category_name,omitempty"`
+	Pinned        bool   `json:"pinned"`
+	PinnedAt      string `json:"pinned_at,omitempty"`
+	Description   string `json:"description"`
+	Goal          string `json:"goal"`
+	Status        string `json:"status"` // created | running | paused | done | failed
+	// TerminalReason 是收尾原因码：timeout 状态按它区分「人工停止/轮数上限/预算
+	// 耗尽/到达截止」，空=历史数据回退旧文案（批七 A10）。
+	TerminalReason string `json:"terminal_reason,omitempty"`
+	// ReopenCount 是从终态恢复续跑（reopen）的次数（仅观测，批七 A11）。
+	ReopenCount   int    `json:"reopen_count"`
+	CreatedAt     string `json:"created_at"`
+	CreatedUnix   int64  `json:"created_unix"`       // created_at as unix seconds (for run-duration calc)
+	CompletedAt   string `json:"completed_at"`       // RFC3339 finish time (done/failed); "" if unfinished
+	CompletedUnix int64  `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
+	LastActivity  int64  `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
+	Paused        bool   `json:"paused"`
 	// CreatedOnly「仅创建」：paused + 从未真正运行（first_run 为空）+ 仍是 created；
 	// FirstRunUnix 首次真正运行时刻，0 = 从未运行。
-	CreatedOnly bool  `json:"created_only"`
-	FirstRunUnix int64 `json:"first_run_unix"`
+	CreatedOnly        bool               `json:"created_only"`
+	FirstRunUnix       int64              `json:"first_run_unix"`
+	Autopilot          bool               `json:"autopilot"` // 自主推进开关（列表「自主」徽章/详情开关回显）
 	Queued             bool               `json:"queued"`
 	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
 	GoalsTotal         int                `json:"goals_total"`
@@ -66,7 +72,7 @@ type TaskDTO struct {
 	ArchiveBlockedBy   string             `json:"archive_blocked_by_task_id,omitempty"`
 	CompanyIDs         []int64            `json:"company_ids"`
 	ProjectID          *int64             `json:"project_id,omitempty"` // 归属项目(创建时定;nil=未挂)
-	CoverageEnabled    bool               `json:"coverage_enabled"` // 资产覆盖度功能开关(创建时定)
+	CoverageEnabled    bool               `json:"coverage_enabled"`     // 资产覆盖度功能开关(创建时定)
 	AuthConfig         *db.TaskAuthConfig `json:"auth_config,omitempty"`
 }
 
@@ -121,26 +127,29 @@ func taskDTO(t *Task, status string) TaskDTO {
 	}
 	profileIDs := append(make([]int64, 0, len(llmState.ProfileIDs)), llmState.ProfileIDs...)
 	return TaskDTO{
-		ID:                 t.ID,
-		ExplorationID:      t.ExpID,
-		Name:               lifecycle.Name,
-		CategoryID:         lifecycle.CategoryID,
-		CategoryName:       lifecycle.CategoryName,
-		Pinned:             lifecycle.PinnedAt > 0,
-		PinnedAt:           completedRFC(lifecycle.PinnedAt),
-		Description:        t.Description,
-		Goal:               t.Goal,
-		Status:             status,
-		CreatedAt:          rfc3339(time.Unix(t.CreatedAt, 0)),
-		CreatedUnix:        t.CreatedAt,
-		CompletedAt:        completedRFC(lifecycle.CompletedAt),
-		CompletedUnix:      lifecycle.CompletedAt,
-		Paused:             lifecycle.Paused,
+		ID:             t.ID,
+		ExplorationID:  t.ExpID,
+		Name:           lifecycle.Name,
+		CategoryID:     lifecycle.CategoryID,
+		CategoryName:   lifecycle.CategoryName,
+		Pinned:         lifecycle.PinnedAt > 0,
+		PinnedAt:       completedRFC(lifecycle.PinnedAt),
+		Description:    t.Description,
+		Goal:           t.Goal,
+		Status:         status,
+		TerminalReason: lifecycle.TerminalReason,
+		ReopenCount:    lifecycle.ReopenCount,
+		CreatedAt:      rfc3339(time.Unix(t.CreatedAt, 0)),
+		CreatedUnix:    t.CreatedAt,
+		CompletedAt:    completedRFC(lifecycle.CompletedAt),
+		CompletedUnix:  lifecycle.CompletedAt,
+		Paused:         lifecycle.Paused,
 		// CreatedOnly 标记「仅创建」：以暂停态落库、且从未真正运行过。前端据此显示
 		// 「仅创建」而不是「已暂停」（两者 DB 上都是 paused=true）。
-		CreatedOnly:  createdOnly,
-		FirstRunUnix: lifecycle.FirstRunAt,
-		Queued:       lifecycle.Queued,
+		CreatedOnly:        createdOnly,
+		Autopilot:          t.AutopilotEnabled(),
+		FirstRunUnix:       lifecycle.FirstRunAt,
+		Queued:             lifecycle.Queued,
 		LLMProfileID:       llmState.ProfileID,
 		LLMProfileIDs:      profileIDs,
 		ActiveLLMProfileID: llmState.ActiveID,
@@ -646,6 +655,9 @@ type LLMProfileDTO struct {
 	// LLM 请求的 User-Agent：非空时替换每个模型请求的 UA；''=保持 SDK/Go 默认。
 	// 用于某些网关/WAF 直接拦截 Go-http-client 默认 UA 的场景。
 	UserAgent string `json:"user_agent"`
+	// 剥离请求历史里的 thinking 块（仅 anthropic 格式生效）。第三方兼容端点
+	// （DeepSeek/Zen 等）不要求回传 thinking，开启直接省 40%+ 输入 token。
+	StripHistoryThinking bool `json:"strip_history_thinking"`
 	// 本配置对重试的覆盖(建连/空响应/同 provider 安全窗口)。每项 attempts:
 	// 0=继承全局策略 | -1=关闭该层重试 | >0=次数；interval_ms: 0=用默认指数退避 |
 	// >0=改用该固定毫秒间隔。全 0 = 完全跟随全局，即历史行为。
@@ -692,6 +704,7 @@ func llmProfileDTO(p *db.LLMProfile) LLMProfileDTO {
 		MaxTokensField:       p.MaxTokensField,
 		SessionHeaderKey:     p.SessionHeaderKey,
 		UserAgent:            p.UserAgent,
+		StripHistoryThinking: p.StripHistoryThinking,
 		Retry:                p.Retry,
 		PresetID:             p.PresetID,
 		Prompt:               p.Prompt,

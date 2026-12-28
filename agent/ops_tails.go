@@ -26,15 +26,15 @@ var scannerFirstGuidance = `
 【扫描器优先（本机已装；只 curl 首页/读 JS 就下结论 = 不合格）】
 - **目录/路径发现**：对**已确认存活、非纯静态托管**的 HTTP 服务（主站/后台/网关，先挑 3–5 个高价值目标，
   不要对全部子域无脑铺开）跑目录爆破，再手工看结果。小字典快扫（前台可完成）：
-  ` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-small-directories.txt -t 10 -rate 30 -timeout 10 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
+  ` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-small-directories.txt -t 30 -rate 50 -timeout 10 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
   全量字典改 ` + "`job_start`" + ` 后台跑（raft-medium/-large 按 -rate 30 换算预计时长，超 90 秒就不要前台）。
   （或 ` + "`gobuster dir -u <base> -w 同字典 -t 10 --delay 200ms --randomized -a \"" + DefaultTargetUserAgent + "\"`" + `——` + "`--randomized`" + ` 打乱字典顺序，防固定序列行为指纹）。重点是 401/403 与非常规 200——后台/接口常在这里。
   高价值路径优先手测：` + "`/swagger`" + `、` + "`/swagger-ui`" + `、` + "`/v2/api-docs`" + `、` + "`/openapi.json`" + `、
   ` + "`/actuator`" + `、` + "`/debug`" + `、` + "`/.git/HEAD`" + `、` + "`/backup.zip`" + `、` + "`/api-docs`" + `。
   命中即用 api_contract 解析接口清单深挖，不要只当目录条目。
-  Windows/自定义安装没有 /opt/SecLists 时，先用 ` + "`find / -name common.txt`" + ` 或平台自带字典定位，不要因为路径不存在就跳过目录发现。
+  Windows/自定义安装没有 /opt/SecLists 时，改用平台自带字典/少量高价值路径手测，不要因为路径不存在就跳过目录发现；**禁止 find / 或 Get-ChildItem 递归搜索宿主磁盘找字典/扫描器**（会读到其它任务资料并浪费大量步骤）。
 - **组件/已知 CVE**：先 ` + "`search_vulns`" + ` 拿到组件对应 CVE，再
-  ` + "`nuclei -u <url> -severity critical,high -rate-limit 30 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -jsonl -o out.jsonl ${EGRESS_PROXY:+-proxy \"$EGRESS_PROXY\"}`" + `
+  ` + "`nuclei -u <url> -severity critical,high -rate-limit 50 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -jsonl -o out.jsonl ${EGRESS_PROXY:+-proxy \"$EGRESS_PROXY\"}`" + `
   （或直接用 scan_with_nuclei 组命令，它会按平台出口自动带 -proxy，不要重复加）。
   平台配了出口代理（Bash 里 $EGRESS_PROXY 非空）时，手工敲的 nuclei 必须补 ` + "`-proxy \"$EGRESS_PROXY\"`" + `；
   示例里的 ` + "`${EGRESS_PROXY:+...}`" + ` 在未配置时整段省略，不会留下空 -proxy。
@@ -46,7 +46,7 @@ var scannerFirstGuidance = `
   time-based blind 注入取数会被 --delay 成倍拖长，确需慢扫的放 ` + "`job_start`" + ` 后台跑完再收结果。
 - **登录/后台**：先用 ≤5 组默认口令（admin/admin、admin/123456、administrator/admin 等）做最小尝试，
   失败即停；禁止对生产系统跑大字典爆破。
-- **每条扫描纪律**：限速（-rate 30 / -rate-limit 30）、超时、输出落盘（out.json*）再 grep 摘要；
+- **每条扫描纪律**：限速（-rate 50 / -rate-limit 50，本平台均衡档口径）、超时、输出落盘（out.json*）再 grep 摘要；
   扫完立刻写回：新 endpoint/服务 → insert_assets；命中 → report_finding（带命令与响应证据）；
   **真实触发到漏洞（响应差异/回显/回连确认）时，必须在本意图内 report_finding 成单，
   不能只写 fact 留给后续意图**——方向被判定完成后，只存在于 fact 里的漏洞就丢了。
@@ -73,7 +73,7 @@ var toolOpsecGuidance = `
   禁止裸调（不带 UA 的 sqlmap/ffuf/gobuster 默认 UA 直接命中 WAF 扫描器规则库）。
 - **时序与并发收敛**：sqlmap 默认 ` + "`--threads=1`" + `（--delay 默认不加，blind 注入会被成倍拖长；
   确需慢扫的放 job_start 后台）；ffuf ` + "`-t 5 -rate 30`" + `；
-  feroxbuster ` + "`-rate-limit 30`" + `；gobuster ` + "`--delay 200ms --randomized`" + `；
+  feroxbuster ` + "`-rate-limit 50`" + `；gobuster ` + "`--delay 100ms --randomized`" + `；
   目录字典按技术栈裁剪（PHP 站别拉 asp 字典），先小字典再扩全量，不要全字典顺序跑完。
 - **任务内一致性优先**：同一任务内所有通道（http_request/session_login/扫描器/PoC 脚本）用同一个 UA、
   同一版浏览器标识——不要每个请求随机 UA，矛盾指纹比工具指纹更醒目。
