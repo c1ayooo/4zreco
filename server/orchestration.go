@@ -586,6 +586,7 @@ func (s *Server) refreshFingerprintFirstToolDescs() {
 		return
 	}
 	want := map[string]bool{"kb_search": true, "select_poc": true}
+	var refreshErr error
 	for _, sd := range agent.BuiltinToolSeeds() {
 		if !want[sd.Key] {
 			continue
@@ -593,7 +594,16 @@ func (s *Server) refreshFingerprintFirstToolDescs() {
 		schema, _ := json.Marshal(sd.Schema)
 		if err := s.m.pg.RefreshToolDefaults(sd.Key, sd.Desc, schema); err != nil {
 			log.Printf("[tools] refresh %s desc failed: %v", sd.Key, err)
+			if refreshErr == nil {
+				refreshErr = err
+			}
 		}
+	}
+	// 任一刷新失败就不落完成标志：flag 一旦写入，下次启动不会再重试，
+	// 旧库描述会一直停留在过时文案上。
+	if refreshErr != nil {
+		log.Printf("[tools] 指纹先行描述刷新未完成，下次启动重试: %v", refreshErr)
+		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 	log.Printf("[tools] 已刷新 kb_search/select_poc 描述到代码默认(指纹先行重定位,一次性)")

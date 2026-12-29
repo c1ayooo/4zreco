@@ -229,6 +229,17 @@ func (t *ToolSet) selectPoc() actool.CoreTool {
 			}
 			if finger != "" {
 				q.Fingers = append(q.Fingers, poc.FingerHit{Name: finger, Version: strings.TrimSpace(a.Version)})
+				// 指纹→组件映射：SelectWithIntel 只对 q.Products 查询宿主漏洞情报
+				// （KEV/EPSS/CVSS 富化），finger-only 查询若不映射就永远拿不到这些
+				// 元数据。别名表与 hunt_brief 用的是同一份映射。
+				for _, cpe := range eng.Aliases.CPEs(finger) {
+					if cpe.Product == "" {
+						continue
+					}
+					q.Products = append(q.Products, poc.ProductHit{
+						Vendor: cpe.Vendor, Product: cpe.Product, Version: strings.TrimSpace(a.Version),
+					})
+				}
 			}
 			if product != "" {
 				q.Products = append(q.Products, poc.ProductHit{
