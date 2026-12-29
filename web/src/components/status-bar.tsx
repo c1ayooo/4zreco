@@ -89,23 +89,29 @@ function RunningTaskLink() {
   if (running.length === 1) {
     const t = running[0];
     return (
-      <Link
-        prefetch={false}
-        href={href(t)}
-        className="hidden items-center gap-1.5 font-medium text-success sm:inline-flex sm:whitespace-nowrap"
-        title="正在跑的任务：点击查看详情"
-      >
-        <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
-        <span className="max-w-[200px] truncate">{taskLabel(t)}</span>
-      </Link>
+      <span className="hidden items-center gap-1.5 sm:inline-flex sm:whitespace-nowrap">
+        <span className="text-muted-foreground">当前任务</span>
+        <Link
+          prefetch={false}
+          href={href(t)}
+          className="items-center gap-1.5 font-medium text-success inline-flex"
+          title="正在跑的任务：点击查看详情"
+        >
+          <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
+          <span className="max-w-[200px] truncate">{taskLabel(t)}</span>
+        </Link>
+      </span>
     );
   }
   return (
-    <span className="hidden items-center gap-1.5 font-medium text-success sm:inline-flex sm:whitespace-nowrap">
-      <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
-      <Link prefetch={false} href="/function/tasks" className="hover:underline">
-        正在跑 {running.length} 个任务
-      </Link>
+    <span className="hidden items-center gap-1.5 sm:inline-flex sm:whitespace-nowrap">
+      <span className="text-muted-foreground">当前任务</span>
+      <span className="items-center gap-1.5 font-medium text-success inline-flex">
+        <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
+        <Link prefetch={false} href="/function/tasks" className="hover:underline">
+          正在跑 {running.length} 个任务
+        </Link>
+      </span>
     </span>
   );
 }
