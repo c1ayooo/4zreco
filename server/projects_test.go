@@ -79,16 +79,14 @@ func TestListTasksFiltersByProject(t *testing.T) {
 		t.Fatalf("create attached task: %d (%v)", code, out)
 	}
 	idAttached, _ := out["id"].(string)
+	// 新契约：部署里已有项目后，不挂项目的直建请求必须被 400 拒绝（关掉绕过口子）。
 	code, out = doProjectRetry(do, "POST", "/api/tasks", map[string]string{"description": "不挂项目", "goal": "g"})
-	if code != http.StatusCreated {
-		t.Fatalf("create bare task: %d (%v)", code, out)
+	if code != http.StatusBadRequest {
+		t.Fatalf("create bare task with projects present: %d (%v), want 400", code, out)
 	}
-	idBare, _ := out["id"].(string)
 	defer func() {
-		for _, id := range []string{idAttached, idBare} {
-			if n, err := strconv.ParseInt(id, 10, 64); err == nil {
-				_ = newProjectTestServerPG(t).DeleteTask(n)
-			}
+		if n, err := strconv.ParseInt(idAttached, 10, 64); err == nil {
+			_ = newProjectTestServerPG(t).DeleteTask(n)
 		}
 	}()
 
@@ -114,9 +112,6 @@ func TestListTasksFiltersByProject(t *testing.T) {
 	if _, ok := filtered[idAttached]; !ok {
 		t.Fatalf("attached task %s missing from filtered list: %v", idAttached, filtered)
 	}
-	if _, ok := filtered[idBare]; ok {
-		t.Fatalf("bare task %s leaked into filtered list: %v", idBare, filtered)
-	}
 	if pid := filtered[idAttached]; pid != float64(projectID) {
 		t.Fatalf("attached task project_id=%v, want %d", pid, projectID)
 	}
@@ -128,9 +123,6 @@ func TestListTasksFiltersByProject(t *testing.T) {
 	unfiltered := taskIDs(out)
 	if _, ok := unfiltered[idAttached]; !ok {
 		t.Fatalf("attached task missing from unfiltered list")
-	}
-	if _, ok := unfiltered[idBare]; !ok {
-		t.Fatalf("bare task missing from unfiltered list")
 	}
 }
 
@@ -149,6 +141,18 @@ func newProjectTestServerPG(t *testing.T) *db.DB {
 	t.Cleanup(func() { _ = pg.Close() }) // 修复：测试池此前只开不关，server 包连接耗尽（53300）的根因
 	t.Cleanup(func() { _ = pg.Close() })
 	return pg
+}
+
+// createBareTaskDirectly 用 DB 层直建一个未挂项目的任务（绕过 HTTP 闸门）：
+// 新契约下 API 已拒绝 bare 创建，但「未挂项目任务」的过滤/级联语义仍要有
+// 存量样本才能验证——这正是老部署兼容路径的形态。
+func createBareTaskDirectly(t *testing.T, pg *db.DB, description string) string {
+	t.Helper()
+	task, err := pg.CreateTaskWithOptions(description, "g", db.TaskCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strconv.FormatInt(task.ID, 10)
 }
 
 // PATCH /api/conversations/{id} 的归属口径：对话只绑任务，项目经任务传递——绑定
@@ -248,11 +252,10 @@ func TestDeleteProjectDeletesAttachedTasksAndConversations(t *testing.T) {
 		t.Fatalf("create attached task: %d (%v)", code, out)
 	}
 	idAttached, _ := out["id"].(string)
-	code, out = doProjectRetry(do, "POST", "/api/tasks", map[string]string{"description": "不挂项目任务", "goal": "g"})
-	if code != http.StatusCreated {
-		t.Fatalf("create bare task: %d (%v)", code, out)
-	}
-	idBare, _ := out["id"].(string)
+	// bare（未挂项目）样本走 DB 直建：API 闸门已在「有项目部署」下拒绝 bare 创建，
+	// 但老部署兼容路径仍可能存在这种行——项目删除必须放过它们。
+	pgDirect := newProjectTestServerPG(t)
+	idBare := createBareTaskDirectly(t, pgDirect, "不挂项目任务（DB 直建）")
 	// 兜底清理：项目删除失败时任务仍在，别把测试库留脏。
 	defer func() {
 		for _, id := range []string{idAttached, idBare} {
@@ -298,8 +301,14 @@ func TestDeleteProjectDeletesAttachedTasksAndConversations(t *testing.T) {
 	if ids[idAttached] {
 		t.Fatalf("attached task %s survived project deletion", idAttached)
 	}
-	if !ids[idBare] {
-		t.Fatalf("bare task %s must survive project deletion", idBare)
+	// bare 任务的存活改在 DB 层断言：它不注册进 Manager 内存，/api/tasks 本来
+	// 就不会返回它（listTasks 走 s.m.List()）。
+	var bareExists int
+	if err := pgDirect.QueryRow(`SELECT count(*) FROM tasks WHERE id=$1`, idBare).Scan(&bareExists); err != nil {
+		t.Fatal(err)
+	}
+	if bareExists != 1 {
+		t.Fatalf("bare task %s must survive project deletion (DB row gone)", idBare)
 	}
 
 	code, out = doProjectRetry(do, "GET", "/api/conversations", nil)

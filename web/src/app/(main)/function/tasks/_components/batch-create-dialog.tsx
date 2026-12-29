@@ -45,6 +45,17 @@ export function BatchCreateDialog({ onCreated }: { onCreated: () => void }) {
       toast.error("至少填一行目标");
       throw new Error("empty"); // SaveButton 保持 idle，不误报成功
     }
+    // 与新建任务抽屉同一约束：任务必须挂项目，「全部」视图不能批量创建——
+    // 后端在已有项目的部署里会对裸创建返回 400（requireTaskProject）。
+    if (globalProjectId <= 0) {
+      toast.error(
+        globalProjects.length === 0
+          ? "还没有项目：任务必须挂在项目下——先创建项目，再回来批量新建"
+          : "请先在顶栏选择具体项目（「全部」视图不能创建任务）",
+        { duration: 6000 },
+      );
+      throw new Error("no project");
+    }
     const items = lines.map((line) => {
       const [description, goal] = line.split("|").map((x) => x.trim());
       return { description, goal: goal || undefined };
