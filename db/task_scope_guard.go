@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -153,7 +155,12 @@ WHERE NOT ($1::bigint = ANY(a.task_ids))
 ORDER BY a.id LIMIT 1`
 	err = s.db.QueryRow(q, taskID, domains, ips, urls).Scan(&id, &ownerTasks)
 	if err != nil {
-		return 0, "", nil // no row → 未命中，不视为错误
+		// 只有「没有命中」是正常路径；PG 瞬时故障按错误向上返回——把故障吞成
+		// 未命中会让跨任务认领预检查 fail-open，范围闸门形同虚设。
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, "", nil
+		}
+		return 0, "", err
 	}
 	return id, ownerTasks, nil
 }

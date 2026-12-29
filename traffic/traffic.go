@@ -621,7 +621,10 @@ func (t *Traffic) record(f *mproxy.Flow) {
 	tmpl := db.TemplatePath(f.Request.URL.EscapedPath())
 	n := t.seq.Add(1)
 	now := time.Now()
-	id := fmt.Sprintf("%d-%04d", now.Unix(), n%10000)
+	// UnixNano + 进程内序号：旧格式（Unix 秒 + seq%10000）在重启落到同一秒、
+	// 或同秒序号回绕时会与既有证据 ID 冲突，而下面的写入是 INSERT，冲突即丢
+	// 一条新交换——所以这里必须用跨重启仍然单调唯一的形态。
+	id := fmt.Sprintf("%d-%06d", now.UnixNano(), n%1000000)
 
 	ct := f.Response.Header.Get("Content-Type")
 	url := f.Request.URL.String()
@@ -641,7 +644,9 @@ func (t *Traffic) record(f *mproxy.Flow) {
 
 	// path stays empty for db-resident exchanges; a non-empty path marks a legacy
 	// row whose bodies still live in the old on-disk tree (see Get).
-	res, err := tx.Exec(`INSERT OR REPLACE INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
+	// 刻意不用 INSERT OR REPLACE：证据写入绝不允许静默覆盖既有交换；ID 碰撞
+	// 由上面的生成规则避免，真发生时宁可丢这条新记录并打日志。
+	res, err := tx.Exec(`INSERT INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
 VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
 		id, now.Unix(), host, method, tmpl, url, f.Response.StatusCode, ct,
 		len(f.Request.Body), len(f.Response.Body))
@@ -655,7 +660,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,'')`,
 		return
 	}
 
-	if _, err := tx.Exec(`INSERT OR REPLACE INTO exchange_bodies(id,req_head,req_body,req_blob,resp_head,resp_body,resp_blob)
+	if _, err := tx.Exec(`INSERT INTO exchange_bodies(id,req_head,req_body,req_blob,resp_head,resp_body,resp_blob)
 VALUES(?,?,?,?,?,?,?)`,
 		id, reqHead, reqB.inline, nullIfEmpty(reqB.hash), respHead, respB.inline, nullIfEmpty(respB.hash)); err != nil {
 		log.Printf("[traffic] 记录 %s 失败（写正文）：%v", url, err)

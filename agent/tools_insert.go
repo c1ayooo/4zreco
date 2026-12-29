@@ -324,7 +324,17 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 				// 防止「碰到就自动认领」把别的任务的资产悄悄拉进本任务。
 				if t.ScopeWriteGuard && taskID > 0 {
 					gd, gi, gu := assetInterceptCandidates(item)
-					if fid, owners, ferr := t.as.FindForeignAssetForTask(taskID, gd, gi, gu); ferr == nil && fid > 0 {
+					fid, owners, ferr := t.as.FindForeignAssetForTask(taskID, gd, gi, gu)
+					if ferr != nil {
+						// 预查询故障必须阻断登记：吞掉错误会让跨任务认领预检查
+						// fail-open，之后的全量校验故障同样被解释成「无既有资产」。
+						errs = append(errs, errEntry{
+							Index: i,
+							Error: "跨任务资产预检查失败，未登记: " + ferr.Error(),
+						})
+						continue
+					}
+					if fid > 0 {
 						errs = append(errs, errEntry{
 							Index: i,
 							Error: fmt.Sprintf("资产 %s %s 已归属其他任务(任务 %s)且不在本任务自有范围，已跳过登记——"+
@@ -674,7 +684,7 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 		"把测试范围加入【本任务】——这是本任务的授权边界，也是资产测试覆盖度的分母。\n"+
 			"kind 支持：company(整个公司名下资产) / root_domain(整个根域，含所有子域) / subdomain(单个精确子域) / ip / cidr / icp / keyword。\n"+
 			"说明：worker 逐个碰到的主机会被系统【自动】加进范围(精确子域)；本工具用于【主动扩大】——把整个根域/整个公司纳入，或补充指定某子域/IP。\n"+
-			"审批按 scope_auto_approve 策略执行：默认 all（提交即 approved）；covered 只自动批准已被已批准范围覆盖的目标；off 则进入 pending，批准前不放行连接。返回里的 state 会说明结果，永远给 reason。\n"+
+			"审批按 scope_auto_approve 策略执行：默认 covered——只有被已批准范围覆盖的目标才自动 approved，其余进入 pending，批准前不放行连接；off 则一律 pending。返回里的 state 会说明结果，永远给 reason。\n"+
 			"加错/过宽时用 remove_task_scope 撤回自己添加的范围（source=agent）；运营者/导入/系统自动行不能删。\n"+
 			"不要因为被拒/待批就改用 Bash 或其它工具绕过。\n"+
 			"value：company 传公司名或 id(公司须已存在)；root_domain/subdomain 传域名；ip/cidr 传 IP 或网段；icp/keyword 传备案号或企业关键词。\n"+

@@ -117,6 +117,17 @@ func (rm *reconManager) sourceConfig() source.Config {
 
 // reload 从当前 tree 重建引擎；加载失败保留旧引擎可用并记录 loadErr。
 func (rm *reconManager) reload() {
+	// 模板源初始化失败（root 不可建等）时 src 为 nil：必须停在这里，后续
+	// TreeDir/Status 都不是 nil-safe，放过去就是启动期空指针。
+	if rm.src == nil {
+		rm.mu.Lock()
+		rm.engine = nil
+		rm.loadedRevision = ""
+		rm.loadErr = "模板源初始化失败：无法同步或加载模板树，请检查数据目录权限后重启"
+		rm.mu.Unlock()
+		agent.SetReconEngine(nil)
+		return
+	}
 	// nuclei 模板树与指纹/POC/知识同仓：先解析 nuclei 目录（新树 nuclei/ 或旧回退）。
 	rm.updateNucleiDir()
 	tree := rm.src.TreeDir()
@@ -126,6 +137,9 @@ func (rm *reconManager) reload() {
 		rm.loadedRevision = ""
 		rm.loadErr = "模板树尚未同步（首次启动约 20 秒后自动同步，或在页面点「立即同步」）"
 		rm.mu.Unlock()
+		// 状态面置空的同时必须清掉 Agent 侧全局引擎，否则三个 recon 工具
+		// 还会拿着内存里的旧模板继续出结果。
+		agent.SetReconEngine(nil)
 		return
 	}
 	eng, err := brief.Load(tree)

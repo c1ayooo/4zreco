@@ -769,6 +769,7 @@ func addWriteCounts(dst, src agent.WriteCounts) agent.WriteCounts {
 	dst.Facts += src.Facts
 	dst.Assets += src.Assets
 	dst.Findings += src.Findings
+	dst.Evidence += src.Evidence
 	return dst
 }
 

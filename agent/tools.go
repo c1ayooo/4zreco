@@ -250,20 +250,22 @@ type EnrichTrigger interface {
 // WriteCounts breaks down what a worker persisted this run, by node kind, so the
 // engine can log an accurate "wrote back" summary instead of lumping assets and
 // findings under "facts" (record_fact → Facts, insert_assets → Assets,
-// report_finding → Findings; each element of a batch counts once).
+// report_finding → Findings, save_evidence → Evidence; each element of a batch
+// counts once).
 type WriteCounts struct {
 	Facts    int
 	Assets   int
 	Findings int
+	Evidence int
 }
 
 // Total is every node persisted this run, regardless of kind — the
 // "explored but persisted nothing" signal (Total == 0).
-func (w WriteCounts) Total() int { return w.Facts + w.Assets + w.Findings }
+func (w WriteCounts) Total() int { return w.Facts + w.Assets + w.Findings + w.Evidence }
 
 // String renders the per-kind breakdown for logs, e.g. "事实1 资产25 漏洞0".
 func (w WriteCounts) String() string {
-	return fmt.Sprintf("事实%d 资产%d 漏洞%d", w.Facts, w.Assets, w.Findings)
+	return fmt.Sprintf("事实%d 资产%d 漏洞%d 证据%d", w.Facts, w.Assets, w.Findings, w.Evidence)
 }
 
 // Writes reports what this run wrote back, split by node kind (so the engine can
@@ -1613,6 +1615,12 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		// 存成结构化字段，接续代数可算可查（见 intentItem.Continues 的注释）。
 		payload["continues"] = continues
 		payload["continuation_depth"] = depth
+		// kalman 快照跨接续继承：接续的是「同一条探索方向」，新意图若从先验
+		// 重新起跑，前几代「没产出」的履历就丢了——idle-stop 会对一条已经
+		// 证明干涸的方向重新给满耐心。多父取观测数最大（最笃定）的快照。
+		if best := richestKalmanState(t.ts, continues); best != nil {
+			payload["kalman"] = *best
+		}
 	}
 	if len(requires) > 0 {
 		payload["requires_intents"] = requires

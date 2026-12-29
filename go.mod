@@ -27,7 +27,7 @@ require (
 	modernc.org/sqlite v1.52.0
 )
 
-require github.com/c1ayooo/4zdroid v0.1.1
+require github.com/c1ayooo/4zdroid v0.1.2
 
 require (
 	github.com/andybalholm/brotli v1.2.1 // indirect

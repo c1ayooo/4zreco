@@ -21,6 +21,9 @@ import (
 //
 // 由 reconManager.reload 调用（同步成功/回退后都会触发）。
 func (rm *reconManager) updateNucleiDir() {
+	if rm.src == nil {
+		return
+	}
 	tree := rm.src.TreeDir()
 	dir := filepath.Join(tree, "nuclei")
 	if n := vulnintel.CountTemplates(dir); n > 0 {

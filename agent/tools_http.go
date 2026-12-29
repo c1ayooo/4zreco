@@ -168,6 +168,30 @@ func (t *ToolSet) scopedDialContext(ctx context.Context, network, addr string, d
 	return nil, lastErr
 }
 
+// validateProxyTarget 是代理模式下的发送前闸。代理语义要求 DNS 由代理远端
+// 解析（socks5h/CONNECT 传域名）：本地预解析既泄漏 DNS 查询，又会把
+// target.invalid 这类仅代理侧可解析的名字直接判死（proxy_env_test 有断言）。
+// 所以这里只校验 IP 字面量目标（禁达名单 + 范围）；域名目标依靠首跳/重定向
+// 的 hostname 范围检查与代理链的出口策略，「授权域名解析到范围外 IP」的
+// rebinding 缝隙记为代理模式的已知边界，由出口代理侧规则/审计兜底。
+func (t *ToolSet) validateProxyTarget(ctx context.Context, host string) error {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return nil
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil // 域名目标：本地不解析，代理远端解析（见函数注释）
+	}
+	if neverEgressIP(ip) {
+		return fmt.Errorf("[egress_blocked] 目标地址 %s 是本机/基础设施保留地址（元数据、链路本地等），不允许作为出站目标", ip)
+	}
+	if msg := t.scopeBlockedIPMsg(ip); msg != "" && t.targetScopeError("http://"+host) != "" {
+		return fmt.Errorf("%s", msg)
+	}
+	return nil
+}
+
 // envProxyConfigured 报告环境里是否配置了 HTTP(S)_PROXY（标准变量，非项目前缀）。
 // NO_PROXY 的逐主机语义无法静态判定，所以只要配置了任一代理变量就不装拨号闸。
 func envProxyConfigured() bool {
@@ -528,6 +552,12 @@ func (t *ToolSet) buildHTTPClient(jar http.CookieJar, follow, insecure bool, tim
 		}
 		// 拨号闸跟随新目标：授权覆盖新主机名，连接钉在其解析地址上。
 		setDialTarget(req.URL.String())
+		// 代理模式同样要拦截重定向目标的解析 IP；直连由 DialContext 兜底。
+		if t.egressProxy != "" || envProxyConfigured() {
+			if err := t.validateProxyTarget(req.Context(), req.URL.Hostname()); err != nil {
+				return err
+			}
+		}
 		// 重定向目标也必须过 host allow/deny 与时间窗；否则一个 302 就能绕过
 		// 初始 URL 的硬边界。
 		return checkProgramEgress(req.URL.Hostname(), time.Now(), t.programAllowedHosts, t.programDeniedHosts,
@@ -599,6 +629,14 @@ func (t *ToolSet) doHTTP(ctx context.Context, a httpArgs, jar http.CookieJar) ht
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		out.Err = fmt.Errorf("url 必须是绝对 http(s) 地址")
 		return out
+	}
+	// 代理模式下没有目标侧拨号闸：发送前先解析主机并逐 IP 过禁达/范围。
+	// 直连模式由 scopedDialContext 在拨号时逐 IP 判定，这里跳过避免重复解析。
+	if t.egressProxy != "" || envProxyConfigured() {
+		if err := t.validateProxyTarget(ctx, u.Hostname()); err != nil {
+			out.Err = err
+			return out
+		}
 	}
 	method := strings.ToUpper(strings.TrimSpace(a.Method))
 	if method == "" {
@@ -976,7 +1014,12 @@ func (t *ToolSet) sessionLogin() actool.CoreTool {
 				cfg := cred.Config
 				taskCred = cred
 				// 预置凭据的登录地址由平台配置决定，不允许模型把凭据带到任意 URL。
+				// 覆盖后必须以真实 LoginURL 重新判范围：凭据建立后范围可能已收紧，
+				// 初次检查的是模型自填 URL，不能替代这一步。
 				a.URL = cfg.LoginURL
+				if msg := t.targetScopeError(a.URL); msg != "" {
+					return actool.Errorf("凭据登录地址超出当前任务范围，已拒绝发送凭据: " + msg), nil
+				}
 				if strings.TrimSpace(cfg.Method) != "" {
 					a.Method = cfg.Method
 				}

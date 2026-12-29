@@ -344,9 +344,53 @@ func intentEstimator(ts *db.ExplorationStore, intent *db.Node) (*kalman.Filter, 
 	persist := func(st kalman.State) {
 		if err := ts.MergeIntentPayload(intent.ID, map[string]any{"kalman": st}); err != nil {
 			log.Printf("[idlestop] intent #%d 产出率快照回写失败: %v", intent.ID, err)
+			return
+		}
+		// 同步更新内存里的 intent.Payload：engine 的 model_error 重试会用同一个
+		// intent 指针再次 Execute；只写 DB 不改内存的话，重试轮会从旧快照恢复，
+		// 前一次 run 的观测等于被丢弃，最后一次 persistFinal 又把旧状态盖回去。
+		if p, err := mergeKalmanIntoPayload(intent.Payload, st); err == nil {
+			intent.Payload = p
 		}
 	}
 	return f, persist
+}
+
+// mergeKalmanIntoPayload 把 kalman 快照顶层合并进 payload JSON 的内存副本。
+// db.MergeIntentPayload 在 DB 侧做同样的事；这里只操作内存，失败原样返回。
+func mergeKalmanIntoPayload(raw json.RawMessage, st kalman.State) (json.RawMessage, error) {
+	p := map[string]any{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return raw, err
+		}
+	}
+	p["kalman"] = st
+	b, err := json.Marshal(p)
+	if err != nil {
+		return raw, err
+	}
+	return json.RawMessage(b), nil
+}
+
+// richestKalmanState 在一组意图里取观测数最大的 kalman 快照；都没有返回 nil。
+// 接续新意图用它继承「这条方向到目前为止产出率如何」的履历。
+func richestKalmanState(ts *db.ExplorationStore, intentIDs []int64) *kalman.State {
+	var best *kalman.State
+	for _, id := range intentIDs {
+		node, err := ts.GetNode(id)
+		if err != nil || node == nil {
+			continue
+		}
+		st := kalmanStateFromPayload(node.Payload)
+		if st == nil {
+			continue
+		}
+		if best == nil || st.Obs > best.Obs {
+			best = st
+		}
+	}
+	return best
 }
 
 // check 记录本轮情况，必要时返回 prevent=true 要求收场。
@@ -853,8 +897,8 @@ func logIdleStop(worker string, taskID int64, intentID int64, reason string) {
 
 // summarizeWriteDelta 描述一轮的写回增量（调试/日志用）。
 func summarizeWriteDelta(cur, prev WriteCounts) string {
-	return fmt.Sprintf("事实+%d 资产+%d 漏洞+%d",
-		cur.Facts-prev.Facts, cur.Assets-prev.Assets, cur.Findings-prev.Findings)
+	return fmt.Sprintf("事实+%d 资产+%d 漏洞+%d 证据+%d",
+		cur.Facts-prev.Facts, cur.Assets-prev.Assets, cur.Findings-prev.Findings, cur.Evidence-prev.Evidence)
 }
 
 // idleStopStateText 是给 planner 看的一句话说明（写进意图的停止原因）。

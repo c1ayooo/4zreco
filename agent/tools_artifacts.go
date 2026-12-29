@@ -98,6 +98,10 @@ func (t *ToolSet) saveEvidence() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
+			// save_evidence 与 record_fact/insert_assets/report_finding 同为写回
+			// 动作：必须推进写回计数，否则「只存截图/样本」的 run 会被误判为
+			// 零写回，idle-stop 与 exhausted 复盘的判据都会和提示词矛盾。
+			t.writes.Evidence++
 			out, _ := json.Marshal(map[string]any{
 				"artifact_id": rec.ID, "name": rec.Name, "kind": rec.Kind,
 				"size_bytes": rec.SizeBytes, "note": rec.Note,

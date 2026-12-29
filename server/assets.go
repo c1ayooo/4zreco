@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -512,6 +514,99 @@ func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 // POST /api/assets
 // =====================================================================
 
+// apiAssetItem 是 POST /api/assets 的单条资产输入。字段与 Agent 端
+// assetInputItem 对齐，便于两侧走同一套拦截/范围闸门。
+type apiAssetItem struct {
+	Type string `json:"type"`
+	// root_domain / subdomain
+	Domain      string   `json:"domain"`
+	ICP         string   `json:"icp"`
+	RecordType  string   `json:"record_type"`
+	RecordValue []string `json:"record_value"`
+	// ip
+	IP           string           `json:"ip"`
+	BoundDomains []string         `json:"bound_domains"`
+	OpenPorts    []db.PortService `json:"open_ports"`
+	// app
+	AppName     string `json:"app_name"`
+	BundleID    string `json:"bundle_id"`
+	Category    string `json:"category"`
+	Description string `json:"description"`
+	AppICP      string `json:"app_icp"`
+	// service http
+	URL           string           `json:"url"`
+	Technologies  []string         `json:"technologies"`
+	StatusCode    *int             `json:"status_code"`
+	ContentLength *int64           `json:"content_length"`
+	PageTitle     string           `json:"page_title"`
+	FaviconMMH3   string           `json:"favicon_mmh3"`
+	Auth          []map[string]any `json:"auth"`
+	ServiceIP     string           `json:"service_ip"`
+	// service other
+	Port        int    `json:"port"`
+	ServiceName string `json:"service_name"`
+	// endpoint
+	Method string           `json:"method"`
+	Params []map[string]any `json:"params"`
+}
+
+// apiAssetCandidates 提取一条 API 资产输入的域名/IP/URL 候选串，语义与
+// agent/tools_insert.go 的 assetInterceptCandidates 一致：URL host 会拆出
+// 归类，保证「只带 URL」的资产也能被域名/IP 规则命中。
+func apiAssetCandidates(a apiAssetItem) (domains, ips, urls []string) {
+	add := func(dst *[]string, s string) {
+		if s = strings.TrimSpace(s); s != "" {
+			*dst = append(*dst, s)
+		}
+	}
+	add(&domains, a.Domain)
+	for _, d := range a.BoundDomains {
+		add(&domains, d)
+	}
+	add(&ips, a.IP)
+	add(&ips, a.ServiceIP)
+	add(&urls, a.URL)
+	if a.URL != "" {
+		if u, err := url.Parse(a.URL); err == nil {
+			if h := u.Hostname(); h != "" {
+				if net.ParseIP(h) != nil {
+					add(&ips, h)
+				} else {
+					add(&domains, h)
+				}
+			}
+		}
+	}
+	return domains, ips, urls
+}
+
+// firstNonEmptyStr 返回第一个非空字符串（全空返回空串）。
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// assetIdentityHint 把候选串压成给操作者看的一行身份提示（最多 3 个）。
+func assetIdentityHint(domains, ips, urls []string) string {
+	parts := make([]string, 0, 3)
+	for _, group := range [][]string{domains, urls, ips} {
+		for _, v := range group {
+			if len(parts) >= 3 {
+				return strings.Join(parts, " ")
+			}
+			parts = append(parts, v)
+		}
+	}
+	if len(parts) == 0 {
+		return "(无身份字段)"
+	}
+	return strings.Join(parts, " ")
+}
+
 func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
@@ -519,40 +614,8 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		TaskID int64 `json:"task_id"`
-		Assets []struct {
-			Type string `json:"type"`
-			// root_domain / subdomain
-			Domain      string   `json:"domain"`
-			ICP         string   `json:"icp"`
-			RecordType  string   `json:"record_type"`
-			RecordValue []string `json:"record_value"`
-			// ip
-			IP           string           `json:"ip"`
-			BoundDomains []string         `json:"bound_domains"`
-			OpenPorts    []db.PortService `json:"open_ports"`
-			// app
-			AppName     string `json:"app_name"`
-			BundleID    string `json:"bundle_id"`
-			Category    string `json:"category"`
-			Description string `json:"description"`
-			AppICP      string `json:"app_icp"`
-			// service http
-			URL           string           `json:"url"`
-			Technologies  []string         `json:"technologies"`
-			StatusCode    *int             `json:"status_code"`
-			ContentLength *int64           `json:"content_length"`
-			PageTitle     string           `json:"page_title"`
-			FaviconMMH3   string           `json:"favicon_mmh3"`
-			Auth          []map[string]any `json:"auth"`
-			ServiceIP     string           `json:"service_ip"`
-			// service other
-			Port        int    `json:"port"`
-			ServiceName string `json:"service_name"`
-			// endpoint
-			Method string           `json:"method"`
-			Params []map[string]any `json:"params"`
-		} `json:"assets"`
+		TaskID int64          `json:"task_id"`
+		Assets []apiAssetItem `json:"assets"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, "invalid JSON: "+err.Error())
@@ -575,33 +638,78 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	var warnings []string
 
 	for i, a := range req.Assets {
+		domains, ips, urls := apiAssetCandidates(a)
+
+		// 资产闸门 1/3：全局 ∪ 任务级拦截规则（.gov/.edu 等），与 Agent
+		// insert_assets 同规则；判定失败按拒绝处理，不能解释成允许入库。
+		if ok, reason, gerr := as.CheckAssetCandidatesIntercept(req.TaskID, domains, ips, urls); gerr != nil {
+			errs = append(errs, errEntry{Index: i, Error: "资产拦截校验失败，未登记: " + gerr.Error()})
+			continue
+		} else if !ok {
+			errs = append(errs, errEntry{Index: i, Error: "资产 " + assetIdentityHint(domains, ips, urls) + " " + reason + "，已禁止插入"})
+			continue
+		}
+
+		// 资产闸门 2/3：跨任务认领预检查——已存在且归属其他任务、又不在本任务
+		// 自有范围的资产禁止登记，防止 API 通道绕过 Agent 侧的同款防线。
+		if req.TaskID > 0 {
+			fid, owners, ferr := as.FindForeignAssetForTask(req.TaskID, domains, ips, urls)
+			if ferr != nil {
+				errs = append(errs, errEntry{Index: i, Error: "跨任务资产预检查失败，未登记: " + ferr.Error()})
+				continue
+			}
+			if fid > 0 {
+				errs = append(errs, errEntry{Index: i, Error: fmt.Sprintf(
+					"资产已归属其他任务(任务 %s)且不在本任务自有范围，已跳过登记——如确属本任务授权，请先在范围页纳入后重试", owners)})
+				continue
+			}
+		}
+
+		// 资产闸门 3/3：S1b 范围/隔离——越界资产登记为全局资产（TaskID=0）并
+		// 进隔离区，不挂当前任务；校验故障按范围外处理，不解释成允许。
+		effectiveTaskID := req.TaskID
+		quarantineReason := ""
+		if req.TaskID > 0 {
+			allowed, hasScope, why, err := as.CandidatesInApprovedScope(req.TaskID, domains, ips, urls, 0)
+			if err != nil {
+				effectiveTaskID = 0
+				quarantineReason = "范围校验失败: " + err.Error()
+			} else if hasScope && !allowed {
+				effectiveTaskID = 0
+				if why == "" {
+					why = "不在本任务已批准范围"
+				}
+				quarantineReason = why
+			}
+		}
+
 		var id int64
 		var err error
 		switch a.Type {
 		case "root_domain":
-			id, err = as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: a.Domain, ICP: a.ICP, TaskID: req.TaskID})
+			id, err = as.UpsertRootDomain(db.UpsertRootDomainReq{Domain: a.Domain, ICP: a.ICP, TaskID: effectiveTaskID})
 		case "ip":
-			id, err = as.UpsertIP(db.UpsertIPReq{IP: a.IP, BoundDomains: a.BoundDomains, OpenPorts: a.OpenPorts, TaskID: req.TaskID})
+			id, err = as.UpsertIP(db.UpsertIPReq{IP: a.IP, BoundDomains: a.BoundDomains, OpenPorts: a.OpenPorts, TaskID: effectiveTaskID})
 		case "subdomain":
-			id, err = as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: a.Domain, RecordType: a.RecordType, RecordValue: a.RecordValue, ICP: a.ICP, TaskID: req.TaskID})
+			id, err = as.UpsertSubdomain(db.UpsertSubdomainReq{Domain: a.Domain, RecordType: a.RecordType, RecordValue: a.RecordValue, ICP: a.ICP, TaskID: effectiveTaskID})
 		case "app":
-			id, err = as.UpsertApp(db.UpsertAppReq{Name: a.AppName, BundleID: a.BundleID, Category: a.Category, Description: a.Description, ICP: a.AppICP, TaskID: req.TaskID})
+			id, err = as.UpsertApp(db.UpsertAppReq{Name: a.AppName, BundleID: a.BundleID, Category: a.Category, Description: a.Description, ICP: a.AppICP, TaskID: effectiveTaskID})
 		case "service":
 			if a.URL != "" {
 				svcIP := a.ServiceIP
 				if svcIP == "" {
 					svcIP = a.IP
 				}
-				id, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: a.URL, Technologies: a.Technologies, StatusCode: a.StatusCode, ContentLength: a.ContentLength, PageTitle: a.PageTitle, FaviconMMH3: a.FaviconMMH3, Auth: a.Auth, IP: svcIP, TaskID: req.TaskID})
+				id, err = as.UpsertHTTPService(db.UpsertHTTPServiceReq{URL: a.URL, Technologies: a.Technologies, StatusCode: a.StatusCode, ContentLength: a.ContentLength, PageTitle: a.PageTitle, FaviconMMH3: a.FaviconMMH3, Auth: a.Auth, IP: svcIP, TaskID: effectiveTaskID})
 			} else {
-				id, err = as.UpsertOtherService(db.UpsertOtherServiceReq{Domain: a.Domain, IP: a.IP, Port: a.Port, ServiceName: a.ServiceName, Auth: a.Auth, TaskID: req.TaskID})
+				id, err = as.UpsertOtherService(db.UpsertOtherServiceReq{Domain: a.Domain, IP: a.IP, Port: a.Port, ServiceName: a.ServiceName, Auth: a.Auth, TaskID: effectiveTaskID})
 			}
 		case "endpoint":
 			svcIP := a.ServiceIP
 			if svcIP == "" {
 				svcIP = a.IP
 			}
-			id, err = as.UpsertEndpoint(db.UpsertEndpointReq{URL: a.URL, Method: a.Method, Params: a.Params, IP: svcIP, TaskID: req.TaskID})
+			id, err = as.UpsertEndpoint(db.UpsertEndpointReq{URL: a.URL, Method: a.Method, Params: a.Params, IP: svcIP, TaskID: effectiveTaskID})
 		default:
 			errs = append(errs, errEntry{Index: i, Error: "unknown type: " + a.Type})
 			continue
@@ -610,8 +718,14 @@ func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, errEntry{Index: i, Error: err.Error()})
 			continue
 		}
-		if req.TaskID > 0 {
-			_ = as.SetTaskAssetSource(req.TaskID, id, "api", "通过资产 API 登记", nil)
+		if effectiveTaskID > 0 {
+			_ = as.SetTaskAssetSource(effectiveTaskID, id, "api", "通过资产 API 登记", nil)
+			_ = as.AddAutoScope(effectiveTaskID, a.Type, a.Domain, a.URL, firstNonEmptyStr(a.IP, a.ServiceIP))
+		} else if quarantineReason != "" && id > 0 {
+			// 越界资产：全局登记 + 隔离区，不挂任务；记账 best-effort 不改变拦截。
+			_ = as.AddAssetQuarantine(req.TaskID, id, "api", quarantineReason)
+			as.RecordScopeViolationBestEffort(req.TaskID, db.ScopeViolationQuarantine, fmt.Sprintf("asset:%d", id), 0, quarantineReason)
+			warnings = append(warnings, fmt.Sprintf("资产 #%d 已按全局资产登记并进入隔离区（%s）", id, quarantineReason))
 		}
 		// 蜜罐目标评估：按资产类型构造观测（上游同源实现同款接线）。域名/app
 		// 没有评估面，零观测必然无信号，AssessAndRecordAssetHoneypot 对此不落库。
