@@ -301,6 +301,26 @@
   color: var(--ink-1);
 }
 
+/* 顶栏「正在跑的任务」快捷入口：单任务直链 chip / 多任务下拉触发器 */
+.c-running-chip {
+  flex: none;
+  max-width: 260px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklab, var(--success) 35%, transparent);
+  background: color-mix(in oklab, var(--success) 10%, transparent);
+}
+.c-running-chip:hover {
+  background: color-mix(in oklab, var(--success) 18%, transparent);
+  color: var(--ink-1);
+}
+.c-running-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .c-search {
   display: inline-flex;
   flex: none;

@@ -5,7 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { Bell, ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
+import { Activity, Bell, ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 
 import { SearchDialog } from "@/app/(main)/_components/sidebar/search-dialog";
 import { ThemeMenu } from "@/app/(main)/_components/sidebar/theme-menu";
@@ -21,6 +21,7 @@ import {
 import { api } from "@/lib/api";
 import { normalizeBuildId, readEmbeddedBuildId } from "@/lib/build-policy";
 import { useT } from "@/lib/i18n/i18n-provider";
+import type { Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { domainForPath } from "./console-nav";
@@ -65,6 +66,83 @@ function VersionChip() {
       {stale ? t("shell.chipStale") : t("shell.chipVersion")}
       {version}
     </span>
+  );
+}
+
+// RunningTaskChip 顶栏的「正在跑的任务」快捷入口：轮询任务列表（15s，页签不可见
+// 时暂停），有 running 任务才渲染——点击直接跳到任务详情；多个任务时下拉选择。
+// 运营者在系统页配置 Agent 时经常看不到任务还活着，这个入口就是给「马上回去看」用。
+function RunningTaskChip() {
+  const { tf } = useT();
+  const [running, setRunning] = React.useState<Task[]>([]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      api
+        .tasks()
+        .then((r) => {
+          if (cancelled) return;
+          setRunning((r.tasks ?? []).filter((t) => t.status === "running"));
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = setInterval(load, 15000);
+    const onVisible = () => load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  if (running.length === 0) return null;
+  const label = tf("shell.runningTask", "正在跑的任务");
+  const taskLabel = (t: Task) => (t.name?.trim() ? t.name.trim() : t.description || `#${t.id}`);
+  const href = (t: Task) => `/function/tasks/detail?id=${encodeURIComponent(t.id)}`;
+
+  if (running.length === 1) {
+    const t = running[0];
+    return (
+      <Link
+        prefetch={false}
+        href={href(t)}
+        className="c-running-chip hidden font-medium text-[11px] tabular-nums text-success sm:inline-flex sm:items-center sm:gap-1.5"
+        title={`${label}: ${taskLabel(t)}`}
+        aria-label={`${label}: ${taskLabel(t)}`}
+      >
+        <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
+        <span className="max-w-[220px] truncate">{taskLabel(t)}</span>
+      </Link>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="c-running-chip hidden items-center gap-1.5 font-medium text-[11px] text-success sm:inline-flex"
+          aria-label={`${label}（${running.length}）`}
+        >
+          <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
+          {label}（{running.length}）
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={6} className="max-h-80 w-72 overflow-y-auto">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        {running.map((t) => (
+          <DropdownMenuItem key={t.id} asChild>
+            <Link prefetch={false} href={href(t)} className="flex items-center justify-between gap-2">
+              <span className="max-w-[220px] truncate">{taskLabel(t)}</span>
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-success motion-safe:animate-pulse" />
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -201,6 +279,7 @@ export function ConsoleTopbar() {
       <span className="c-spacer" />
 
       <VersionChip />
+      <RunningTaskChip />
       <SearchDialog />
       <LanguageSwitcher />
       <Link prefetch={false} href="/system/notify" className="c-iconbtn" aria-label={tf("nav.notify", "通知推送")}>
