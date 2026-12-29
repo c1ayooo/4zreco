@@ -1159,7 +1159,7 @@ Homebrew + launchd，与 Linux 同款体验；下面的手动方式适合不想�
 
 ```bash
 cd web && npm ci && npm run build:static && cd ..
-cp -r web/out server/webui/dist
+rm -rf server/webui/dist && cp -r web/out server/webui/dist
 CGO_ENABLED=0 go build -tags embedui -o 4zreco ./cmd/4zreco
 CGO_ENABLED=0 go build -o 4zreco-hostd ./cmd/4zreco-hostd   # 可选：特权安装助手（Linux）
 ./start.sh

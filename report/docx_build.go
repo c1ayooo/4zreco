@@ -44,7 +44,15 @@ type TaskDocxInput struct {
 	ArtifactImage func(id int64) (data []byte, caption string, ok bool)
 	// Coverage 是「覆盖与排除」小节（v0.4.100）；nil = 省略。
 	Coverage *CoverageSection
+	// TrafficBody 流量正文读取器：按 finding/binding/side 读取已绑定流量的完整
+	// 原文；nil = 降级为只写请求/响应头（v0.3.93 行为）。
+	TrafficBody TrafficBodyReader
 }
+
+// TrafficBodyReader 按漏洞记录、绑定 ID 与读取方向返回流量正文。content 为
+// 文本形态（二进制正文由实现方给出占位说明），total 是原始字节数，ok=false
+// 表示读取失败/不可用（报告降级为只写头部）。
+type TrafficBodyReader func(findingID, bindingID int64, side string) (content string, total int64, ok bool)
 
 func sevRankKey(f *db.DBFinding) int {
 	switch strings.ToLower(f.Severity) {
@@ -237,7 +245,7 @@ func BuildTaskDocx(in TaskDocxInput) *Docx {
 				d.H4("证据 / PoC")
 				d.Code(ev)
 			}
-			writeTrafficEvidenceDocx(d, f)
+			writeTrafficEvidenceDocx(d, f, in.TrafficBody)
 			writeRetestDocx(d, f, in.Retests)
 			d.P("")
 		}
@@ -412,10 +420,11 @@ func trafficRoleCN(role string) string {
 	}
 }
 
-// writeTrafficEvidenceDocx 流量证据小节（A10）：md 导出（report/findings.go）已有
-// 此逻辑，这里在 Word 侧同构呈现——绑定元信息 + 请求/响应头代码块。报文正文
-// 体积大且含二进制形态，交付件保留头部与快照元信息（正文走 md 导出的附件文件）。
-func writeTrafficEvidenceDocx(d *Docx, f *db.DBFinding) {
+// writeTrafficEvidenceDocx 流量证据小节（A10）：绑定元信息 + 请求/响应头代码块。
+// 提供 TrafficBody 读取器时再补完整报文原文（请求/响应各一段代码块，二进制
+// 正文写占位说明，超长正文截断并注明总长）——交付件里的 PoC 必须是可复核的
+// 原文，不是「详情见平台」的引用；读取失败降级回头部+元信息，不阻断报告生成。
+func writeTrafficEvidenceDocx(d *Docx, f *db.DBFinding, body TrafficBodyReader) {
 	if len(f.TrafficBindings) == 0 {
 		return
 	}
@@ -431,15 +440,45 @@ func writeTrafficEvidenceDocx(d *Docx, f *db.DBFinding) {
 		if n := strings.TrimSpace(b.Note); n != "" {
 			d.PRich("   说明:" + n)
 		}
-		if h := strings.TrimSpace(b.Snapshot.ReqHead); h != "" {
-			d.P("请求头:")
-			d.Code(h)
+		reqBody, reqTotal, reqOK := readTrafficSide(body, f.ID, b.ID, "request")
+		respBody, respTotal, respOK := readTrafficSide(body, f.ID, b.ID, "response")
+		if h := strings.TrimSpace(b.Snapshot.ReqHead); h != "" || reqBody != "" || reqTotal > 0 {
+			d.P("请求原文:")
+			d.Code(strings.TrimSpace(joinTrafficHeadBody(h, reqBody, reqTotal, reqOK)))
 		}
-		if h := strings.TrimSpace(b.Snapshot.RespHead); h != "" {
-			d.P("响应头:")
-			d.Code(h)
+		if h := strings.TrimSpace(b.Snapshot.RespHead); h != "" || respBody != "" || respTotal > 0 {
+			d.P("响应原文:")
+			d.Code(strings.TrimSpace(joinTrafficHeadBody(h, respBody, respTotal, respOK)))
 		}
 	}
+}
+
+// readTrafficSide 包装一次正文读取：reader 为 nil / 失败 / 快照不可用时返回
+// 空串，报告降级为只写头部；正文为空（total==0）也返回空串，不写空代码块。
+func readTrafficSide(reader TrafficBodyReader, findingID, bindingID int64, side string) (string, int64, bool) {
+	if reader == nil {
+		return "", 0, false
+	}
+	content, total, ok := reader(findingID, bindingID, side)
+	if !ok || total == 0 {
+		return "", total, false
+	}
+	return content, total, true
+}
+
+// joinTrafficHeadBody 组装「头 + 正文」的完整报文原文；正文读取失败时保留头
+// 并注明原因，绝不静默只留一半。
+func joinTrafficHeadBody(head, body string, total int64, ok bool) string {
+	parts := []string{}
+	if head != "" {
+		parts = append(parts, head)
+	}
+	if body != "" {
+		parts = append(parts, body)
+	} else if total > 0 && !ok {
+		parts = append(parts, fmt.Sprintf("[正文读取失败，共 %d 字节；完整报文请用平台「查看报文」或流量导出]", total))
+	}
+	return strings.Join(parts, "\n")
 }
 
 // classGroup 同一漏洞类别的发现聚合(含去重资产集合)。
@@ -497,6 +536,8 @@ type FindingDocxInput struct {
 	Retests        []*db.FindingRetest
 	Customer       string // 委托方（空 = 省略该行）
 	Classification string // 密级占位（空 = 默认「内部资料 · 仅限授权方」）
+	// TrafficBody 流量正文读取器，语义同 TaskDocxInput.TrafficBody；nil = 降级。
+	TrafficBody TrafficBodyReader
 }
 
 // BuildFindingDocx 渲染单漏洞报告(复现步骤/证据/修复建议的自包含文档)。
@@ -554,7 +595,7 @@ func BuildFindingDocx(in FindingDocxInput) *Docx {
 		d.Code(ev)
 	}
 	// 四、流量证据 / 五、复测记录 —— 与总报告同源（A9/A10）
-	writeTrafficEvidenceDocx(d, f)
+	writeTrafficEvidenceDocx(d, f, in.TrafficBody)
 	if len(in.Retests) > 0 {
 		d.Hei1("复测记录")
 		latest := in.Retests[0]

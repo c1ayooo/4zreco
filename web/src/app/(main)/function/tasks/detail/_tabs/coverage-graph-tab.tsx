@@ -458,9 +458,10 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   const [selectedAsset, setSelectedAsset] = React.useState<CoverageGraphNode | null>(null);
   const [selectedFoldId, setSelectedFoldId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
   // 图引擎是动态 import 的独立 chunk：换装后旧标签页取它可能 404。失败必须可见，
   // 否则用户只看到一片空白、控制台在生产构建里也被剥离。
-  const [_engineError, setEngineError] = React.useState<string | null>(null);
+  const [engineError, setEngineError] = React.useState<string | null>(null);
 
   const containerRef = React.useRef<HTMLDivElement>(null);
   const graphRef = React.useRef<G6Graph | null>(null);
@@ -479,10 +480,12 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
         // 资产覆盖度功能关闭(B1)：仍出图(范围内资产/company 关联依旧可见)，但抹平
         // tested 状态——不显示测试进度、不做已测高亮。
         const nodes = coverageEnabled ? (g.nodes ?? []) : (g.nodes ?? []).map((n) => ({ ...n, tested: false }));
+        setFetchError(null);
         setData({ nodes, edges: g.edges ?? [] });
       })
-      .catch(() => {
-        /* 保留上一次数据 */
+      .catch((err: Error) => {
+        // 失败必须可见：与「确实无数据」区分开，否则用户只能看到空图。
+        setFetchError(err.message);
       })
       .finally(() => setLoading(false));
   }, [taskId, coverageEnabled]);
@@ -500,12 +503,23 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   );
 
   // 结构签名：只在可见节点/边集合变化时重建图 + 重跑布局，避免无谓抖动。
+  // 节点签名必须覆盖所有影响渲染的字段（in_scope 决定配色、fold 决定折叠、
+  // tested 决定高亮；折叠节点的 hidden 集合也要进签名，展开阈值内增删成员
+  // 会改变折叠标签）；边签名必须含端点身份，只比数量会把「连接关系变了但
+  // 数量没变」漏成不重绘。
   const sig = React.useMemo(
     () =>
       `${renderNodes
-        .map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`)
+        .map((n) =>
+          n.fold
+            ? `${n.key}:f:${n.hidden.map((h) => `${h.key}:${h.tested ? "t" : "u"}:${h.in_scope ? "s" : "o"}`).join("|")}`
+            : `${n.key}:${n.node.tested ? "t" : "u"}:${n.node.in_scope ? "s" : "o"}`,
+        )
         .sort()
-        .join(",")}|${renderEdges.length}`,
+        .join(",")}|${renderEdges
+        .map((e) => `${e.src}->${e.dst}`)
+        .sort()
+        .join(",")}`,
     [renderNodes, renderEdges],
   );
 
@@ -662,7 +676,9 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       {/* 图例 + 统计 + 刷新（叠加层） */}
       <div className="pointer-events-auto absolute top-3 left-3 flex max-w-[340px] flex-col gap-2.5 rounded-lg border border-hairline bg-card p-3 text-xs shadow-sm">
         <div className="flex items-center justify-between gap-3">
-          {total > 0 ? (
+          {fetchError || engineError ? (
+            <span className="text-destructive">图加载失败：{fetchError ?? engineError}</span>
+          ) : total > 0 ? (
             <span className="text-muted-foreground">
               {t("cov.inScope")} <span className="font-semibold text-foreground tabular-nums">{inScope}</span>
               {coverageEnabled && (

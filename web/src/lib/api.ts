@@ -303,8 +303,12 @@ function mockReport(_task?: string): string {
 }
 
 export function sseUrl(path: string): string {
+  // 优先级：NEXT_PUBLIC_SSE_BASE > NEXT_PUBLIC_AUTOPENTEST_API（构建期由
+  // next.config env 从 AUTOPENTEST_API 注入，与 /api rewrite 同源配置）>
+  // dev 默认直连 127.0.0.1:8787 > 生产同源。
+  const configured = process.env.NEXT_PUBLIC_SSE_BASE ?? process.env.NEXT_PUBLIC_AUTOPENTEST_API ?? "";
   const base =
-    process.env.NEXT_PUBLIC_SSE_BASE ??
+    configured ||
     (process.env.NODE_ENV !== "production" && typeof window !== "undefined"
       ? // 后端默认只绑 IPv4 loopback：dev 下把 localhost 映射到 127.0.0.1，
         // 避免 EventSource 走 ::1 连接被拒。生产保持同源。
@@ -316,20 +320,21 @@ export function sseUrl(path: string): string {
   const sep = path.includes("?") ? "&" : "?";
   // 路径前缀（issue #34）：SSE 路径同样要落在前缀内。
   const target = withBase(path);
-  // 令牌只在与面板不同主机时进查询串（ARTEX 对照下放计划 P5）：同源 EventSource
-  // 自动带 cookie，服务端也接受 cookie；把 JWT 放进 URL 会泄漏进反代访问日志
-  // 与 Referer。dev 下页面在 localhost、后端在 127.0.0.1，主机名不同，令牌保留。
-  let crossHost = false;
+  // 令牌在与面板「不同源」（协议+主机+端口任一不同）时进查询串：同源 EventSource
+  // 自动带 cookie；跨源（如 dev 下 3000→8787，或同主机不同端口）浏览器默认不带
+  // 凭据，没有 token 就会被后端 401。把 JWT 放进 URL 会泄漏进反代访问日志与
+  // Referer——所以同源时不带。
+  let crossOrigin = false;
   if (typeof window !== "undefined") {
     try {
-      crossHost =
-        new URL(`${base || window.location.origin}${target}`, window.location.origin).hostname !==
-        window.location.hostname;
+      crossOrigin =
+        new URL(`${base || window.location.origin}${target}`, window.location.origin).origin !==
+        window.location.origin;
     } catch {
-      crossHost = false;
+      crossOrigin = false;
     }
   }
-  return token && crossHost ? `${base}${target}${sep}token=${encodeURIComponent(token)}` : `${base}${target}`;
+  return token && crossOrigin ? `${base}${target}${sep}token=${encodeURIComponent(token)}` : `${base}${target}`;
 }
 
 const get = <T>(p: string) => http<T>(p);
@@ -2265,7 +2270,7 @@ export const api = {
     get<{ builds: PayloadBuildRow[] }>(`/payload-lab/builds${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({
       builds: arr(r.builds),
     })),
-  payloadDownloadUrl: (id: number) => `/api/payload-lab/builds/${id}/download`,
+  payloadDownloadUrl: (id: number) => withBase(`/api/payload-lab/builds/${id}/download`),
   payloadScan: (source: string) =>
     post<{ findings: { level: string; rule: string; message: string; line?: number }[]; clean: boolean }>(
       "/payload-lab/scan",

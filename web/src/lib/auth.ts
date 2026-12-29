@@ -32,6 +32,11 @@ export const auth = {
   },
 
   clearToken(): void {
+    // mock demo：登出必须落「已登出」标记，否则 getToken 的 mock-demo 兜底
+    // 会把用户立刻送回主界面，登录页永远停不住。
+    if (process.env.NEXT_PUBLIC_MOCK === "1") {
+      localStorage.setItem(`${TOKEN_KEY}.mock-logout`, "1");
+    }
     localStorage.removeItem(TOKEN_KEY);
     document.cookie = `${TOKEN_KEY}=; path=/; max-age=0`;
   },

@@ -14,7 +14,7 @@ import (
 // development. Build the bundled single-binary with:
 //
 //	cd web && npm run build:static     # produces web/out
-//	cp -r web/out server/webui/dist    # (or use the build script)
+//	rm -rf server/webui/dist && cp -r web/out server/webui/dist    # (or use the build script)
 //	go build -tags embedui ./cmd/4zreco
 //
 // Dev-only escape hatch: ZRECO_WEBUI_DIST_DIR + ZRECO_DEV=1 serves an exported

@@ -18,7 +18,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { withBase } from "@/lib/base-path";
+import { api } from "@/lib/api";
 import { normalizeBuildId, readEmbeddedBuildId } from "@/lib/build-policy";
 import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
@@ -38,8 +38,8 @@ function VersionChip() {
   const [stale, setStale] = React.useState(false);
 
   React.useEffect(() => {
-    fetch(withBase("/api/version"), { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    api
+      .version()
       .then((v: { version?: string; web_build?: string }) => {
         setVersion((v.version ?? "").replace(/^v(?=\d)/, ""));
         const server = normalizeBuildId(v.web_build) ?? "";

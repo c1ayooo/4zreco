@@ -15,6 +15,10 @@ const nextConfig = {
   // 避免父目录的 lockfile 影响根目录推断及资源路径生成。
   turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
   reactCompiler: true,
+  // 把 dev 后端地址暴露成构建期公共变量：SSE 不走 /api 反代（会缓冲流），
+  // 前端 sseUrl 需要知道后端真实地址，否则 AUTOPENTEST_API 改了后端、
+  // SSE 仍连默认 8787。普通 API 的 rewrite 仍在服务端运行时读取同名变量。
+  env: { NEXT_PUBLIC_AUTOPENTEST_API: process.env.AUTOPENTEST_API ?? "" },
   // 允许从局域网 IP 访问 dev 资源（HMR），按需增删。
   // dev 阶段放开任意 IPv4 来源访问 /_next/* 与 HMR（局域网 IP 变动也不受影响）。
   // 注意：Next 出于安全禁止裸 "*"，需用分段通配；"*.*.*.*" 匹配任意 IPv4。

@@ -5,18 +5,70 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/c1ayooo/4zreco/agent"
 	"github.com/c1ayooo/4zreco/db"
 	"github.com/c1ayooo/4zreco/report"
 )
+
+// trafficBodyMaxDocxBytes 是 Word 报告单侧报文正文的读取上限：完整报文要进
+// 交付件，但一份报告里几十条绑定 × 无上限正文会直接打爆 docx 与内存。超过
+// 上限的部分截断并注明总长，完整字节仍可从平台「查看报文」/下载取证。
+const trafficBodyMaxDocxBytes = int64(512 << 10)
+
+// trafficBodyResolver 构造 Word 报告的流量正文读取器：按 finding/binding/side
+// 打开证据快照正文，读全文（二进制给占位、超长截断注明）。ok=false 时报告
+// 降级为只写请求/响应头，绝不阻断报告生成。
+func (s *Server) trafficBodyResolver() report.TrafficBodyReader {
+	return func(findingID, bindingID int64, side string) (string, int64, bool) {
+		store := s.evidenceStore()
+		var content string
+		var total int64
+		var ok bool
+		err := store.WithBinding(context.Background(), findingID, bindingID, func(b db.FindingTrafficBinding) error {
+			f, length, err := store.OpenBody(b.Snapshot, side)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			total = length
+			if length == 0 {
+				ok = true
+				return nil
+			}
+			raw, err := io.ReadAll(io.LimitReader(f, trafficBodyMaxDocxBytes))
+			if err != nil {
+				return err
+			}
+			if bytes.IndexByte(raw, 0) >= 0 || !utf8.Valid(raw) {
+				content = fmt.Sprintf("[二进制正文，%d 字节；请用平台「查看报文」或下载取证查看]", length)
+				ok = true
+				return nil
+			}
+			content = string(bytes.ToValidUTF8(raw, []byte("\uFFFD")))
+			if int64(len(raw)) < length {
+				content += fmt.Sprintf("\n…[正文超长，已截断至 %d / %d 字节；完整报文请下载取证]", len(raw), length)
+			}
+			ok = true
+			return nil
+		})
+		if err != nil {
+			return "", total, false
+		}
+		return content, total, ok
+	}
+}
 
 // reportCoverage builds the «覆盖与排除» section from the same matrix used by
 // the planner/nudge/autopilot (v0.4.100). Returns nil when the task has no
@@ -178,6 +230,7 @@ func (s *Server) exportTaskDocx(w http.ResponseWriter, r *http.Request) {
 		PageHeader:     fmt.Sprintf("渗透测试报告 — %s", t.Description),
 		ArtifactImage:  s.artifactImageResolver(t.ID, 0),
 		Coverage:       s.reportCoverage(t),
+		TrafficBody:    s.trafficBodyResolver(),
 	})
 	name := fmt.Sprintf("4zreco-report-task%s-%s.docx", t.ID, time.Now().Format("20060102"))
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
@@ -357,6 +410,7 @@ func (s *Server) exportFindingDocx(w http.ResponseWriter, r *http.Request) {
 			// 历史照片可在任务「证据附件」里批量改归属。
 			return s.artifactImageResolver(strconv.FormatInt(*f.TaskID, 10), f.ID)
 		}(),
+		TrafficBody: s.trafficBodyResolver(),
 	})
 	name := findingDocName(f.ID, f.Name)
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
