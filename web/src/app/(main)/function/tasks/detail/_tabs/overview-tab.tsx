@@ -1594,56 +1594,57 @@ function egressAddressText(snapshot: TaskEgressSnapshot): string {
 
 // SRC/众测 program profile 卡（v0.4.112）：任务级元数据，默认未配置=零行为变化。
 // 保存后 invalidate agent bundle，下一次 planner/worker 装配生效；运行中的 run 不中断。
+type Form = {
+  platform: string;
+  handle: string;
+  scope: string;
+  excluded: string;
+  scanners: string;
+  rps: string;
+  dryRun: boolean;
+  allowRace: boolean;
+  allowedHosts: string;
+  deniedHosts: string;
+  windowStart: string;
+  windowEnd: string;
+  timezone: string;
+  maxConcurrent: string;
+};
+const emptyForm: Form = {
+  platform: "",
+  handle: "",
+  scope: "",
+  excluded: "",
+  scanners: "",
+  rps: "",
+  dryRun: false,
+  allowRace: false,
+  allowedHosts: "",
+  deniedHosts: "",
+  windowStart: "",
+  windowEnd: "",
+  timezone: "",
+  maxConcurrent: "",
+};
+const formFromProfile = (p: ProgramProfile | null): Form => ({
+  platform: p?.platform ?? "",
+  handle: p?.handle ?? "",
+  scope: (p?.scope ?? []).join("\n"),
+  excluded: (p?.excluded ?? []).join("\n"),
+  scanners: (p?.scanners_allowed ?? []).join(", "),
+  rps: p?.rps ? String(p.rps) : "",
+  dryRun: !!p?.dry_run,
+  allowRace: !!p?.allow_race,
+  allowedHosts: (p?.allowed_hosts ?? []).join("\n"),
+  deniedHosts: (p?.denied_hosts ?? []).join("\n"),
+  windowStart: p?.window_start ?? "",
+  windowEnd: p?.window_end ?? "",
+  timezone: p?.timezone ?? "",
+  maxConcurrent: p?.max_concurrent ? String(p.max_concurrent) : "",
+});
+
 function TaskProgramProfileCard({ taskId }: { taskId: string }) {
   const { t, tf } = useT();
-  type Form = {
-    platform: string;
-    handle: string;
-    scope: string;
-    excluded: string;
-    scanners: string;
-    rps: string;
-    dryRun: boolean;
-    allowRace: boolean;
-    allowedHosts: string;
-    deniedHosts: string;
-    windowStart: string;
-    windowEnd: string;
-    timezone: string;
-    maxConcurrent: string;
-  };
-  const empty: Form = {
-    platform: "",
-    handle: "",
-    scope: "",
-    excluded: "",
-    scanners: "",
-    rps: "",
-    dryRun: false,
-    allowRace: false,
-    allowedHosts: "",
-    deniedHosts: "",
-    windowStart: "",
-    windowEnd: "",
-    timezone: "",
-    maxConcurrent: "",
-  };
-  const fromProfile = (p: ProgramProfile | null): Form => ({
-    platform: p?.platform ?? "",
-    handle: p?.handle ?? "",
-    scope: (p?.scope ?? []).join("\n"),
-    excluded: (p?.excluded ?? []).join("\n"),
-    scanners: (p?.scanners_allowed ?? []).join(", "),
-    rps: p?.rps ? String(p.rps) : "",
-    dryRun: !!p?.dry_run,
-    allowRace: !!p?.allow_race,
-    allowedHosts: (p?.allowed_hosts ?? []).join("\n"),
-    deniedHosts: (p?.denied_hosts ?? []).join("\n"),
-    windowStart: p?.window_start ?? "",
-    windowEnd: p?.window_end ?? "",
-    timezone: p?.timezone ?? "",
-    maxConcurrent: p?.max_concurrent ? String(p.max_concurrent) : "",
-  });
   const splitLines = (s: string) =>
     s
       .split(/\r?\n/)
@@ -1655,7 +1656,7 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
       .map((x) => x.trim())
       .filter(Boolean);
 
-  const [form, setForm] = React.useState<Form>(empty);
+  const [form, setForm] = React.useState<Form>(emptyForm);
   const [saved, setSaved] = React.useState<ProgramProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
@@ -1669,7 +1670,7 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
       .then((r) => {
         if (!alive) return;
         setSaved(r.profile);
-        setForm(fromProfile(r.profile));
+        setForm(formFromProfile(r.profile));
         setError(false);
       })
       .catch(() => {
@@ -1681,14 +1682,14 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
     return () => {
       alive = false;
     };
-  }, [taskId, fromProfile]);
+  }, [taskId]);
 
   async function persist(profile: ProgramProfile) {
     setSaving(true);
     try {
       const r = await api.saveTaskProgramProfile(taskId, profile);
       setSaved(r.profile);
-      setForm(fromProfile(r.profile));
+      setForm(formFromProfile(r.profile));
       toast.success(r.profile ? "Program profile 已保存" : "Program profile 已清除");
     } catch (e) {
       toast.error(`保存失败：${(e as Error).message}`);
@@ -1922,7 +1923,7 @@ function TaskProgramProfileCard({ taskId }: { taskId: string }) {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setForm(empty);
+                    setForm(emptyForm);
                     void persist({});
                   }}
                   disabled={saving}

@@ -1,6 +1,7 @@
 "use client";
 
-// 顶部状态栏（v0.12.14）：CPU / 内存 / 磁盘 / 运行时长，纯文字、常驻。
+// 顶部状态栏（v0.12.14）：CPU / 内存 / 磁盘 / 运行时长 + 正在跑的任务快捷入口，
+// 纯文字、常驻。
 //
 // 为什么常驻：多机部署时，翻到任务详情这类全屏页最需要知道「这台机器扛不扛得住」，
 // 而全局头部在那些页面是刻意隐藏的（见 main-content.tsx 的 isFullBleed）。
@@ -10,10 +11,14 @@
 // 轮询 10s、页面隐藏时暂停：它只是个指示灯，不值得在后台持续打接口。
 
 import * as React from "react";
+import Link from "next/link";
+
+import { Activity } from "lucide-react";
 
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
 import type { StatusBar as StatusBarData } from "@/lib/types";
+import type { Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function fmtBytesGB(n: number): string {
@@ -37,6 +42,72 @@ function fmtUptime(sec: number): string {
 function pct(v: number): string {
   if (!Number.isFinite(v) || v < 0) return "—";
   return `${Math.round(v)}%`;
+}
+
+// RunningTaskLink 是状态栏里的「正在跑的任务」快捷入口：复用状态栏自己的
+// 10s 轮询节奏会引入两套定时器，这里独立 15s 一轮、页签隐藏时暂停——它只是
+// 一个跳转入口，不值得常驻打接口。有 running 任务才渲染；多个任务下拉选择。
+function RunningTaskLink() {
+  const [running, setRunning] = React.useState<Task[]>([]);
+
+  React.useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const load = () => {
+      api
+        .tasks()
+        .then((r) => {
+          if (alive) setRunning((r.tasks ?? []).filter((t) => t.status === "running"));
+        })
+        .catch(() => undefined);
+    };
+    load();
+    timer = setInterval(load, 15_000);
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+        }
+      } else if (!timer) {
+        load();
+        timer = setInterval(load, 15_000);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  if (running.length === 0) return null;
+  const taskLabel = (t: Task) => (t.name?.trim() ? t.name.trim() : t.description || `#${t.id}`);
+  const href = (t: Task) => `/function/tasks/detail?id=${encodeURIComponent(t.id)}`;
+
+  if (running.length === 1) {
+    const t = running[0];
+    return (
+      <Link
+        prefetch={false}
+        href={href(t)}
+        className="hidden items-center gap-1.5 font-medium text-success sm:inline-flex sm:whitespace-nowrap"
+        title="正在跑的任务：点击查看详情"
+      >
+        <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
+        <span className="max-w-[200px] truncate">{taskLabel(t)}</span>
+      </Link>
+    );
+  }
+  return (
+    <span className="hidden items-center gap-1.5 font-medium text-success sm:inline-flex sm:whitespace-nowrap">
+      <Activity className="size-3.5 motion-safe:animate-pulse" aria-hidden />
+      <Link prefetch={false} href="/function/tasks" className="hover:underline">
+        正在跑 {running.length} 个任务
+      </Link>
+    </span>
+  );
 }
 
 export function StatusBar() {
@@ -115,6 +186,9 @@ export function StatusBar() {
         <span className="hidden sm:inline">{t("shell.status.uptime")} </span>
         {available ? fmtUptime(uptime) : "—"}
       </span>
+      {/* 正在跑的任务快捷入口：状态栏右侧 */}
+      <span className="ml-auto inline-flex" />
+      <RunningTaskLink />
     </div>
   );
 }
