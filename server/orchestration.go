@@ -514,6 +514,7 @@ func (s *Server) seedOrchestrationTools() {
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, proxyAgents)
 	}
 	s.refreshBuiltinToolSchemas()
+	s.refreshFingerprintFirstToolDescs() // kb_search/select_poc「指纹先行」重定位文案刷进旧库(一次性)
 	s.seedAutoDefaultBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
@@ -570,6 +571,32 @@ func (s *Server) refreshBuiltinToolSchemas() {
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 	log.Printf("[tools] 已刷新 orchestration/platform 工具 schema 到代码默认(一次性)")
+}
+
+// refreshFingerprintFirstToolDescs 把 kb_search / select_poc 的模型可见描述+参数 schema 刷成
+// 代码默认（一次性）——「指纹先行」重定位改写了 kb_search 的定位文案与 q 参数示例（组件查询
+// 收窄为与组件无关的技术打法，组件知识/POC 改走 fingerprint_match → hunt_brief），SeedTool
+// 首插入 only，旧库已 seed 的行永远收不到新文案：不刷的话存量实例的模型看到的还是旧引导
+// （「遇到不熟悉的组件先搜 kb_search」），重定位对已部署实例完全落空。select_poc 一并刷新，
+// 让描述与 handler 层软闸口径一致（旧库若有历史版本文案漂移也一并归位）。RefreshToolDefaults
+// 只覆盖描述+schema，保留用户改过的 agent 绑定与 enabled。这两工具文案以后再变就 bump flag。
+func (s *Server) refreshFingerprintFirstToolDescs() {
+	const flag = "tool_desc_fingerprint_first_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	want := map[string]bool{"kb_search": true, "select_poc": true}
+	for _, sd := range agent.BuiltinToolSeeds() {
+		if !want[sd.Key] {
+			continue
+		}
+		schema, _ := json.Marshal(sd.Schema)
+		if err := s.m.pg.RefreshToolDefaults(sd.Key, sd.Desc, schema); err != nil {
+			log.Printf("[tools] refresh %s desc failed: %v", sd.Key, err)
+		}
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+	log.Printf("[tools] 已刷新 kb_search/select_poc 描述到代码默认(指纹先行重定位,一次性)")
 }
 
 // reseedGoalsPrompt 把 goals 目标拆解器的提示词刷成【当前代码默认】——因为默认正文新增了

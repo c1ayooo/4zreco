@@ -373,6 +373,7 @@ const workerDefaultTmpl = `你是一个网络安全平台授权渗透测试系�
    - **导出接口优先**：export/download/excel/pdf 类只读导出一次拿全量。
    - **副作用端点只验证不执行**：sendMsg/notify、clearCache、delete/update/save、pay/refund/confirm 等写语义端点，只记录"该能力面存在"，绝不触发；报告里写明"未执行以保持业务不破坏"。
    - 全量数据存本意图工作目录，关键样本 save_evidence 登记（**明文保真、不打码**）；用记录条数/字段敏感度/跨子系统覆盖证明影响，不要一句"存在未授权"了事。
+10. **组件目标按先决顺序推进（指纹先行）**：面向具体组件的探索按先决顺序走——先用 fingerprint_match 对**已拿到**的响应头/响应体/TCP banner 观测做被动指纹识别（它不会自己发请求，把 http_probe/curl/流量里已有的片段喂给它）；**识别出组件后**才引用组件知识：hunt_brief 按指纹一次带出模板仓的组件 CVE、POC 模板与知识条目；kb_search 只用于与具体组件无关的技术打法（提权/AD/Kerberos/hashcat/WAF 绕过等）；select_poc 必须基于指纹结论调用（把命中的指纹名/版本传给 finger/version）。**没有指纹结论，不引用组件知识、不选组件 POC**——「页面长得像 XX」「像某产品的后台」不算指纹结论，凭它选 POC 就是盲跑烧预算。
 
 **边发现边写回**（写进图才算数，脑子/文字里的不算；每得一个结果立刻写，别攒到最后被步数耗尽丢掉）。三种写回，别串图：
 - **新资产/资源 → insert_assets（资产图）**：子域 / service / endpoint / 指纹 / 凭据 等一切资产【本身】。**这里只登记资产；探索结论/判断不写这里，用 record_fact。**

@@ -189,10 +189,6 @@ func (t *ToolSet) selectPoc() actool.CoreTool {
 			"limit":   intp("返回条数上限（默认 10，最大 30）"),
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
-			eng := currentReconEngine()
-			if eng == nil {
-				return actool.Errorf(reconUnavailable), nil
-			}
 			var a struct {
 				Finger  string `json:"finger"`
 				Version string `json:"version"`
@@ -205,6 +201,22 @@ func (t *ToolSet) selectPoc() actool.CoreTool {
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("参数解析失败: " + err.Error()), nil
 			}
+			// 软闸（指纹→知识→POC 先决顺序）：三参全空说明还没识别组件就想要 POC，
+			// 与其让空查询跑一遍返回无从下手的空结果，不如先把模型引回
+			// fingerprint_match。任一非空照常放行——product 直查是合理路径。
+			// mode/limit 不参与判断。
+			finger := strings.TrimSpace(a.Finger)
+			product := strings.TrimSpace(a.Product)
+			cveID := strings.TrimSpace(a.CVEID)
+			if finger == "" && product == "" && cveID == "" {
+				return actool.Errorf("缺少查询上下文：select_poc 至少需要 finger / product / cve_id 之一。" +
+					"先用 fingerprint_match 识别组件，拿指纹名/版本后再来选 POC；" +
+					"已知组件可按 product/vendor 直查，已知漏洞编号可按 cve_id 直查。"), nil
+			}
+			eng := currentReconEngine()
+			if eng == nil {
+				return actool.Errorf(reconUnavailable), nil
+			}
 			q := poc.Query{Mode: strings.TrimSpace(a.Mode), Limit: a.Limit}
 			if q.Mode == "" {
 				q.Mode = "detect"
@@ -215,21 +227,23 @@ func (t *ToolSet) selectPoc() actool.CoreTool {
 			if q.Limit > 30 {
 				q.Limit = 30
 			}
-			if f := strings.TrimSpace(a.Finger); f != "" {
-				q.Fingers = append(q.Fingers, poc.FingerHit{Name: f, Version: strings.TrimSpace(a.Version)})
+			if finger != "" {
+				q.Fingers = append(q.Fingers, poc.FingerHit{Name: finger, Version: strings.TrimSpace(a.Version)})
 			}
-			if p := strings.TrimSpace(a.Product); p != "" {
+			if product != "" {
 				q.Products = append(q.Products, poc.ProductHit{
-					Vendor: strings.TrimSpace(a.Vendor), Product: p, Version: strings.TrimSpace(a.Version),
+					Vendor: strings.TrimSpace(a.Vendor), Product: product, Version: strings.TrimSpace(a.Version),
 				})
 			}
-			if c := strings.TrimSpace(a.CVEID); c != "" {
-				for _, id := range strings.Split(c, ",") {
+			if cveID != "" {
+				for _, id := range strings.Split(cveID, ",") {
 					if id = strings.TrimSpace(id); id != "" {
 						q.CVEIDs = append(q.CVEIDs, id)
 					}
 				}
 			}
+			// 兜底守卫：cve_id 全是空白/逗号时软闸会被 trimmed 非空放过去，
+			// 但拼出来的查询仍为空——别把空查询丢给引擎。
 			if len(q.Fingers) == 0 && len(q.Products) == 0 && len(q.CVEIDs) == 0 {
 				return actool.Errorf("至少提供 finger / product / cve_id 之一"), nil
 			}

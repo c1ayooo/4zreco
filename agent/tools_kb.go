@@ -38,16 +38,19 @@ func SetKBStore(s KBStore) { kbStore = s }
 const kbUnavailable = "知识库未启用：服务端没有初始化知识库存储"
 
 // kbSearch 检索知识库。只回摘要（title/description/tags），正文用 kb_get 取，
-// 避免一次检索就把上下文撑满。
+// 避免一次检索就把上下文撑满。定位刻意收窄为「与具体组件无关的技术打法」：
+// 组件相关知识/POC 走 fingerprint_match → hunt_brief（模板仓知识按指纹自动带出）。
 func (t *ToolSet) kbSearch() actool.CoreTool {
 	return readTool(
 		"kb_search",
-		"检索内部知识库（实战沉淀的方法/打法/组件经验，跨任务共享）。"+
-			"**动手前先查**：遇到不熟悉的组件、WAF 拦截、提权路径、取证要求时，先搜一下有没有现成打法，比现场瞎试便宜得多。"+
+		"检索内部知识库（跨任务实战沉淀）。组件相关问题不要从这里入手——先 fingerprint_match 识别组件，"+
+			"再用 hunt_brief 一次性取该组件的知识与 POC（模板仓知识按指纹自动带出）。"+
+			"kb_search 用于与具体组件无关的技术打法（提权/AD/Kerberos/hashcat/WAF 绕过等）与运营者沉淀条目。"+
+			"动手前先查，比现场瞎试便宜得多。"+
 			"默认只返回已采纳（approved）的条目；想看刚导入、还没人审的草稿，传 include_drafts=true。"+
 			"返回摘要，需要具体命令与正文时用 kb_get 按 id 取。",
 		obj(map[string]any{
-			"q":              str("检索词（中文按二元组匹配，英文按词匹配），如「thinkphp rce」「nacos 未授权」「云元数据 取证」"),
+			"q":              str("检索词（中文按二元组匹配，英文按词匹配），如「linux 提权」「AD 横向」「waf 绕过」「云元数据 取证」"),
 			"tags":           map[string]any{"type": "array", "items": str("标签"), "description": "按标签收窄（AND 语义），如 [\"web\",\"waf\"]"},
 			"layers":         map[string]any{"type": "array", "items": str("分层"), "description": "按知识分层收窄：general/object/infra/weakness/evidence"},
 			"limit":          intp("返回条数（默认 8，最大 30）"),
