@@ -568,15 +568,12 @@ func (s *sink) Response(f *mproxy.Flow) {
 // the failure looks proxy/protocol-caused (h2 quirks, HEAD-with-body, protocol
 // errors) — not a plain target-unreachable error — we flag the host for
 // transparent passthrough so future requests to it succeed instead of dying.
+//
+// 熔断计数：这里刻意不计入代理池的失败——RequestError 的 err 无法区分「目标
+// 挂了」和「代理挂了」（走上游代理时两者的报错形态高度相似）。目标侧 404/
+// 超时/拒绝连接是渗透测试的常态，把它们计入代理连败会让熔断频繁误触发。
+// 熔断由健康检查（proxyPoolCheck → ReportOK/MarkBad）作为唯一可信来源。
 func (s *sink) RequestError(f *mproxy.Flow, err error) {
-	// 代理池:上游拨号/交换失败按代理计连败(达阈值熔断 10 分钟)。
-	if pool := s.t.pool.Load(); pool != nil && f.Request != nil && f.Request.URL != nil {
-		host := hostOnly(f.Request.URL.Host)
-		if raw, ok := s.t.lastPick.Load(host); ok {
-			raws, _ := raw.(string)
-			pool.ReportResult(raws, false)
-		}
-	}
 	s.t.maybePassthrough(f, err)
 }
 
