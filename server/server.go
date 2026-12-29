@@ -2275,7 +2275,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.CompanyIDs = companyIDs
-	projectID, err := s.resolveTaskProject(req.ProjectID)
+	projectID, err := s.requireTaskProject(req.ProjectID)
 	if err != nil {
 		writeProjectResolveError(w, err)
 		return

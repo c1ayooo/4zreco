@@ -46,7 +46,7 @@ func (s *Server) createTasksBatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	projectID, err := s.resolveTaskProject(req.ProjectID)
+	projectID, err := s.requireTaskProject(req.ProjectID)
 	if err != nil {
 		writeProjectResolveError(w, err)
 		return

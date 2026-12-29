@@ -25,8 +25,9 @@ const maxProjectNameRunes = 120
 
 // Create-request rejections for an unusable project_id.
 var (
-	errProjectMissing  = errors.New("归属项目不存在")
-	errProjectArchived = errors.New("归属项目已归档，不能挂新任务")
+	errProjectMissing      = errors.New("归属项目不存在")
+	errProjectArchived     = errors.New("归属项目已归档，不能挂新任务")
+	errTaskProjectRequired = errors.New("任务必须挂在项目下：请在顶栏选择项目；如还没有项目，请先创建")
 )
 
 // resolveTaskProject validates the optional project_id of a create request: the
@@ -56,11 +57,32 @@ func (s *Server) resolveTaskProject(raw *int64) (*int64, error) {
 // writeProjectResolveError maps a resolveTaskProject failure: a client-correctable
 // rejection is a 400, anything else a 500.
 func writeProjectResolveError(w http.ResponseWriter, err error) {
-	if errors.Is(err, errProjectMissing) || errors.Is(err, errProjectArchived) {
+	if errors.Is(err, errProjectMissing) || errors.Is(err, errProjectArchived) || errors.Is(err, errTaskProjectRequired) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeErr(w, http.StatusInternalServerError, err.Error())
+}
+
+// requireTaskProject 关闭「绕过项目直建任务」的口子：只要部署里存在项目，新任务
+// 就必须挂一个 active 项目——顶栏按项目过滤时未挂任务会不可见，项目级 scope 与
+// 统计也被旁路。零项目部署保持放行（UI 引导先建项目，同时兼容脚本直建任务）。
+// 传入已带 project_id 时等价于 resolveTaskProject（存在性/归档校验）。
+func (s *Server) requireTaskProject(raw *int64) (*int64, error) {
+	if raw != nil && *raw > 0 {
+		return s.resolveTaskProject(raw)
+	}
+	if s.m == nil || s.m.pg == nil {
+		return nil, nil // 无 PG 的降级测试场景：与历史行为一致
+	}
+	projects, err := s.m.pg.Projects().ListProjects()
+	if err != nil {
+		return nil, fmt.Errorf("查询项目失败: %w", err)
+	}
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	return nil, errTaskProjectRequired
 }
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
