@@ -5652,6 +5652,19 @@ func securityHeaders(next http.Handler) http.Handler {
 			// 认证响应与业务数据一律不落缓存/代理日志快照。
 			h.Set("Cache-Control", "no-store")
 		}
+		// SSE 端点的最小 CORS：EventSource 跨源（如 dev 下 3000→8787，或同主机
+		// 不同端口）必须带许可头才能读到流；这些端点本身要求 JWT（跨源场景走
+		// query token），所以 echo Origin 是安全的——无 token 的跨源请求在
+		// requireAuth 就被 401，流内容不会外泄。仅 GET 且路径以 /stream、/events
+		// 结尾的端点适用，不放宽普通 API 的跨站读取。
+		if r.Method == http.MethodGet &&
+			(strings.HasSuffix(r.URL.Path, "/stream") || strings.HasSuffix(r.URL.Path, "/events")) &&
+			strings.HasPrefix(r.URL.Path, "/api/") {
+			if origin := r.Header.Get("Origin"); origin != "" {
+				h.Set("Access-Control-Allow-Origin", origin)
+				h.Set("Vary", "Origin")
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
